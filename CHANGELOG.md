@@ -8,9 +8,15 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-11-30
+
+- A save that adds one step no longer wipes the rest of the project's Next Steps. Use `next_steps_add` to append. (mcp-missioncache, plugin)
+- The statusline no longer locks the git index, so your own git commands stop failing with "Unable to create index.lock". (missioncache-dashboard)
 - `--iterm-panels` no longer prints how to bind the shortcuts when they are already bound. (missioncache-install)
 - Optional Windows Terminal panels list your Claude sessions in a window beside the terminal. Add them with `uvx missioncache-install --wt-panels`. (missioncache-dashboard, missioncache-install)
 - Clicking Open twice in the iTerm2 panels no longer risks resuming the same session in two tabs. (missioncache-dashboard)
+
+Published package versions: mcp-missioncache 1.0.47, missioncache-dashboard 1.0.31, missioncache-install 1.0.28. Claude Code plugin 1.0.46. missioncache-db and missioncache-auto are unchanged.
 
 ## 2026-10-26
 
