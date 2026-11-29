@@ -618,6 +618,7 @@ def update_context_file(
     sections_remove: list[str] | None = None,
     bullets_remove: list[dict[str, Any]] | None = None,
     hub: str | None = None,
+    next_steps_add: list[str] | None = None,
 ) -> dict[str, Any]:
     """Update sections in a context.md file atomically.
 
@@ -629,7 +630,9 @@ def update_context_file(
 
     Args:
         context_file: Path to context.md
-        next_steps: List of next steps to add/replace
+        next_steps: The whole new Next Steps list. REPLACES the section, so
+            any existing step not in it is dropped and reported in
+            ``next_steps_dropped``.
         recent_changes: List of recent changes to add
         key_decisions: List of decisions to add
         gotchas: List of gotchas to add
@@ -654,6 +657,8 @@ def update_context_file(
             header line that /missioncache:load follows to the Obsidian hub.
             Validated to a bare note name (no slashes) by the MCP layer and
             again in ``context_health.upsert_hub``.
+        next_steps_add: Steps to append after the existing Next Steps (or
+            after ``next_steps`` when both are given), numbered on from them.
         bullets_remove: Items to delete, each ``{"section", "match"}``. Removes
             the first list item or table row in that section containing
             ``match``, with its continuation lines. Table header rows are never
@@ -666,7 +671,8 @@ def update_context_file(
         ``journal_rolled_over`` (Recent Changes subsections moved to the
         per-project journal by the cap), and the removal results
         ``sections_removed`` / ``sections_unmatched`` / ``bullets_removed`` /
-        ``bullets_unmatched``.
+        ``bullets_unmatched``, and ``next_steps_dropped`` (existing steps a
+        ``next_steps`` replacement left out).
     """
     path = Path(context_file)
     if not path.exists():
@@ -714,6 +720,7 @@ def update_context_file(
     # retried; a plain closure variable would be rebound per attempt.
     nonlocal_state: dict[str, Any] = {
         "imported_event_applied": False, "archive": [], "waiting_on_resolved": [],
+        "next_steps_dropped": [],
     }
 
     def _transform(content: str) -> tuple[str, str | None]:
@@ -762,12 +769,10 @@ def update_context_file(
         # Update Next Steps section. (Replacement stops at the next `## `
         # heading, so a Waiting on section placed before Next Steps is
         # untouched by this.)
-        if next_steps:
-            next_steps_md = "\n".join(
-                f"{i + 1}. {context_health.sanitize_bullet(step)}"
-                for i, step in enumerate(next_steps)
+        if next_steps or next_steps_add:
+            content, nonlocal_state["next_steps_dropped"] = _write_next_steps(
+                content, next_steps, next_steps_add
             )
-            content = _update_section(content, "Next Steps", next_steps_md)
 
         # Waiting-on maintenance (resolves BEFORE Recent Changes so the
         # resolutions land in today's subsection alongside recent_changes).
@@ -866,6 +871,7 @@ def update_context_file(
         "sections_unmatched": sections_unmatched,
         "bullets_removed": bullets_removed,
         "bullets_unmatched": bullets_unmatched,
+        "next_steps_dropped": nonlocal_state["next_steps_dropped"],
         "archived": len(nonlocal_state["archive"]),
         "archive_file": context_health.derive_archive_path(path).name,
     }
@@ -1261,6 +1267,46 @@ def parse_task_progress(content: str) -> TaskProgress:
         completed_items=completed,
         remaining_summary=remaining_summary,
     )
+
+
+# A leading list marker, stripped so "1. Ship it" and "Ship it" compare equal.
+_STEP_MARKER_RE = re.compile(r"^(?:\d+[.)]|[-*])\s+")
+
+
+def _next_step_items(content: str) -> list[str]:
+    """Top-level Next Steps items, marker stripped, the template's TBD skipped."""
+    return [
+        item["text"]
+        for item in context_health.section_list_items(content, "Next Steps")
+        if item["text"] != "TBD"
+    ]
+
+
+def _write_next_steps(
+    content: str, replace: list[str] | None, add: list[str] | None
+) -> tuple[str, list[str]]:
+    """Replace and/or append Next Steps. Returns ``(content, dropped)``.
+
+    ``dropped`` lists the existing steps a replacement left out, so a caller
+    that meant to append sees what it lost in the same response. A step
+    counts as kept when its text (number stripped) appears in the new list.
+    """
+    old = _next_step_items(content)
+    # A step passed with its own number ("1. Ship it") would otherwise be
+    # written as "1. 1. Ship it" and never match the old "Ship it".
+    new = [
+        context_health.sanitize_bullet(_STEP_MARKER_RE.sub("", step))
+        for step in (replace or []) + (add or [])
+    ]
+    if replace:
+        kept = {(step.splitlines() or [""])[0].strip() for step in new}
+        dropped = [item for item in old if item not in kept]
+        return _update_section(content, "Next Steps", _numbered(new, 1)), dropped
+    return _append_to_section(content, "Next Steps", _numbered(new, len(old) + 1)), []
+
+
+def _numbered(steps: list[str], start: int) -> str:
+    return "\n".join(f"{start + i}. {step}" for i, step in enumerate(steps))
 
 
 def _update_section(content: str, section_name: str, new_content: str) -> str:

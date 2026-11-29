@@ -926,6 +926,75 @@ class TestWaitingOnPreservesNextStepsReplacement:
         assert "External replies/events that gate work" in content
 
 
+NEXT_STEPS = """1. Run the e2e suite
+2. Ship the retry path
+   with a note on the second line
+3. Publish the docs"""
+
+NEXT_STEPS_CONTEXT = f"""# Demo - Context
+
+**Last Updated:** 2026-04-01 10:00
+
+## Next Steps
+
+{NEXT_STEPS}
+
+## Recent Changes
+"""
+
+
+@pytest.fixture
+def steps_ctx(tmp_path):
+    ctx = tmp_path / "demo-context.md"
+    ctx.write_text(NEXT_STEPS_CONTEXT)
+    return ctx
+
+
+def _next_steps_body(ctx):
+    from missioncache_db import context_health as ch
+    return ch.extract_section(ctx.read_text(), "Next Steps").strip()
+
+
+class TestNextStepsAppendAndDropped:
+    """A session that meant to add one step passed it as next_steps and lost the
+    rest of the list, with a success response and no warning. next_steps_add
+    appends, and a replacement reports what it dropped."""
+
+    def test_add_keeps_existing_steps_and_numbers_on(self, steps_ctx):
+        result = update_context_file(str(steps_ctx), next_steps_add=["Tag the release"])
+        assert _next_steps_body(steps_ctx) == NEXT_STEPS + "\n4. Tag the release"
+        assert result["next_steps_dropped"] == []
+
+    def test_add_replaces_the_template_placeholder(self, tmp_path):
+        ctx = tmp_path / "demo-context.md"
+        ctx.write_text(NEXT_STEPS_CONTEXT.replace(NEXT_STEPS, "1. TBD"))
+        update_context_file(str(ctx), next_steps_add=["First real step"])
+        assert _next_steps_body(ctx) == "1. First real step"
+
+    def test_replace_reports_the_steps_it_dropped(self, steps_ctx):
+        result = update_context_file(
+            str(steps_ctx), next_steps=["Ship the retry path", "New step"]
+        )
+        assert result["next_steps_dropped"] == ["Run the e2e suite", "Publish the docs"]
+        assert _next_steps_body(steps_ctx) == "1. Ship the retry path\n2. New step"
+
+    def test_steps_passed_with_their_numbers_are_kept_and_not_renumbered_twice(
+        self, steps_ctx
+    ):
+        result = update_context_file(str(steps_ctx), next_steps=[
+            "1. Run the e2e suite", "2. Ship the retry path", "3. Publish the docs",
+        ])
+        assert result["next_steps_dropped"] == []
+        assert _next_steps_body(steps_ctx).startswith("1. Run the e2e suite\n2. Ship")
+
+    def test_replace_and_add_in_one_call(self, steps_ctx):
+        result = update_context_file(
+            str(steps_ctx), next_steps=["Publish the docs"], next_steps_add=["Tag it"]
+        )
+        assert _next_steps_body(steps_ctx) == "1. Publish the docs\n2. Tag it"
+        assert result["next_steps_dropped"] == ["Run the e2e suite", "Ship the retry path"]
+
+
 class TestRecentChangesCap:
     def _saturate(self, ctx, n):
         for i in range(n):
@@ -1038,6 +1107,7 @@ class TestUpdateContextReturnContract:
             "sections_unmatched",
             "bullets_removed",
             "bullets_unmatched",
+            "next_steps_dropped",
             "archived",
             "archive_file",
         }

@@ -322,3 +322,17 @@ def test_a_call_that_changes_nothing_is_rejected(tmp_path, monkeypatch):
     assert result["code"] == "VALIDATION_ERROR"
     assert "nothing to update" in result["message"]
     assert ctx.read_text() == before
+
+
+def test_tool_reports_dropped_next_steps_and_accepts_add_alone(tmp_path, monkeypatch):
+    """The dropped list is what tells the calling session it lost steps, so it
+    has to reach the tool response, and an append-only call is a real update."""
+    _settings_at(monkeypatch, tmp_path)
+    _resolve_to(monkeypatch, "sid-mine")
+    monkeypatch.setattr(missioncache_db, "live_sessions_for_project", lambda *a, **k: [])
+    ctx = _ctx(tmp_path)
+    added = _call(ctx, next_steps_add=["second step"])
+    assert added["success"] is True
+    assert added["sections_updated"] == ["next_steps"]
+    replaced = _call(ctx, next_steps=["only this"])
+    assert replaced["next_steps_dropped"] == ["real step", "second step"]

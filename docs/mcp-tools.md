@@ -256,7 +256,8 @@ If the task exists in the DB, uses `task.full_path` to resolve subtask directori
 
 **Parameters:**
 - `context_file: str` - Absolute path to the context file. Validated to be under `MISSIONCACHE_ROOT` (prevents escape via `..`).
-- `next_steps: list[str] | None = None` - Lines to add under "Next Steps". Replaces the section if provided.
+- `next_steps: list[str] | None = None` - The whole new Next Steps list. Replaces the section: every existing step left out is deleted and listed in `next_steps_dropped`.
+- `next_steps_add: list[str] | None = None` - Steps to append after the existing ones, numbered on from them. With `next_steps` in the same call, they go after the replacement.
 - `recent_changes: list[str] | None = None` - Lines to add under a new "Recent Changes (timestamp)" header.
 - `key_decisions: list[str] | None = None` - Lines to add under "Key Architectural Decisions".
 - `gotchas: list[str] | None = None` - Lines to add under "Gotchas".
@@ -268,7 +269,7 @@ If the task exists in the DB, uses `task.full_path` to resolve subtask directori
 - `imported_event: dict | None = None` - A cross-project event, `{"heading", "body", "related_project", "related_note"}`. Writes a self-contained `## <heading>` section immediately above Waiting on (falling back to before Next Steps, then Recent Changes, then appended at EOF when a hand-written file has none of them) and records the link on the `**Related projects:**` header line. Today's date is appended to the heading unless it already carries one. A missing or blank `heading` or `body` is **rejected** with a `VALIDATION_ERROR`, not silently ignored (same never-silently-drop contract as `waiting_on_unmatched`). `heading` must be a single line and `related_project` must be a bare project name: both are interpolated into markdown structure the digest parses, so a newline in either forges a section or a header line. Repeating an event whose heading already exists is a no-op, reported as `imported_event_duplicate: true` and omitted from `sections_updated`.
 - `hub: str | None = None` - A bare vault note name (`api-release-check`). Writes or replaces the `Hub: [[name]]` header line that `/missioncache:load` follows to the project's Obsidian hub, in the canonical header position (after `**Fork of:**`, else `**Due:**`, else `**Last Updated:**`). One hub per project: a different name replaces the line, the same name is a no-op. Slashes, brackets or newlines are **rejected** with a `VALIDATION_ERROR`, because a planted header line decides which file the resume flow reads. Reported in `sections_updated` as `hub`.
 
-**Returns:** `{"success": True, "file": str, "timestamp": str, "sections_updated": list[str], "waiting_on_unmatched": list[str], "journal_rolled_over": int, "sections_removed": list[str], "sections_unmatched": list[str], "bullets_removed": list[str], "bullets_unmatched": list[str], "archived": int, "archive_file": str}`, plus `live_sessions: list[dict]` when there are any.
+**Returns:** `{"success": True, "file": str, "timestamp": str, "sections_updated": list[str], "waiting_on_unmatched": list[str], "journal_rolled_over": int, "sections_removed": list[str], "sections_unmatched": list[str], "bullets_removed": list[str], "bullets_unmatched": list[str], "next_steps_dropped": list[str], "archived": int, "archive_file": str}`, plus `live_sessions: list[dict]` when there are any.
 
 All sections are optional. Passing `None` for a section means "don't touch it". Passing an empty list means "touch the section but add nothing" - surprisingly useful for forcing a timestamp update without changing content. The `sections_updated` field tells you which sections actually received non-empty input.
 

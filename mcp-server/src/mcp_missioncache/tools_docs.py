@@ -357,7 +357,23 @@ async def get_missioncache_files(
 async def update_context_file(
     context_file: Annotated[str, Field(description="Path to context.md file")],
     next_steps: Annotated[
-        list[str] | None, Field(description="Next steps to add/replace")
+        list[str] | None,
+        Field(
+            description=(
+                "The WHOLE new Next Steps list. Replaces the section: any "
+                "existing step left out is deleted (and listed in "
+                "next_steps_dropped). To add steps, use next_steps_add."
+            )
+        ),
+    ] = None,
+    next_steps_add: Annotated[
+        list[str] | None,
+        Field(
+            description=(
+                "Steps to append to the existing Next Steps, keeping every "
+                "step already there."
+            )
+        ),
     ] = None,
     recent_changes: Annotated[
         list[str] | None, Field(description="Recent changes to add")
@@ -484,7 +500,8 @@ async def update_context_file(
         # A call carrying no change would still report success and stamp
         # Last Updated, which reads as a write that never happened.
         changes = {
-            "next_steps": next_steps, "recent_changes": recent_changes,
+            "next_steps": next_steps, "next_steps_add": next_steps_add,
+            "recent_changes": recent_changes,
             "key_decisions": key_decisions, "gotchas": gotchas,
             "key_files": key_files, "waiting_on_add": waiting_on_add,
             "waiting_on_resolve": waiting_on_resolve,
@@ -507,6 +524,7 @@ async def update_context_file(
         result = project_files.update_context_file(
             context_file=context_file,
             next_steps=next_steps,
+            next_steps_add=next_steps_add,
             recent_changes=recent_changes,
             key_decisions=key_decisions,
             gotchas=gotchas,
@@ -526,7 +544,7 @@ async def update_context_file(
             "sections_updated": [
                 s
                 for s, v in [
-                    ("next_steps", next_steps),
+                    ("next_steps", next_steps or next_steps_add),
                     ("recent_changes", recent_changes),
                     ("key_decisions", key_decisions),
                     ("gotchas", gotchas),
@@ -553,6 +571,7 @@ async def update_context_file(
             "sections_unmatched": result["sections_unmatched"],
             "bullets_removed": result["bullets_removed"],
             "bullets_unmatched": result["bullets_unmatched"],
+            "next_steps_dropped": result["next_steps_dropped"],
             "archived": result["archived"],
             "archive_file": result["archive_file"],
         }
