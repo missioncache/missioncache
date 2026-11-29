@@ -10,6 +10,11 @@ SID_A = "aaaaaaaa-1111-4111-8111-111111111111"
 SID_B = "bbbbbbbb-2222-4222-8222-222222222222"
 
 
+# A real-looking epoch base: Windows raises OSError from datetime.timestamp()
+# for a local time in the first hours of 1970, which no real row carries.
+T = 1_760_000_000
+
+
 def _agent(state: str, at: float) -> dict:
     return {"state": state, "updated_at": datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M:%S")}
 
@@ -84,31 +89,31 @@ def test_step_wraps_and_starts_from_the_top() -> None:
 
 
 def test_the_mods_states_in_the_panels_words() -> None:
-    idle = _own("idle", 1_000)
-    assert logic.claude_status(_agent("working", 2_000), idle) == ("working", 2_000)
-    assert logic.claude_status(_agent("compacting", 2_000), idle)[0] == "working"
-    assert logic.claude_status(_agent("needs_you", 2_000), idle)[0] == "waiting"
-    assert logic.claude_status(_agent("idle", 2_000), idle)[0] == "done"
+    idle = _own("idle", T + 1_000)
+    assert logic.claude_status(_agent("working", T + 2_000), idle) == ("working", T + 2_000)
+    assert logic.claude_status(_agent("compacting", T + 2_000), idle)[0] == "working"
+    assert logic.claude_status(_agent("needs_you", T + 2_000), idle)[0] == "waiting"
+    assert logic.claude_status(_agent("idle", T + 2_000), idle)[0] == "done"
 
 
 def test_a_newer_busy_record_wins_over_the_mod() -> None:
     # The first turn after /resume can write no working row: the record's
     # busy is newer than the mod's idle from before.
-    assert logic.claude_status(_agent("idle", 1_000), _own("busy", 2_000)) == ("working", 2_000)
+    assert logic.claude_status(_agent("idle", T + 1_000), _own("busy", T + 2_000)) == ("working", T + 2_000)
 
 
 def test_idle_after_a_missed_turn_end_is_done() -> None:
     # A denied permission sends nothing: the mod still says waiting.
-    assert logic.claude_status(_agent("needs_you", 1_000), _own("idle", 2_000)) == ("done", 2_000)
+    assert logic.claude_status(_agent("needs_you", T + 1_000), _own("idle", T + 2_000)) == ("done", T + 2_000)
 
 
 def test_the_mods_whole_seconds_still_count_as_newest() -> None:
-    assert logic.claude_status(_agent("needs_you", 2_000), _own("busy", 2_000.6))[0] == "waiting"
+    assert logic.claude_status(_agent("needs_you", T + 2_000), _own("busy", T + 2_000.6))[0] == "waiting"
 
 
 def test_without_the_mod_only_working_and_idle() -> None:
-    assert logic.claude_status(None, _own("busy", 2_000)) == ("working", 2_000)
-    assert logic.claude_status(None, _own("idle", 2_000)) == ("idle", 2_000)
+    assert logic.claude_status(None, _own("busy", T + 2_000)) == ("working", T + 2_000)
+    assert logic.claude_status(None, _own("idle", T + 2_000)) == ("idle", T + 2_000)
 
 
 def _no_transcript(c: dict) -> None:
