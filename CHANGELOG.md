@@ -8,6 +8,12 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-01
+
+- A save whose Next Steps list leaves out existing steps is refused and writes nothing. Pass `drop_ok: true` to drop them on purpose. (mcp-missioncache, plugin)
+
+Published package versions: mcp-missioncache 1.0.48. Claude Code plugin 1.0.47. missioncache-db, missioncache-dashboard, missioncache-auto and missioncache-install are unchanged.
+
 ## 2026-11-30
 
 - A save that adds one step no longer wipes the rest of the project's Next Steps. Use `next_steps_add` to append. (mcp-missioncache, plugin)
