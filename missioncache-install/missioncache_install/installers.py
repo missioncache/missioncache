@@ -423,7 +423,10 @@ def _clear_dashboard_processes(
         result = subprocess_utils.run(
             ["taskkill", "/F", "/PID", str(pid)], check=False, timeout=15
         )
-        if result.returncode != 0:
+        # 128 is taskkill's "not found": the process ended on its own, for
+        # instance a child that exited with a process stopped before it. The
+        # re-probe below still checks that nothing is left.
+        if result.returncode not in (0, 128):
             reason = (result.stderr or result.stdout or "").strip() or f"exit {result.returncode}"
             ui.warn(f"Could not stop {name} (pid {pid}): {reason}")
     remaining: list[tuple[int, str]] | None = processes

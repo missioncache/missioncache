@@ -187,6 +187,27 @@ class TestClearProcesses:
         assert any("Could not stop system-owned.exe" in w for w in seen["warn"])
 
 
+    def test_a_process_already_gone_is_not_warned(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(installers.sys, "platform", "win32")
+        seen = _capture_ui(monkeypatch)
+        probes = iter([[(101, "missioncache-wt.exe"), (202, "python.exe")], []])
+        monkeypatch.setattr(
+            installers, "_windows_tool_processes", lambda **k: next(probes)
+        )
+        monkeypatch.setattr(
+            installers.subprocess_utils, "run",
+            lambda cmd, **k: SimpleNamespace(
+                stdout="", stderr='ERROR: The process "202" not found.',
+                returncode=128 if cmd[-1] == "202" else 0,
+            ),
+        )
+        result = installers._clear_dashboard_processes(poll_attempts=1, poll_interval=0)
+        assert result[0] == "clear"
+        assert seen["warn"] == []
+
+
 class TestInstallDashboardWindows:
     def test_stop_runs_before_install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(installers.sys, "platform", "win32")

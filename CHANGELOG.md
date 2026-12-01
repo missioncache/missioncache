@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- Stopping the panels or the dashboard on Windows no longer warns about a process that had already ended. (missioncache-install)
+
 ## 2026-12-01.1
 
 - A resumed session gets its project name back as its title, and keeps its number (`demo-proj-2`) while no other session holds it. (missioncache-db, plugin)
