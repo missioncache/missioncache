@@ -242,6 +242,28 @@
   .legend b { color: var(--ink); display: block; margin-bottom: 2px; }
   .legend .k { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(135deg, var(--violet), var(--blue)); color: #fff; font: 700 0.6875rem var(--mono); margin-right: 8px; vertical-align: -4px; }
 
+  /* ---------- terminal panels ---------- */
+  #panels { background: linear-gradient(var(--bg-2), var(--bg)); border-top: 1px solid var(--line); }
+  .pnl { display: grid; grid-template-columns: 1fr 300px; margin-top: 40px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line-2); box-shadow: var(--shadow); background: var(--term); color: #dfe6ff; font-size: 0.8125rem; }
+  .pnl-term { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid rgba(255,255,255,.08); }
+  .pnl-tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid rgba(255,255,255,.08); overflow: hidden; }
+  .pnl-tabs span { padding: 7px 12px; font: 500 0.75rem var(--mono); color: #8390b3; white-space: nowrap; border-radius: 8px 8px 0 0; }
+  .pnl-tabs .on { background: rgba(255,255,255,.06); color: #dfe6ff; }
+  .pnl .term-body { flex: 1; }
+  .pnl-side { padding: 10px 0; background: rgba(255,255,255,.025); }
+  .pnl-h { margin: 6px 14px 4px; font: 700 0.6875rem var(--mono); letter-spacing: .1em; color: #8390b3; text-transform: uppercase; }
+  .pnl-row { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 4px 10px; padding: 6px 14px; }
+  .pnl-row b { font-weight: 600; } .pnl-row small { grid-column: 2; color: #8390b3; font-size: 0.6875rem; }
+  .pnl-row em { font-style: normal; color: #8390b3; font-size: 0.6875rem; }
+  .pnl-row.unseen { background: color-mix(in srgb, var(--violet) 18%, transparent); }
+  .pnl-row.here { box-shadow: inset 2px 0 0 #8390b3; }
+  .pnl .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .pnl .working { background: #fbbf24; } .pnl .waiting { background: #f87171; animation: blink 1.4s steps(1) infinite; } .pnl .done { background: #34d399; } .pnl .idle { background: #3b82f6; }
+  .pnl .open { padding: 1px 8px; border-radius: 4px; background: #2d5a2d; font-size: 0.6875rem; }
+  .pnl-keys { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 14px; color: var(--ink-2); font-size: .9rem; }
+  .pnl-keys kbd { font: 600 0.75rem var(--mono); padding: 2px 7px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel-2); color: var(--ink); margin-right: 6px; }
+  .legend.three { grid-template-columns: repeat(3, 1fr); }
+
   /* ---------- compare ---------- */
   .table-wrap { margin-top: 40px; overflow-x: auto; border: 1px solid var(--line-2); border-radius: 16px; background: var(--panel); }
   table { width: 100%; border-collapse: collapse; min-width: 780px; font-size: .94rem; }
@@ -291,7 +313,8 @@
     .tool-list { grid-template-columns: 1fr 1fr; }
     .bento { grid-template-columns: 1fr 1fr; grid-auto-rows: 180px; }
     .s1 { grid-column: span 2; } .s2, .s3 { grid-column: span 1; } .s4 { grid-column: span 2; }
-    .legend { grid-template-columns: 1fr 1fr; }
+    .legend, .legend.three { grid-template-columns: 1fr 1fr; }
+    .pnl { grid-template-columns: 1fr; } .pnl-term { display: none; }
     .files { grid-template-columns: 1fr; }
     .install-grid, .faq, .alts { grid-template-columns: 1fr; }
     .nav-links { display: none; } .menu-btn { display: grid; }
@@ -302,7 +325,7 @@
     section { padding: 72px 0; } .wrap { padding: 0 16px; }
     .nav-right .btn-go { display: none; }
     .bento { grid-template-columns: 1fr; grid-auto-rows: 170px; } .s1, .s2, .s3, .s4 { grid-column: span 1; }
-    .legend, .tool-list { grid-template-columns: 1fr; }
+    .legend, .legend.three, .tool-list { grid-template-columns: 1fr; }
     .tile { width: 44%; font-size: 0.6562rem; padding: 8px 9px; } .tile b { font-size: 0.6875rem; }
     .lead div { font-size: 0.625rem; } .lead small { font-size: 0.5625rem; }
     .brief { grid-template-columns: 1fr; }
@@ -347,6 +370,7 @@
       <a href="#project">A project's life</a>
       <a href="#screens">Screens</a>
       <a href="#statusline">Statusline</a>
+      <a href="#panels">Panels</a>
       <a href="#compare">Compare</a>
       <a href="{{DOCS_URL}}">Docs</a>
       <a href="{{CHANGELOG_URL}}">Changelog</a>
@@ -361,7 +385,7 @@
       <a class="btn btn-go" href="#install">Install</a>
     </div>
     <div class="nav-drop" id="drop">
-      <a href="#lead">Lead</a><a href="#project">A project's life</a><a href="#screens">Screens</a><a href="#statusline">Statusline</a><a href="#compare">Compare</a><a href="#install">Install</a><a href="{{DOCS_URL}}">Docs</a><a href="{{CHANGELOG_URL}}">Changelog</a>
+      <a href="#lead">Lead</a><a href="#project">A project's life</a><a href="#screens">Screens</a><a href="#statusline">Statusline</a><a href="#panels">Panels</a><a href="#compare">Compare</a><a href="#install">Install</a><a href="{{DOCS_URL}}">Docs</a><a href="{{CHANGELOG_URL}}">Changelog</a>
     </div>
   </div>
 </header>
@@ -526,6 +550,41 @@
       <div class="glass rv"><b><span class="k">3</span>Session limits</b>Your 5-hour usage windows and when they reset.</div>
       <div class="glass rv"><b><span class="k">4</span>Weekly limits</b>Your weekly quota, per plan, and when it resets.</div>
     </div>
+  </div>
+</section>
+
+<!-- ============ TERMINAL PANELS ============ -->
+<section id="panels">
+  <div class="wrap">
+    <span class="label rv">The terminal panels</span>
+    <h2 class="rv">Every session one click away, even the ones you closed.</h2>
+    <p class="lede rv">Two panels beside your terminal: in iTerm2's Toolbelt on macOS, in a window next to Windows Terminal on Windows. See which session is working, which one finished and which one waits for you, and go back to any session you closed.</p>
+    <div class="pnl rv" role="img" aria-label="A terminal with four Claude Code session tabs, and beside it the Recent Sessions panel showing each session's state and the Saved Tabs panel listing closed sessions with an Open button">
+      <div class="pnl-term" aria-hidden="true">
+        <div class="pnl-tabs"><span class="on">api-gateway</span><span>billing-migration</span><span>docs-refresh</span><span>flaky-tests</span></div>
+        <div class="term-body"><span class="pr">&gt;</span> add rate limits to the public routes
+<span class="out">Reading src/routes/public.ts...
+Adding a token bucket per API key</span>
+<span class="a">* Working</span> <span class="out">(2m 14s)</span> <span class="cur"></span></div>
+      </div>
+      <div class="pnl-side" aria-hidden="true">
+        <div class="pnl-h">Recent Sessions</div>
+        <div class="pnl-row unseen"><span class="dot waiting"></span><b>billing-migration</b><em>now</em><small>waiting for your answer</small></div>
+        <div class="pnl-row unseen"><span class="dot done"></span><b>docs-refresh</b><em>4m</em><small>finished</small></div>
+        <div class="pnl-row here"><span class="dot working"></span><b>api-gateway</b><em>now</em><small>working</small></div>
+        <div class="pnl-row"><span class="dot idle"></span><b>flaky-tests</b><em>1h</em><small>idle</small></div>
+        <div class="pnl-h" style="margin-top:14px">Saved Tabs</div>
+        <div class="pnl-row"><span></span><b>release-notes</b><span class="open">Open</span><small>closed 3h ago</small></div>
+        <div class="pnl-row"><span></span><b>auth-refactor</b><span class="open">Open</span><small>closed yesterday</small></div>
+      </div>
+    </div>
+    <div class="pnl-keys rv"><span><kbd>&#8984;&#8679;]</kbd>next session</span><span><kbd>&#8984;&#8679;[</kbd>previous session</span><span><kbd>&#8984;&#8679;\</kbd>the newest one waiting for you</span><span style="color:var(--dim)">Ctrl instead of &#8984; on Windows</span></div>
+    <div class="legend three">
+      <div class="glass rv"><b>Every session at a glance</b>Working, waiting for you or done. A session that finished since you last looked stands out, and a click takes you to its tab.</div>
+      <div class="glass rv"><b>Back to any closed session</b>Saved Tabs keeps the sessions you closed. Open resumes one in a new tab, in its own folder.</div>
+      <div class="glass rv"><b>Three keys</b>Move between sessions, or jump to the newest one that needs you, without leaving the keyboard.</div>
+    </div>
+    <p class="lede rv" style="margin-top:18px">Add them with <code>uvx missioncache-install --iterm-panels</code> or <code style="white-space:nowrap">--wt-panels</code>. <a href="docs/terminal-panels/">How the panels work</a>.</p>
   </div>
 </section>
 

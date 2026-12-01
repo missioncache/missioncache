@@ -9,7 +9,7 @@ uvx missioncache-install --wt-panels      # Windows, Windows Terminal
 
 Then, in iTerm2, open **View > Toolbelt** and tick **Recent Sessions** and **Saved Tabs**. On Windows, the panels open when the install ends. Later, open **MissionCache Panels** from the Start menu. To keep them one click away, right-click it there and pick **Pin to taskbar**.
 
-The panels are optional and not part of `--all`. The installer asks about them only when the terminal is installed, and the default answer is no.
+The panels are optional and not part of `--all`. The installer asks about them only when the terminal is installed. The default answer is yes on Windows and no on macOS.
 
 ## Before you start
 

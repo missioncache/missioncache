@@ -50,7 +50,7 @@ DOCS = [
     ("mcp-tools", "MCP Tools"),
     ("cli", "CLI Reference"),
     ("statusline", "Statusline"),
-    ("terminal-panels", "iTerm2 panels"),
+    ("terminal-panels", "Terminal panels"),
     ("extension", "Editor extension"),
     ("comparison", "Comparison"),
     ("hooks", "Hooks"),
