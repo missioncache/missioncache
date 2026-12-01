@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- Saved Tabs no longer redraws under the pointer, so a row's buttons stay put while you reach for them. (missioncache-dashboard)
+
 ## 2026-12-01.2
 
 - The Windows Terminal panels open when their first install ends, and the install says how to pin them to the taskbar. (missioncache-install)

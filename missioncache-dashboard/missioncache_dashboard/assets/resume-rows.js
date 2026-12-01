@@ -15,7 +15,9 @@
 //
 // loadError belongs to the last read and the next read clears it. actError
 // belongs to the last action and stays until the next one. A rename in
-// progress holds the refresh.
+// progress holds the refresh, and so does the pointer over the rows: a
+// redraw under it can drop the hover that shows a row's buttons and move
+// the next row under the click.
 (function () {
     const CLAUDE_ICON = `<svg class="rs-icon claude" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`;
     const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -37,7 +39,7 @@
 
     window.ResumeRows = function (cfg) {
         const s = { tab: 'saved', q: '', rows: [], loaded: false, timer: null, armed: null, editing: null,
-                    loadError: null, actError: null };
+                    loadError: null, actError: null, held: false };
         const el = name => document.getElementById(cfg.ids[name]);
         const copy = cfg.copy !== false;
 
@@ -133,7 +135,7 @@
                 if (again) again.focus();
             }
         }
-        async function load() {
+        async function load(poll) {
             try {
                 s.rows = await cfg.fetchRows();
                 s.loaded = true;
@@ -141,7 +143,9 @@
             } catch (e) {
                 s.loadError = `Could not load the sessions: ${e.message || e}`;
             }
-            render();
+            const root = el('root');
+            s.held = !!(poll && root && root.matches(':hover'));
+            if (!s.held) render();
             if (cfg.onLoaded) cfg.onLoaded();
         }
         function announce(text) {
@@ -210,6 +214,14 @@
             const row = cfg.openRow && !e.target.closest('input') && e.target.closest('.rs-row');
             if (row && row.querySelector('[data-act="open"]')) act('open', row.dataset.sid, row.querySelector('[data-act="open"]'));
         });
+        // Rows changed while the pointer held them: draw them once it leaves.
+        document.addEventListener('pointerout', e => {
+            const root = el('root');
+            if (s.held && root && root.contains(e.target) && !root.contains(e.relatedTarget)) {
+                s.held = false;
+                render();
+            }
+        });
         document.addEventListener('keydown', e => {
             const input = e.target.closest && e.target.closest('.rs-rename');
             if (!input || !el('root') || !el('root').contains(input)) return;
@@ -222,7 +234,7 @@
             start() {
                 if (s.timer) return;
                 load();
-                s.timer = setInterval(() => { if (!document.hidden && !s.editing) load(); }, cfg.pollMs || 15000);
+                s.timer = setInterval(() => { if (!document.hidden && !s.editing) load(true); }, cfg.pollMs || 15000);
             },
             stop() {
                 clearInterval(s.timer);
