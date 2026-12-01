@@ -131,11 +131,12 @@ def resolve_title(
       nothing is re-asserted while the environment is unchanged.
     * Rebind: ``/missioncache:load other-project`` changes the computation ->
       re-title, in the same prompt when ``prompt_project`` names it.
-    * Self-heal: a session left holding ``<project>-2`` after the peer that
-      owned the plain name died re-titles to the plain name on its next prompt.
-      Without this, suffixes only ever accumulate (a real machine reached ``-3``
-      with zero live peers) and the recorded address stops matching any
-      ``ListAgents`` row, which the send protocol reads as "session gone".
+    * Keep the number: a session holding ``<project>-2`` keeps it while no
+      other live session holds it, even after the plain name frees, so its
+      address stays the same across a resume. It moves only on a collision.
+    * Resume: SessionStart marks the record ``reapply``, because Claude Code
+      shows a resumed session under another name while the record still reads
+      as applied. The first prompt after the resume sends the title again.
 
     The narrow cost: a manual ``/rename`` is re-overwritten when the peer set
     changes (a collision appears or a suffix frees up), not only on rebind.
@@ -158,7 +159,7 @@ def resolve_title(
     applied = read_session_title(session_id) or {}
     is_lead = lead_session_id() == session_id if prompt_lead is None else prompt_lead
     if is_lead:
-        if applied.get("title") == LEAD_SESSION_TITLE:
+        if applied.get("title") == LEAD_SESSION_TITLE and not applied.get("reapply"):
             return None
         return LEAD_SESSION_TITLE, LEAD_SESSION_TITLE
 
@@ -183,11 +184,11 @@ def resolve_title(
     if not project_name:
         return None
 
-    computed = choose_session_title(project_name, session_id)
-    if (
-        applied.get("projectName") == project_name
-        and applied.get("title") == computed
-    ):
+    same_project = applied.get("projectName") == project_name
+    computed = choose_session_title(
+        project_name, session_id, applied.get("title") if same_project else None
+    )
+    if same_project and applied.get("title") == computed and not applied.get("reapply"):
         return None
 
     return computed, project_name

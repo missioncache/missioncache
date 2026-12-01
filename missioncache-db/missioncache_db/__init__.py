@@ -505,6 +505,21 @@ def write_session_title(session_id: str, title: str, project_name: str) -> None:
     )
 
 
+def mark_session_title_stale(session_id: str) -> None:
+    """Make the next UserPromptSubmit send this session's title again.
+
+    A resumed session keeps its id, so the record still says the title was
+    applied, while Claude Code shows the resumed session under another name.
+    The record is kept, not deleted: its title is what lets the session take
+    its old number back.
+    """
+    record = read_session_title(session_id)
+    if not record:
+        return
+    record["reapply"] = True
+    atomic_write_json(session_title_path(session_id), record)
+
+
 def read_session_title(session_id: str) -> Optional[Dict[str, Any]]:
     """Return the applied-title record for ``session_id``, or None."""
     if not _is_valid_session_id(session_id):
@@ -1013,12 +1028,17 @@ def prune_session_state(
     return counts
 
 
-def choose_session_title(project_name: str, session_id: str) -> str:
+def choose_session_title(
+    project_name: str, session_id: str, previous: Optional[str] = None
+) -> str:
     """Pick the title for ``session_id`` on ``project_name``, avoiding collisions.
 
-    Plain project name when no other live session already holds it, otherwise the
-    lowest free ``-2`` / ``-3`` suffix. Suffixes are computed against live
-    sessions only, so a closed session frees its number.
+    The title the session already had (``previous``), when it is this project's
+    name or one of its suffixes and no other live session holds it, so a resumed
+    session keeps its number. Otherwise the plain project name when no other
+    live session already holds it, else the lowest free ``-2`` / ``-3`` suffix.
+    Suffixes are computed against live sessions only, so a closed session frees
+    its number.
 
     Uniqueness matters because the title is the address ``SendMessage`` uses. It
     is best-effort, not a lock: two sessions taking their first prompt in the
@@ -1033,6 +1053,10 @@ def choose_session_title(project_name: str, session_id: str) -> str:
         )
         if session["title"]
     }
+    if previous and previous not in taken and re.fullmatch(
+        re.escape(project_name) + r"(-[2-9]|-[1-9][0-9]+)?", previous
+    ):
+        return previous
     if project_name not in taken:
         return project_name
     suffix = 2

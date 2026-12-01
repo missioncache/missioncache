@@ -682,6 +682,17 @@ def main():
                     file=sys.stderr,
                 )
 
+        # A resume keeps the session id, so the title record still reads as
+        # applied while Claude Code shows the session under another name. Mark
+        # it so the first prompt sends the project title again.
+        if source == "resume":
+            try:
+                from missioncache_db import mark_session_title_stale  # type: ignore[import-not-found]
+
+                mark_session_title_stale(session_id)
+            except Exception:
+                pass
+
         # The lead role lives in the DB, not in conversation context, so a
         # compaction or resume would otherwise leave the manager session with
         # no memory of being one. One line is enough: the command file carries

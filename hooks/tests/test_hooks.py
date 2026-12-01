@@ -3106,13 +3106,12 @@ class TestSessionTitleHook:
         out = self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "hi"})
         assert out["hookSpecificOutput"]["sessionTitle"] == "demo-proj"
 
-    def test_stale_suffix_drops_back_when_the_plain_name_frees(
+    def test_a_suffix_is_kept_after_the_plain_name_frees(
         self, tmp_path, monkeypatch, capsys
     ):
-        """Self-heal: a session holding -2 re-titles to the plain name on its
-        next prompt after the plain-name holder dies. Found live: a machine
-        reached -3 with zero live peers, and the recorded address matched no
-        ListAgents row, so every notify to it read the session as gone."""
+        """A session keeps its number while nobody else holds it, so its
+        address does not move under peers that already know it (Tomer,
+        2026-12-01: a resumed session must come back with the same number)."""
         db = self._redirect_state(monkeypatch, tmp_path)
         self._bind(db, "sid-a", "demo-proj")
         self._bind(db, "sid-b", "demo-proj")
@@ -3125,8 +3124,46 @@ class TestSessionTitleHook:
 
         rec = session_pid_path("sid-a")
         rec.write_text(json.dumps({"sessionId": "sid-a", "pid": self._dead_pid_static()}))
-        out = self._run(monkeypatch, capsys, {"session_id": "sid-b", "prompt": "hi"})
+        assert self._run(monkeypatch, capsys, {"session_id": "sid-b", "prompt": "hi"}) is None
+
+    def test_a_resumed_session_gets_its_title_back(self, tmp_path, monkeypatch, capsys):
+        """Claude Code shows a resumed session under another name while the
+        record still says the title was applied, so the hook stayed silent."""
+        from missioncache_db import mark_session_title_stale  # type: ignore[import-not-found]
+
+        db = self._redirect_state(monkeypatch, tmp_path)
+        self._bind(db, "sid-a", "demo-proj")
+        self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "hi"})
+        assert self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "hi"}) is None
+        mark_session_title_stale("sid-a")
+        out = self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "hi"})
         assert out["hookSpecificOutput"]["sessionTitle"] == "demo-proj"
+        # Sent once: the write clears the mark.
+        assert self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "hi"}) is None
+
+    def test_a_resumed_session_keeps_its_number(self, tmp_path, monkeypatch, capsys):
+        from missioncache_db import mark_session_title_stale, write_session_title  # type: ignore[import-not-found]
+
+        db = self._redirect_state(monkeypatch, tmp_path)
+        self._bind(db, "sid-b", "demo-proj")
+        write_session_title("sid-b", "demo-proj-2", "demo-proj")
+        mark_session_title_stale("sid-b")
+        out = self._run(monkeypatch, capsys, {"session_id": "sid-b", "prompt": "hi"})
+        assert out["hookSpecificOutput"]["sessionTitle"] == "demo-proj-2"
+
+    def test_a_resumed_session_whose_number_was_taken_moves(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from missioncache_db import mark_session_title_stale, write_session_title  # type: ignore[import-not-found]
+
+        db = self._redirect_state(monkeypatch, tmp_path)
+        self._bind(db, "sid-a", "demo-proj")
+        self._bind(db, "sid-b", "demo-proj")
+        write_session_title("sid-a", "demo-proj", "demo-proj")
+        write_session_title("sid-b", "demo-proj", "demo-proj")  # held while sid-b was closed
+        mark_session_title_stale("sid-b")
+        out = self._run(monkeypatch, capsys, {"session_id": "sid-b", "prompt": "hi"})
+        assert out["hookSpecificOutput"]["sessionTitle"] == "demo-proj-2"
 
     def test_first_prompt_race_heals_on_the_next_prompt(
         self, tmp_path, monkeypatch, capsys
