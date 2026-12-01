@@ -8,6 +8,7 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- The Windows Terminal panels open when their first install ends, and the install says how to pin them to the taskbar. (missioncache-install)
 - Stopping the panels or the dashboard on Windows no longer warns about a process that had already ended. (missioncache-install)
 
 ## 2026-12-01.1

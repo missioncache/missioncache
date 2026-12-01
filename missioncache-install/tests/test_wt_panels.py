@@ -26,6 +26,7 @@ class FakeSystem:
         self.refuse_run_key = False
         self.clear = "clear"
         self.answers = True
+        self.opened: list[Path] = []
 
     def run(self, cmd, *, check=True, **_):
         cmd = list(cmd)
@@ -55,6 +56,7 @@ def system(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeSystem:
     monkeypatch.setattr(wt_panels.subprocess, "Popen", lambda args, **_: fake.started.append(args))
     monkeypatch.setattr(wt_panels.sys, "platform", "win32")
     monkeypatch.setattr(wt_panels, "_running", lambda: fake.answers)
+    monkeypatch.setattr(wt_panels.os, "startfile", fake.opened.append, raising=False)
 
     def clear(*, roots, **_):
         fake.calls.append(["stop", *roots])
@@ -335,3 +337,22 @@ def test_a_clone_install_updated_outside_a_clone_switches_to_pypi(
     install = system.ran("C:/bin/uv", "pip", "install")[0]
     assert "-e" not in install and "missioncache-dashboard[wt]" in install
     assert state.load()["components"]["wt_panels"]["mode"] == "pypi"
+
+
+def test_a_first_install_opens_the_panels_window(system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> None:
+    _answer(monkeypatch, False)
+    wt_panels.install(_ctx())
+    assert system.opened == [wt_panels._shortcut_path()]
+
+
+def test_an_update_does_not_open_the_window(system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> None:
+    state.record_component("wt_panels", {"mode": "pypi", "keys": False, "service": "run_key"})
+    wt_panels.install(_ctx(updating=True))
+    assert system.opened == []
+
+
+def test_panels_that_do_not_answer_are_not_opened(system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> None:
+    system.answers = False
+    _answer(monkeypatch, False)
+    wt_panels.install(_ctx())
+    assert system.opened == []

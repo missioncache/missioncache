@@ -7,7 +7,7 @@ uvx missioncache-install --iterm-panels   # macOS, iTerm2
 uvx missioncache-install --wt-panels      # Windows, Windows Terminal
 ```
 
-Then, in iTerm2, open **View > Toolbelt** and tick **Recent Sessions** and **Saved Tabs**. On Windows, open **MissionCache Panels** from the Start menu.
+Then, in iTerm2, open **View > Toolbelt** and tick **Recent Sessions** and **Saved Tabs**. On Windows, the panels open when the install ends. Later, open **MissionCache Panels** from the Start menu. To keep them one click away, right-click it there and pick **Pin to taskbar**.
 
 The panels are optional and not part of `--all`. The installer asks about them only when the terminal is installed, and the default answer is no.
 
@@ -61,7 +61,7 @@ This stops the panels, removes them from login, and deletes `~/.missioncache/ite
 |---|---|
 | The panels are not in iTerm2's Toolbelt menu | Turn on the Python API (see above). Then run `launchctl kickstart -k gui/$(id -u)/com.missioncache.iterm`. |
 | A panel says "Waiting for iTerm2..." | Same as above. The log is `~/.missioncache/iterm/run.log`. |
-| The Windows window cannot reach the page | The panels start at logon. To start them now, run `schtasks /Run /TN MissionCacheWtPanels`. If that task does not exist, run `uvx missioncache-install --wt-panels` again, which asks about the keys again. The log is `run.log` in `%USERPROFILE%\.missioncache\wt`. |
+| The Windows window cannot reach the page | The panels start at logon. To start them now, run `uvx missioncache-install --wt-panels` again, which asks about the keys again. The log is `run.log` in `%USERPROFILE%\.missioncache\wt`. |
 | A Claude session shows as a plain tab on Windows | The panels match a tab to its session by the tab title, so two sessions with the same name match neither. Give the session a name with `/rename`, or bind it to a project. A tab renamed in Windows Terminal no longer matches. Sessions inside WSL and in split panes are not supported. |
 | A shortcut does nothing | On macOS, check it in iTerm2 Settings > Keys > Key Bindings. On Windows, run `uvx missioncache-install --wt-panels` again and turn the keys on. Another app may use the same keys. |
 | Saved Tabs is empty | Sessions show up there when they close. Start a new Claude Code session after installing the plugin. |

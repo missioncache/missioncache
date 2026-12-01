@@ -163,6 +163,15 @@ def _start(args: list[str]) -> bool:
     return True
 
 
+def _open_window() -> None:
+    """Open the panels through their Start menu shortcut, so a first install
+    shows them right away."""
+    try:
+        os.startfile(_shortcut_path())  # type: ignore[attr-defined]  # Windows only
+    except OSError as e:
+        ui.warn(f"Could not open the panels window: {e}")
+
+
 def _running() -> bool:
     """Whether the daemon answers, a few seconds after it was started."""
     deadline = time.monotonic() + START_WAIT_SECONDS
@@ -214,9 +223,13 @@ def install(ctx) -> None:
     # Recorded once the panels exist, so a failure above leaves no record of
     # an install that is not there.
     state.record_component(COMPONENT, {"mode": mode, "keys": keys, "service": service})
-    if _start(args) and not _running():
-        ui.warn(f"The panels did not answer on 127.0.0.1:{PORT}. See {_data_dir() / 'run.log'}.")
-    ui.detail("Open the panels from the Start menu: MissionCache Panels.")
+    if _start(args):
+        if not _running():
+            ui.warn(f"The panels did not answer on 127.0.0.1:{PORT}. See {_data_dir() / 'run.log'}.")
+        elif not ctx.updating:
+            _open_window()
+    ui.detail("Open the panels from the Start menu: MissionCache Panels. "
+              "To keep them one click away, right-click it there and pick Pin to taskbar.")
     ui.detail("Session states (working, waiting, done) need the MissionCache plugin in Claude Code.")
     if service == "none":
         ui.success("Windows Terminal panels installed. They will not start by themselves at logon")
