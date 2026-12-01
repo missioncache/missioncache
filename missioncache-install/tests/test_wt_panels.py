@@ -322,3 +322,16 @@ def test_a_uv_in_the_current_directory_is_not_used(
     _answer(monkeypatch, False)
     wt_panels.install(_ctx())
     assert not any(str(tmp_path / "uv.exe") in c for c in system.calls)
+
+
+def test_a_clone_install_updated_outside_a_clone_switches_to_pypi(
+    system: FakeSystem, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Recorded as installed from a clone, updated from a directory that is not
+    one: the update used to stop with an internal error and skip everything after."""
+    state.record_component(wt_panels.COMPONENT, {"mode": "local", "keys": False, "service": "run_key"})
+    monkeypatch.setattr(wt_panels.ui, "ask_yn", _never)
+    wt_panels.install(_ctx(updating=True))
+    install = system.ran("C:/bin/uv", "pip", "install")[0]
+    assert "-e" not in install and "missioncache-dashboard[wt]" in install
+    assert state.load()["components"]["wt_panels"]["mode"] == "pypi"

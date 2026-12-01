@@ -193,7 +193,7 @@ def install(ctx) -> None:
     if not detected():
         ui.warn("Windows Terminal panels need Windows with Windows Terminal installed. Skipping them.")
         return
-    mode = installers._recorded_mode(COMPONENT, ctx)
+    mode = installers._install_mode(COMPONENT, ctx)
     components = state.load().get("components", {})
     prior = components.get(COMPONENT, {})
     # Asked before anything is written, so a Ctrl+C here leaves nothing behind.

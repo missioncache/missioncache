@@ -1199,6 +1199,23 @@ def _require_repo(ctx: InstallContext) -> Path:
     return ctx.repo_root
 
 
+def _install_mode(component: str, ctx: InstallContext) -> Mode:
+    """The mode to (re)install a component in: its recorded mode, except that
+    a component installed from a clone switches to PyPI when this run is not in
+    one. An update run from any directory would otherwise stop with an internal
+    error, since a local install needs the clone's path and state never records
+    it. Same switch update_all offers for the install as a whole."""
+    mode = _recorded_mode(component, ctx)
+    if mode == "local" and ctx.repo_root is None:
+        ui.warn(
+            f"{component.replace('_', '-')} was installed from a missioncache clone, and "
+            "this run is not in one. Installing the PyPI release instead. Run the "
+            "update from your clone to keep the clone install."
+        )
+        return "pypi"
+    return mode
+
+
 def _recorded_mode(component: str, ctx: InstallContext) -> Mode:
     """Install-time mode for a component, preferring recorded state over ctx.mode.
 

@@ -200,7 +200,7 @@ def install(ctx) -> None:
     if not detected():
         ui.warn("iTerm2 panels need macOS with iTerm2 installed. Skipping them.")
         return
-    mode = installers._recorded_mode(COMPONENT, ctx)
+    mode = installers._install_mode(COMPONENT, ctx)
     data_dir = _data_dir()
     data_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(data_dir, 0o700)

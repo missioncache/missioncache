@@ -360,3 +360,14 @@ def test_uninstall_removes_what_install_added_and_nothing_else(
     }
     assert system.prefs["LanguageAgnosticKeyBindings"] is False
     assert list(state.load()["components"]) == ["dashboard"]
+
+
+def test_a_clone_install_updated_outside_a_clone_switches_to_pypi(
+    system: FakeSystem, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state.record_component(iterm_panels.COMPONENT, {"mode": "local", "service": "launchd"})
+    _answer(monkeypatch, False)
+    iterm_panels.install(_ctx(updating=True))
+    install = system.ran("/bin/uv", "pip", "install")[0]
+    assert "-e" not in install and "missioncache-dashboard[iterm2]" in install
+    assert state.load()["components"]["iterm_panels"]["mode"] == "pypi"
