@@ -8,6 +8,13 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-01.1
+
+- A resumed session gets its project name back as its title, and keeps its number (`demo-proj-2`) while no other session holds it. (missioncache-db, plugin)
+- Updating from outside a clone no longer crashes on panels that were installed from one. They switch to the PyPI release. (missioncache-install)
+
+Published package versions: missioncache-db 1.0.40, mcp-missioncache 1.0.49, missioncache-install 1.0.29. Claude Code plugin 1.0.48. missioncache-dashboard and missioncache-auto are unchanged.
+
 ## 2026-12-01
 
 - A save whose Next Steps list leaves out existing steps is refused and writes nothing. Pass `drop_ok: true` to drop them on purpose. (mcp-missioncache, plugin)
