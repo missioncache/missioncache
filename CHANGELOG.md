@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- The install wizard now offers the Windows Terminal panels with a default of yes. Their keyboard shortcuts still default to no. (missioncache-install)
+- Without admin rights, the panels install now says Task Scheduler needs them, instead of quoting "Access is denied". (missioncache-install)
 - Saved Tabs no longer redraws under the pointer, so a row's buttons stay put while you reach for them. (missioncache-dashboard)
 
 ## 2026-12-01.2

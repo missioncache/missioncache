@@ -43,7 +43,7 @@ uvx missioncache-install --all --yes --no-statusline  # everything but the statu
 
 The statusline needs the dashboard package, so asking for the statusline adds the dashboard too. Running the installer again is safe.
 
-**Terminal panels (optional).** Two panels that list your Claude sessions, and shortcuts to switch between them: in iTerm2's Toolbelt on macOS, or in a window beside Windows Terminal on Windows. The wizard offers them only when the terminal is installed, with a default of no. To add them to an existing install, run `uvx missioncache-install --iterm-panels` or `--wt-panels`. See [Terminal panels](terminal-panels.md).
+**Terminal panels (optional).** Two panels that list your Claude sessions, and shortcuts to switch between them: in iTerm2's Toolbelt on macOS, or in a window beside Windows Terminal on Windows. The wizard offers them only when the terminal is installed. The default is yes on Windows and no on macOS, and `--all` leaves them out. To add them to an existing install, run `uvx missioncache-install --iterm-panels` or `--wt-panels`. See [Terminal panels](terminal-panels.md).
 
 ## Plugin only
 

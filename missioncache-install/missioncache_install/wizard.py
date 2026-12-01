@@ -82,8 +82,8 @@ _COMPONENT_DESCRIPTIONS: dict[str, tuple[str, str]] = {
     ),
     "wt_panels": (
         "Windows Terminal panels",
-        "Recent Sessions and Saved Tabs in a window beside Windows Terminal, opened from "
-        "the Start menu. Adds a logon task, and asks whether to turn on three shortcuts "
+        "Recent Sessions and Saved Tabs in a window beside Windows Terminal. They open "
+        "when the install ends, and later from the Start menu. Adds a logon task, and asks whether to turn on three shortcuts "
         "to move between Claude sessions (they need a keyboard hook).",
     ),
 }
@@ -112,9 +112,12 @@ _TOOL_DETECTORS = {
     "wt_panels": wt_panels.detected,
 }
 
-# Components that change another app's setup, so the wizard asks with a
-# default of no, and `--all` leaves them out unless named.
+# Components that change another app's setup, so `--all` leaves them out
+# unless named.
 OPT_IN_ONLY: frozenset[str] = frozenset({"iterm_panels", "wt_panels"})
+# The ones the wizard offers with a default of no. The Windows panels default
+# to yes: their keyboard hook is a question of its own that defaults to no.
+WIZARD_DEFAULT_NO: frozenset[str] = frozenset({"iterm_panels"})
 
 
 def run(ctx: installers.InstallContext) -> int:
@@ -179,7 +182,7 @@ def _select_components() -> list[str]:
         label, desc = _COMPONENT_DESCRIPTIONS[name]
         print(f"  {label}")
         print(f"    {desc}")
-        if ui.ask_yn(f"  Install {label}?", default=name not in OPT_IN_ONLY):
+        if ui.ask_yn(f"  Install {label}?", default=name not in WIZARD_DEFAULT_NO):
             selected.append(name)
             child = COMMAND_IMPLIES.get(name)
             if child is not None:

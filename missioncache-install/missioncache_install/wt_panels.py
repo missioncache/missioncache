@@ -132,7 +132,10 @@ def _register(args: list[str]) -> str:
         return "none"
     subprocess_utils.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"], check=False)
     refused = (task.stderr or task.stdout or "").strip() or f"exit {task.returncode}"
-    ui.detail(f"schtasks refused ({refused}), so the panels start from the Run key (HKCU) at logon")
+    if "denied" in refused.lower():
+        ui.detail("Task Scheduler needs admin rights here, so the panels start from the Run key at logon")
+    else:
+        ui.detail(f"schtasks refused ({refused}), so the panels start from the Run key (HKCU) at logon")
     return "run_key"
 
 

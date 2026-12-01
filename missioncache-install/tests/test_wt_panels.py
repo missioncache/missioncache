@@ -115,7 +115,7 @@ def test_the_flag_adds_only_the_panels(monkeypatch: pytest.MonkeyPatch) -> None:
     assert picked == [["wt_panels"]]
 
 
-def test_wizard_hides_the_panels_without_windows_terminal_and_defaults_to_no(
+def test_wizard_hides_the_panels_without_windows_terminal_and_defaults_to_yes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     defaults: dict[str, bool] = {}
@@ -132,8 +132,8 @@ def test_wizard_hides_the_panels_without_windows_terminal_and_defaults_to_no(
 
     monkeypatch.setitem(wizard._TOOL_DETECTORS, "wt_panels", lambda: True)
     selected = wizard._select_components()
-    assert defaults["  Install Windows Terminal panels?"] is False
-    assert "wt_panels" not in selected
+    assert defaults["  Install Windows Terminal panels?"] is True
+    assert "wt_panels" in selected
 
 
 def test_detected_needs_windows_terminal(system: FakeSystem, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -216,7 +216,9 @@ def test_update_keeps_the_keys_choice_without_asking(system: FakeSystem, monkeyp
     assert "--keys" in system.started[-1]
 
 
-def test_a_refused_schtasks_falls_back_to_the_run_key(system: FakeSystem, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_refused_schtasks_falls_back_to_the_run_key(
+    system: FakeSystem, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     system.refuse_schtasks = True
     _answer(monkeypatch, False)
     wt_panels.install(_ctx())
@@ -225,6 +227,8 @@ def test_a_refused_schtasks_falls_back_to_the_run_key(system: FakeSystem, monkey
     # A task left from an earlier install would start a second daemon.
     assert system.ran("schtasks", "/Delete", "/TN", wt_panels.TASK_NAME, "/F")
     assert state.load()["components"]["wt_panels"]["service"] == "run_key"
+    out = capsys.readouterr().out
+    assert "needs admin rights" in out and "Access is denied" not in out
 
 
 def test_a_refused_run_key_too_installs_without_logon_start(
