@@ -172,7 +172,7 @@ def test_live_sessions_key_present_with_peers(tmp_path, monkeypatch, peers):
     both branch on its presence - so it needs asserting through the tool."""
     _settings_at(monkeypatch, tmp_path)
     _resolve_to(monkeypatch, "sid-mine")
-    result = _call(_ctx(tmp_path), next_steps=["a"])
+    result = _call(_ctx(tmp_path), next_steps=["a"], drop_ok=True)
     assert result["live_sessions"][0]["session_id"] == "sid-peer"
 
 
@@ -306,7 +306,7 @@ def test_update_context_file_carries_the_lead(monkeypatch, isolated_orbit, sampl
     _lead(monkeypatch, "sid-lead")
     monkeypatch.setattr(missioncache_db, "live_sessions_for_project", lambda *a, **k: [])
     result = asyncio.run(tools_docs.update_context_file(
-        context_file=str(ctx), next_steps=["1. keep going"],
+        context_file=str(ctx), next_steps=["1. keep going"], drop_ok=True,
     ))
     assert result.get("lead_session", {}).get("title") == "missioncache-lead"
 
@@ -334,5 +334,8 @@ def test_tool_reports_dropped_next_steps_and_accepts_add_alone(tmp_path, monkeyp
     added = _call(ctx, next_steps_add=["second step"])
     assert added["success"] is True
     assert added["sections_updated"] == ["next_steps"]
-    replaced = _call(ctx, next_steps=["only this"])
+    refused = _call(ctx, next_steps=["only this"])
+    assert refused["error"] is True
+    assert "real step" in refused["message"] and "second step" in refused["message"]
+    replaced = _call(ctx, next_steps=["only this"], drop_ok=True)
     assert replaced["next_steps_dropped"] == ["real step", "second step"]

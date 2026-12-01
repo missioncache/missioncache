@@ -360,9 +360,10 @@ async def update_context_file(
         list[str] | None,
         Field(
             description=(
-                "The WHOLE new Next Steps list. Replaces the section: any "
-                "existing step left out is deleted (and listed in "
-                "next_steps_dropped). To add steps, use next_steps_add."
+                "The WHOLE new Next Steps list. Replaces the section. If it "
+                "leaves out a step that exists today, the call is refused "
+                "and writes nothing, unless drop_ok is true. To add steps, "
+                "use next_steps_add."
             )
         ),
     ] = None,
@@ -375,6 +376,16 @@ async def update_context_file(
             )
         ),
     ] = None,
+    drop_ok: Annotated[
+        bool,
+        Field(
+            description=(
+                "Set true when next_steps deliberately leaves out existing "
+                "steps (done or no longer wanted). The response lists them "
+                "in next_steps_dropped."
+            )
+        ),
+    ] = False,
     recent_changes: Annotated[
         list[str] | None, Field(description="Recent changes to add")
     ] = None,
@@ -525,6 +536,7 @@ async def update_context_file(
             context_file=context_file,
             next_steps=next_steps,
             next_steps_add=next_steps_add,
+            drop_ok=drop_ok,
             recent_changes=recent_changes,
             key_decisions=key_decisions,
             gotchas=gotchas,

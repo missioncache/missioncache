@@ -917,7 +917,7 @@ class TestWaitingOnPreservesNextStepsReplacement:
     def test_next_steps_replace_leaves_waiting_on_intact(self, tmp_path):
         ctx = tmp_path / "demo-context.md"
         ctx.write_text(WAITING_CONTEXT)
-        update_context_file(str(ctx), next_steps=["New step one", "New step two"])
+        update_context_file(str(ctx), next_steps=["New step one", "New step two"], drop_ok=True)
         content = ctx.read_text()
         assert "1. New step one" in content
         assert "1. Do the thing" not in content
@@ -971,9 +971,22 @@ class TestNextStepsAppendAndDropped:
         update_context_file(str(ctx), next_steps_add=["First real step"])
         assert _next_steps_body(ctx) == "1. First real step"
 
-    def test_replace_reports_the_steps_it_dropped(self, steps_ctx):
+    def test_replace_that_drops_steps_is_refused_and_writes_nothing(self, steps_ctx):
+        before = steps_ctx.read_text()
+        with pytest.raises(MissionCacheError) as exc:
+            update_context_file(
+                str(steps_ctx), next_steps=["Ship the retry path", "New step"],
+                recent_changes=["also not written"],
+            )
+        assert exc.value.code == ErrorCode.VALIDATION_ERROR
+        assert "Run the e2e suite" in exc.value.message
+        assert "Publish the docs" in exc.value.message
+        assert "next_steps_add" in exc.value.message
+        assert steps_ctx.read_text() == before
+
+    def test_drop_ok_replaces_and_reports_the_dropped_steps(self, steps_ctx):
         result = update_context_file(
-            str(steps_ctx), next_steps=["Ship the retry path", "New step"]
+            str(steps_ctx), next_steps=["Ship the retry path", "New step"], drop_ok=True
         )
         assert result["next_steps_dropped"] == ["Run the e2e suite", "Publish the docs"]
         assert _next_steps_body(steps_ctx) == "1. Ship the retry path\n2. New step"
@@ -989,7 +1002,8 @@ class TestNextStepsAppendAndDropped:
 
     def test_replace_and_add_in_one_call(self, steps_ctx):
         result = update_context_file(
-            str(steps_ctx), next_steps=["Publish the docs"], next_steps_add=["Tag it"]
+            str(steps_ctx), next_steps=["Publish the docs"], next_steps_add=["Tag it"],
+            drop_ok=True,
         )
         assert _next_steps_body(steps_ctx) == "1. Publish the docs\n2. Tag it"
         assert result["next_steps_dropped"] == ["Run the e2e suite", "Ship the retry path"]
@@ -1161,7 +1175,7 @@ class TestAnchoredHeadingMatch:
             "## Description\n\nMentions ## Next Steps mid-line in prose.\n\n"
             "## Next Steps\n\n1. old step\n"
         )
-        update_context_file(str(ctx), next_steps=["new step"])
+        update_context_file(str(ctx), next_steps=["new step"], drop_ok=True)
         content = ctx.read_text()
         assert "1. new step" in content
         assert "1. old step" not in content
@@ -1193,7 +1207,7 @@ class TestFencedHeadingNotCorrupted:
     def test_next_steps_replace_skips_fenced_heading(self, tmp_path):
         ctx = tmp_path / "context.md"
         ctx.write_text(self.FENCED)
-        update_context_file(str(ctx), next_steps=["new step"])
+        update_context_file(str(ctx), next_steps=["new step"], drop_ok=True)
         content = ctx.read_text()
         assert "1. new step" in content
         assert "1. old step" not in content
@@ -1220,7 +1234,7 @@ class TestFencedHeadingNotCorrupted:
         ctx.write_text(self.FENCED)
         # A Next Steps replacement must not disturb the fenced example NOR
         # the real Recent Changes seed entry that follows it.
-        update_context_file(str(ctx), next_steps=["new step"])
+        update_context_file(str(ctx), next_steps=["new step"], drop_ok=True)
         content = ctx.read_text()
         assert "- seed" in content
         assert "### 2026-04-01 09:00" in content
@@ -1983,12 +1997,16 @@ class TestEveryFreeFormInputIsSanitized:
         "kwargs",
         [
             {"next_steps": ["POISON"]},
+            {"next_steps_add": ["POISON"]},
             {"recent_changes": ["POISON"]},
             {"key_decisions": ["POISON"]},
             {"gotchas": ["POISON"]},
             {"key_files": {"a.py": "POISON"}},
         ],
-        ids=["next_steps", "recent_changes", "key_decisions", "gotchas", "key_files"],
+        ids=[
+            "next_steps", "next_steps_add", "recent_changes", "key_decisions",
+            "gotchas", "key_files",
+        ],
     )
     def test_no_input_can_forge_a_second_waiting_on(self, tmp_path, kwargs):
         ctx = self._base(tmp_path, f"p{abs(hash(str(kwargs)))}-context.md")
@@ -1997,7 +2015,8 @@ class TestEveryFreeFormInputIsSanitized:
                 else [self.POISON for _ in v])
             for k, v in kwargs.items()
         }
-        result = update_context_file(str(ctx), **filled)
+        # drop_ok: replacing the base file's steps is not what this test checks.
+        result = update_context_file(str(ctx), drop_ok=True, **filled)
         names = [e["name"] for e in ch.section_index(result["content"])]
         assert names.count("Waiting on") == 1, f"{kwargs} forged a section"
         # And the real Waiting on still holds its row.

@@ -256,7 +256,8 @@ If the task exists in the DB, uses `task.full_path` to resolve subtask directori
 
 **Parameters:**
 - `context_file: str` - Absolute path to the context file. Validated to be under `MISSIONCACHE_ROOT` (prevents escape via `..`).
-- `next_steps: list[str] | None = None` - The whole new Next Steps list. Replaces the section: every existing step left out is deleted and listed in `next_steps_dropped`.
+- `next_steps: list[str] | None = None` - The whole new Next Steps list. Replaces the section. A list that leaves out a step that exists today is refused with a `VALIDATION_ERROR` naming those steps, and nothing is written, unless `drop_ok` is true.
+- `drop_ok: bool = False` - Lets `next_steps` drop existing steps. The dropped steps come back in `next_steps_dropped`.
 - `next_steps_add: list[str] | None = None` - Steps to append after the existing ones, numbered on from them. With `next_steps` in the same call, they go after the replacement.
 - `recent_changes: list[str] | None = None` - Lines to add under a new "Recent Changes (timestamp)" header.
 - `key_decisions: list[str] | None = None` - Lines to add under "Key Architectural Decisions".

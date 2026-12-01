@@ -619,6 +619,7 @@ def update_context_file(
     bullets_remove: list[dict[str, Any]] | None = None,
     hub: str | None = None,
     next_steps_add: list[str] | None = None,
+    drop_ok: bool = False,
 ) -> dict[str, Any]:
     """Update sections in a context.md file atomically.
 
@@ -630,9 +631,10 @@ def update_context_file(
 
     Args:
         context_file: Path to context.md
-        next_steps: The whole new Next Steps list. REPLACES the section, so
-            any existing step not in it is dropped and reported in
-            ``next_steps_dropped``.
+        next_steps: The whole new Next Steps list. REPLACES the section. A
+            replacement that would drop an existing step is refused, writing
+            nothing, unless ``drop_ok`` is True. The dropped steps are then
+            reported in ``next_steps_dropped``.
         recent_changes: List of recent changes to add
         key_decisions: List of decisions to add
         gotchas: List of gotchas to add
@@ -657,6 +659,8 @@ def update_context_file(
             header line that /missioncache:load follows to the Obsidian hub.
             Validated to a bare note name (no slashes) by the MCP layer and
             again in ``context_health.upsert_hub``.
+        drop_ok: Allow ``next_steps`` to drop existing steps (the caller
+            finished them or no longer wants them).
         next_steps_add: Steps to append after the existing Next Steps (or
             after ``next_steps`` when both are given), numbered on from them.
         bullets_remove: Items to delete, each ``{"section", "match"}``. Removes
@@ -770,9 +774,19 @@ def update_context_file(
         # heading, so a Waiting on section placed before Next Steps is
         # untouched by this.)
         if next_steps or next_steps_add:
-            content, nonlocal_state["next_steps_dropped"] = _write_next_steps(
-                content, next_steps, next_steps_add
-            )
+            content, dropped = _write_next_steps(content, next_steps, next_steps_add)
+            # Raised inside the transform, so nothing is written. A caller that
+            # meant to append passed next_steps and would lose the whole list.
+            if dropped and not drop_ok:
+                raise ValidationError(
+                    f"next_steps would delete {len(dropped)} existing step(s): "
+                    + "; ".join(dropped)
+                    + ". Nothing was written. To add steps, pass them in "
+                    "next_steps_add. To replace the list and drop these, "
+                    "pass drop_ok=true.",
+                    field="next_steps",
+                )
+            nonlocal_state["next_steps_dropped"] = dropped
 
         # Waiting-on maintenance (resolves BEFORE Recent Changes so the
         # resolutions land in today's subsection alongside recent_changes).

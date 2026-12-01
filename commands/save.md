@@ -32,7 +32,7 @@ When nothing is found, ask which project, offering the list from `list_active_ta
 Take it from the conversation, and ask only for what you cannot tell. Read the project's digest once with `get_context_digest(project_name="<name>")`. Propose every closure, removal and distill below, and apply it only after a yes.
 
 - **Recent Changes:** what this session did, one short line each. Never paste session output, a report or a transcript into an entry. Resolving a Waiting-on row and the action-item tools write their own lines, so leave those out.
-- **Next Steps:** what comes next. `next_steps` replaces the whole list, so pass every step that is still open, not only the new ones. To add a step and keep the rest, use `next_steps_add`. When the response lists `next_steps_dropped`, check that each one is really done or no longer wanted.
+- **Next Steps:** what comes next. To add steps and keep the rest, use `next_steps_add`. `next_steps` replaces the whole list. When it leaves out a step that exists today, the call is refused and writes nothing, and the error names the steps. Drop steps only when they are done or no longer wanted, and then pass `drop_ok: true`.
 - **Decisions and gotchas:** a decision and why, a trap the next session would fall into. A theory that turned out wrong goes in Gotchas marked `WRONG (falsified <date>)`, so nobody rebuilds it.
 - **Waiting on:** an ask this session sent that now blocks the work (a message, a ticket assigned out, a CI run someone else owns) is a new row. A reply that arrived resolves its row.
 - **Stale Waiting-on rows:** when the digest marks rows `stale`, list them together (what, who, days) and ask per row: chase it (keep it, and offer a one-line nudge for the user to send) or drop it. Apply every drop in one call.
