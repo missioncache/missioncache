@@ -1364,8 +1364,107 @@ def test_a_statusline_that_cannot_be_asked_is_not_wired(
     with pytest.raises(installers.Skipped) as skipped:
         installers.install_statusline(_make_ctx())
 
-    assert "PATH" in str(skipped.value) and "--update" in str(skipped.value)
+    assert "PATH" in str(skipped.value)
+    # `--update` never replaces a statusline the person set up themselves, so
+    # the way back is the flag that asks again.
+    assert "missioncache-install --statusline" in str(skipped.value)
     assert not _statusline_is_wired()
+
+
+def test_uninstall_leaves_a_statusline_that_is_not_ours(isolated_home: Path) -> None:
+    """The person's own command may be there because an install stopped before
+    replacing it, or because they set it up after MissionCache's."""
+    _write_existing_statusline("my-own-status --short")
+    state.record_component("statusline", {"mode": "pypi"})
+
+    installers.uninstall_statusline(_make_ctx())
+
+    assert settings.load()["statusLine"]["command"] == "my-own-status --short"
+    assert "statusline" not in state.installed_components()
+
+
+def test_uninstall_removes_our_statusline(isolated_home: Path) -> None:
+    _write_existing_statusline("missioncache-statusline")
+    state.record_component("statusline", {"mode": "pypi"})
+
+    installers.uninstall_statusline(_make_ctx())
+
+    assert "statusLine" not in settings.load()
+
+
+def test_uninstall_after_an_install_that_stopped_leaves_the_persons_statusline(
+    isolated_home: Path,
+) -> None:
+    """They agreed to replace their own command, the install stopped before
+    doing it, and they then asked to uninstall. Nothing of ours is there."""
+    _write_existing_statusline("my-own-status --short")
+    state.update_failures(attempted=["statusline"], failed=["statusline"])
+
+    installers.uninstall_components(["statusline"], _make_ctx())
+
+    assert settings.load()["statusLine"]["command"] == "my-own-status --short"
+    assert state.failed_components() == []
+
+
+def _claude_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    calls: list[list[str]] = []
+    monkeypatch.setattr("missioncache_install.installers.shutil.which", lambda name: "/usr/bin/claude")
+    monkeypatch.setattr(
+        "missioncache_install.installers.subprocess_utils.run", lambda cmd, **k: calls.append(cmd)
+    )
+    return calls
+
+
+def test_uninstalling_a_failed_local_plugin_leaves_the_marketplace_plugin(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed install left no record. A maintainer's machine can have the
+    marketplace plugin next to the clone, and that one was never ours to remove."""
+    state.set_mode("local")
+    state.update_failures(attempted=["plugin"], failed=["plugin"])
+    calls = _claude_calls(monkeypatch)
+
+    installers.uninstall_plugin(_make_ctx("local", repo_root=isolated_home))
+
+    assert calls == [["claude", "plugins", "uninstall", installers.PLUGIN_ID_LOCAL]]
+
+
+def test_uninstalling_a_recorded_plugin_follows_its_own_record(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state.set_mode("local")   # the last run was a maintainer one
+    state.record_component("plugin", {"mode": "marketplace"})
+    calls = _claude_calls(monkeypatch)
+
+    installers.uninstall_plugin(_make_ctx())
+
+    assert calls == [["claude", "plugins", "uninstall", installers.PLUGIN_ID_PYPI]]
+
+
+def test_a_plugin_that_was_never_registered_gets_no_remove_it_yourself_advice(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The docs send a person without Claude Code here to stop the retry."""
+    monkeypatch.setattr("missioncache_install.installers.shutil.which", lambda name: None)
+    state.update_failures(attempted=["plugin"], failed=["plugin"])
+
+    installers.uninstall_components(["plugin"], _make_ctx())
+
+    out = capsys.readouterr().out
+    assert "remove manually" not in out
+    assert "will no longer try: plugin" in out
+
+
+def test_a_registered_plugin_without_the_cli_still_gets_the_advice(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("missioncache_install.installers.shutil.which", lambda name: None)
+    settings.enable_plugin(installers.PLUGIN_ID_PYPI)
+
+    installers.uninstall_plugin(_make_ctx())
+
+    assert "remove manually" in capsys.readouterr().out
+    assert installers.PLUGIN_ID_PYPI not in settings.load().get("enabledPlugins", {})
 
 
 def _legacy_statusline_script() -> Path:

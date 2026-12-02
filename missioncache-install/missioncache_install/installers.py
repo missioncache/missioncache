@@ -288,8 +288,12 @@ def _write_local_marketplace_json(path: Path) -> None:
 
 def uninstall_plugin(ctx: InstallContext) -> None:
     """Remove the plugin registration. Does not delete project data."""
-    info = state.load().get("components", {}).get("plugin", {})
-    mode = info.get("mode", "marketplace")
+    st = state.load()
+    info = st.get("components", {}).get("plugin", {})
+    # An install that failed left no record. Its mode is then the last run's:
+    # a failed local install must not take out the marketplace plugin, which
+    # a maintainer's machine can have next to it.
+    mode = info.get("mode") or st.get("mode")
     plugin_id = PLUGIN_ID_LOCAL if mode == "local" else PLUGIN_ID_PYPI
     if shutil.which("claude"):
         try:
@@ -297,7 +301,9 @@ def uninstall_plugin(ctx: InstallContext) -> None:
             ui.detail(f"Uninstalled {plugin_id}")
         except subprocess_utils.CommandFailed as e:
             ui.warn(f"Plugin uninstall failed: {e.stderr.strip()}")
-    else:
+    elif info or plugin_id in settings.load().get("enabledPlugins", {}):
+        # Only when something was registered: an install skipped for want of
+        # Claude Code has nothing to remove by hand.
         ui.warn(f"Claude CLI not found - remove manually: claude plugins uninstall {plugin_id}")
     settings.disable_plugin(plugin_id)
     state.remove_component("plugin")
@@ -665,6 +671,12 @@ def uninstall_missioncache_auto(ctx: InstallContext) -> None:
 # Statusline - touches settings.json, so extra-careful about user consent
 # ---------------------------------------------------------------------------
 
+def _wired_statusline_command() -> object:
+    """The statusLine command in settings.json, or None when there is none."""
+    existing = settings.load().get("statusLine")
+    return existing.get("command") if isinstance(existing, dict) else None
+
+
 def _is_our_statusline(command: object) -> bool:
     """Whether a statusLine.command is MissionCache's own.
 
@@ -748,11 +760,7 @@ def install_statusline(ctx: InstallContext) -> bool:
     """
     ui.step("4", "Statusline")
 
-    existing = settings.load().get("statusLine")
-    current_cmd = None
-    if isinstance(existing, dict):
-        current_cmd = existing.get("command")
-
+    current_cmd = _wired_statusline_command()
     ours = bool(current_cmd) and _is_our_statusline(current_cmd)
     if ctx.updating and current_cmd and not ours:
         # The user pointed statusLine at something else after installing.
@@ -822,12 +830,12 @@ def _settle_usage_api(ctx: InstallContext) -> None:
     if knows is False:
         raise Skipped(
             "the installed missioncache-dashboard is older than this installer. "
-            "Update it, then run: missioncache-install --update"
+            "Update it with `missioncache-install --update`, then run: missioncache-install --statusline"
         )
     if knows is None:
         raise Skipped(
             "missioncache-statusline could not be run to check it. Open a new terminal "
-            "so it is on your PATH, then run: missioncache-install --update"
+            "so it is on your PATH, then run: missioncache-install --statusline"
         )
     usage_api = _ask_usage_api(ctx)
     try:
@@ -878,7 +886,13 @@ def uninstall_statusline(ctx: InstallContext) -> None:
     if bak_path:
         ui.detail(f"Your previous statusline is preserved at {bak_path}")
         ui.detail("Restore it manually or re-run missioncache-install to wire a new one.")
-    settings.unset_statusline()
+    command = _wired_statusline_command()
+    if command and not _is_our_statusline(command):
+        # Set by the person: an install that stopped before replacing it, or a
+        # change they made after MissionCache's own. Not ours to remove.
+        ui.detail("statusLine points at something else - leaving it untouched.")
+    else:
+        settings.unset_statusline()
     state.remove_component("statusline")
 
 
@@ -1479,10 +1493,13 @@ def print_summary(selected: list[str], failed: list[str], ctx: InstallContext) -
 def uninstall_components(components: list[str], ctx: InstallContext) -> None:
     """Uninstall in reverse order of ALL_COMPONENTS."""
     ordered = [c for c in reversed(ALL_COMPONENTS) if c in components]
+    retried = [c for c in ordered if c in state.failed_components()]
     for c in ordered:
         _UNINSTALLERS[c](ctx)
     # An uninstalled component has nothing left to retry.
     state.update_failures(attempted=ordered, failed=[])
+    if retried:
+        ui.detail("`--update` will no longer try: " + ", ".join(c.replace("_", "-") for c in retried))
     _invalidate_update_cache()
 
 
