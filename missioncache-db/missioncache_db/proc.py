@@ -45,6 +45,23 @@ ALIVE_ACCESS_MASK = PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE
 WAIT_OBJECT_0 = 0x0
 WAIT_TIMEOUT = 0x102
 
+#: Whether a failed ``process_start_token`` read is noise or a finding.
+#:
+#: POSIX reads the token by spawning ``ps``. That can time out on a loaded
+#: machine, be missing from PATH, or be refused by a sandbox, all while the
+#: process itself is fine, so a failed read says nothing about the process.
+#:
+#: Windows reads it in-process (OpenProcess + GetProcessTimes): no child, no
+#: timeout. For a pid ``process_alive`` reported running a moment earlier,
+#: the read fails only when this process is not allowed to look at the one
+#: behind the pid (or it exited in between). A token on record proves the
+#: recorded process WAS readable, so "readable then, refused now" means the
+#: pid can no longer be vouched for.
+#:
+#: Callers read it as ``proc.START_TOKEN_READ_IS_BEST_EFFORT`` at call time,
+#: never ``from proc import``, so a test can set it either way on any platform.
+START_TOKEN_READ_IS_BEST_EFFORT = not _IS_WINDOWS
+
 
 # ─── POSIX backend ────────────────────────────────────────────────────────
 
@@ -157,9 +174,15 @@ if _IS_WINDOWS:
 def process_alive(pid: int) -> Optional[bool]:
     """Whether ``pid`` is a running process. Tri-state.
 
-    ``True`` running, ``False`` proven gone, ``None`` unknown (permissions or
-    backend failure - callers treat as possibly-alive, matching the
+    ``True`` running, ``False`` proven gone, ``None`` unknown (backend
+    failure - callers treat as possibly-alive, matching the
     ``session_is_alive`` contract).
+
+    The two backends answer "exists, but I may not touch it" differently, and
+    callers must not assume otherwise: POSIX returns ``None`` (``kill`` gives
+    EPERM), Windows returns ``True`` (OpenProcess gives ERROR_ACCESS_DENIED).
+    ``True`` therefore means "a process exists under this pid", never "it is
+    the process you recorded". Identity is ``pid_alive``'s job.
     """
     if not isinstance(pid, int) or pid <= 1:
         return None

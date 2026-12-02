@@ -903,3 +903,157 @@ class TestLeadCursor:
         )
         shown = json.loads(r.stdout)
         assert shown["is_me"] is True and shown["cursor"]["last_event_id"] == 0
+
+
+
+
+class TestUnreadableStartToken:
+    """What a start time that cannot be re-read does to a session's liveness.
+
+    Spec source, two written decisions (neither is this file's reading of
+    the code):
+
+    * The bug report: a session that ended must not be reported live because
+      another program now holds its pid. On Windows that program can be one
+      whose start time this process is refused, so the recycle check has
+      nothing to compare.
+    * The owner's condition on the fix: on macOS and Linux the start time is
+      read through ``ps``, which can time out or be unrunnable while the
+      session is fine. That must not make a running session read as not live,
+      cost it the lead role, or get its state pruned.
+
+    Two tests below assert choices the fix made rather than either source,
+    and say so: unknown instead of dead, and no change for a record that
+    never had a start time.
+    """
+
+    # ── macOS / Linux: a ps problem is noise ──────────────────────────────
+
+    @pytest.fixture
+    def running_session_then_ps_breaks(self, home, monkeypatch):
+        """A session that is running, has been for a month, holds the lead
+        role - and then ``ps`` stops answering for this reader.
+
+        Driven through the real backend: the real ``os.kill`` on this very
+        process and the platform's real value of the best-effort flag. Only
+        the ``ps`` call is replaced, with what a timeout or a missing binary
+        returns. Records are backdated past the prune floor and no transcript
+        is fresh, so neither the age guard nor the transcript guard can be
+        what keeps them.
+        """
+        token = m.proc.process_start_token(os.getpid())
+        assert token, "precondition: this platform can read a start token"
+        _bind_aged(home, "sid-running", "proj-x", age_days=30)
+        _seed_pid(home, "sid-running", os.getpid(), start_time=token)
+        _age_file(m.session_pid_path("sid-running"), 30)
+        _seed_pointer(home, "sid-running", "proj-x", age_days=30)
+        m.set_lead_session("sid-running")
+        monkeypatch.setattr(m.proc, "_ps_field", lambda pid, fmt: None)
+        assert m.proc.process_start_token(os.getpid()) is None, (
+            "precondition: the start time is now unreadable"
+        )
+
+    posix_only = pytest.mark.skipif(
+        sys.platform == "win32",
+        reason="the ps seam is POSIX-only. The Windows rule is asserted below "
+        "and on a real Windows process by the CI liveness probe",
+    )
+
+    @posix_only
+    def test_a_running_session_stays_alive_when_ps_fails(
+        self, running_session_then_ps_breaks
+    ):
+        assert m.session_is_alive("sid-running") is True
+
+    @posix_only
+    def test_a_running_session_is_still_a_notification_target_when_ps_fails(
+        self, running_session_then_ps_breaks
+    ):
+        found = m.live_sessions_for_project("proj-x")
+        assert [s["session_id"] for s in found] == ["sid-running"]
+
+    @posix_only
+    def test_a_running_lead_keeps_the_role_when_ps_fails(
+        self, running_session_then_ps_breaks
+    ):
+        assert m.live_lead_session()["session_id"] == "sid-running"
+
+    @posix_only
+    def test_a_running_session_is_not_pruned_when_ps_fails(
+        self, home, running_session_then_ps_breaks
+    ):
+        counts = m.prune_session_state(max_age_days=7)
+
+        assert _deleted(counts) == {
+            "session_pids": 0,
+            "project_pointers": 0,
+            "project_state_rows": 0,
+            "lead_session_rows": 0,
+            "agent_status_rows": 0,
+        }
+        assert m.session_pid_path("sid-running").exists()
+        assert m.session_binding_path("sid-running").exists()
+        assert _state_rows(home) == {"sid-running"}
+        assert m.lead_session_id() == "sid-running"
+
+    # ── Windows: readable when recorded, refused now ──────────────────────
+
+    @pytest.fixture
+    def a_stranger_holds_the_pid(self, home, monkeypatch):
+        """The reported case: the session ended weeks ago, and its pid now
+        belongs to a program whose start time this process may not read.
+
+        The backend is replaced with what the Windows machine reported for
+        that pid (a process exists, no start time comes back), and the flag
+        is set to the Windows value, so the rule runs on every platform. The
+        real Windows backend is exercised by the CI liveness probe.
+        """
+        monkeypatch.setattr(m.proc, "START_TOKEN_READ_IS_BEST_EFFORT", False)
+        monkeypatch.setattr(m.proc, "process_alive", lambda pid: True)
+        monkeypatch.setattr(m.proc, "process_start_token", lambda pid: None)
+        _bind_aged(home, "sid-ended", "proj-x", age_days=30)
+        _seed_pid(home, "sid-ended", 26116, start_time="134070000000000000")
+        _age_file(m.session_pid_path("sid-ended"), 30)
+        _seed_pointer(home, "sid-ended", "proj-x", age_days=30)
+        m.set_lead_session("sid-ended")
+
+    def test_an_ended_session_is_not_a_notification_target(
+        self, a_stranger_holds_the_pid
+    ):
+        assert m.live_sessions_for_project("proj-x") == []
+        assert m.live_sessions_all() == []
+
+    def test_an_ended_lead_is_not_reported(self, a_stranger_holds_the_pid):
+        assert m.live_lead_session() is None
+
+    def test_a_refused_read_is_unknown_not_proof_of_death(
+        self, a_stranger_holds_the_pid
+    ):
+        """Design choice, not in the bug report: only False is proof. The
+        same answer comes back for a running session this reader is not
+        allowed to inspect, and reporting that one dead would close its
+        resume entry and drop its terminal tab."""
+        assert m.session_is_alive("sid-ended") is None
+
+    def test_an_ended_session_can_be_pruned(self, home, a_stranger_holds_the_pid):
+        """Before the fix this state could not be swept for as long as the
+        other program kept the pid."""
+        counts = m.prune_session_state(max_age_days=7)
+
+        assert _deleted(counts) == {
+            "session_pids": 1,
+            "project_pointers": 1,
+            "project_state_rows": 1,
+            "lead_session_rows": 1,
+            "agent_status_rows": 0,
+        }
+        assert _state_rows(home) == set()
+        assert m.lead_session_id() is None
+
+    def test_a_record_without_a_start_time_keeps_its_meaning(
+        self, a_stranger_holds_the_pid
+    ):
+        """Design choice, not in the bug report: nothing was recorded, so
+        nothing was 'readable then'. Running still means alive, on every
+        platform."""
+        assert m.pid_alive(26116, None) is True

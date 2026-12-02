@@ -434,13 +434,19 @@ def session_is_alive(session_id: str) -> Optional[bool]:
     """Liveness of ``session_id`` from its recorded process pid.
 
     Returns:
-      * ``True``  - pid recorded and the process is still running (and still the
-        same process, when a start time was recorded AND could be re-read; a
-        ``ps`` that fails or times out skips the comparison).
+      * ``True``  - pid recorded and the process is still running, and still the
+        same process when a start time was recorded. On macOS and Linux a
+        start time that cannot be re-read (``ps`` failed, timed out, or cannot
+        be run) skips that comparison: a ``ps`` problem must never make a
+        running session read as anything but alive.
       * ``False`` - pid recorded but the process is gone, or the pid was reused
         by an unrelated process (recorded start time no longer matches).
       * ``None``  - no usable pid record (a session predating this feature,
-        Claude Desktop, or a resolution failure), OR an invalid session id.
+        Claude Desktop, or a resolution failure), OR an invalid session id,
+        OR, on Windows, a process runs under the pid but its start time, which
+        was readable when it was recorded, is now refused. That process cannot
+        be told from a stranger holding a recycled pid, so it is not proven
+        alive, and a refused read is not proof of a recycle either.
         Callers treat this as possibly-alive rather than dead.
 
     Only ``False`` is proof. Treating ``None`` as dead would silently drop every
@@ -468,7 +474,11 @@ def pid_alive(pid: object, start_token: object = None) -> Optional[bool]:
         return alive
     if start_token:
         current_start = proc.process_start_token(pid)
-        if current_start is not None and current_start != start_token:
+        if current_start is None:
+            # Unreadable: noise where the read is best-effort, unknown where
+            # it is not. Never False, a failed read is no proof of a recycle.
+            return True if proc.START_TOKEN_READ_IS_BEST_EFFORT else None
+        if current_start != start_token:
             return False  # pid was recycled by a different process
     return True
 
@@ -5517,7 +5527,7 @@ class TaskDB:
         return [row["depends_on"] for row in rows]
 
     # =========================================================================
-    # Editor extension state (consumed by the MissionCache VSCode/Cursor extension)
+    # Editor extension state (consumed by the MissionCache VSCode / Grok Build extension)
     # =========================================================================
 
     def get_extension_state(self, directory: Optional[str] = None) -> Dict[str, Any]:

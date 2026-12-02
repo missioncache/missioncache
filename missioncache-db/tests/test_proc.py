@@ -43,6 +43,14 @@ class TestWindowsContractConstants:
         assert ctypes.c_int(-1).value != ctypes.c_void_p(-1).value
 
 
+class TestStartTokenReadFlag:
+    def test_it_is_best_effort_everywhere_but_windows(self):
+        """POSIX reads the token through ps, which can fail while the process
+        is fine. Windows reads it in-process, so a failed read there is a
+        finding. This runs on both in CI, so each platform pins its own value."""
+        assert proc.START_TOKEN_READ_IS_BEST_EFFORT is (sys.platform != "win32")
+
+
 class TestLiveness:
     def test_self_is_alive(self):
         assert proc.process_alive(os.getpid()) is True
