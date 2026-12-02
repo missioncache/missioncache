@@ -140,6 +140,9 @@ def test_a_worktree_git_cannot_check_is_not_deleted(tmp_path):
     _init_repo(tmp_path)
     wt = WorktreeManager(tmp_path, "sample", num_workers=1).create_worktrees()[0]
     (wt / "notes.txt").write_text("uncommitted work\n")
+    # Replaced, not overwritten: git hides this file on Windows, and Python
+    # cannot open a hidden file for writing.
+    (wt / ".git").unlink()
     (wt / ".git").write_text("gitdir: /nowhere/at/all\n")  # git status now fails here
 
     assert "could not check" in _refusal(tmp_path)
