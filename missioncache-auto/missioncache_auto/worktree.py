@@ -143,8 +143,7 @@ class WorktreeManager:
             if uncommitted:
                 return "uncommitted changes"
         elif wt_path.is_dir() and any(
-            not (entry.is_file() and entry.name.startswith(".env"))
-            for entry in wt_path.iterdir()
+            not self._is_env_copy(wt_path, entry.name) for entry in wt_path.iterdir()
         ):
             return "files in a folder that is no longer a git worktree"
 
@@ -155,9 +154,20 @@ class WorktreeManager:
             tip = self._tip(ref, cwd)
             if tip is None:
                 return "git could not check it"
-            if tip and (unsaved := self._on_no_other_branch(tip, branch)) is not False:
+            if tip and (unsaved := self._on_no_other_branch(tip)) is not False:
                 return "git could not check it" if unsaved is None else "commits that are on no other branch"
         return None
+
+    def _is_env_copy(self, wt_path: Path, name: str) -> bool:
+        """Whether ``name`` in a worktree's root is one of the project's .env*
+        files as setup copied it. An .env file the worker made or changed is
+        work like any other."""
+        if not name.startswith(".env"):
+            return False
+        try:
+            return (wt_path / name).read_bytes() == (self.project_root / name).read_bytes()
+        except OSError:
+            return False
 
     def _git(self, *args: str, cwd: Path) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -173,9 +183,10 @@ class WorktreeManager:
             return result.stdout.strip()
         return "" if result.returncode == 1 else None
 
-    def _on_no_other_branch(self, commit: str, branch: str) -> bool | None:
-        """Whether deleting ``branch`` would leave ``commit`` on no branch.
-        None when git cannot say."""
+    def _on_no_other_branch(self, commit: str) -> bool | None:
+        """Whether this run would leave ``commit`` on no branch. None when git
+        cannot say. The run replaces every worker's branch, so one worker's
+        branch does not keep a commit for another's."""
         merged = self._git("merge-base", "--is-ancestor", commit, "HEAD", cwd=self.project_root)
         if merged.returncode == 0:
             return False
@@ -187,7 +198,8 @@ class WorktreeManager:
         )
         if holders.returncode != 0:
             return None
-        return not any(name != branch for name in holders.stdout.split())
+        replaced = {self._branch_name(worker_id) for worker_id in range(self.num_workers)}
+        return not any(name not in replaced for name in holders.stdout.split())
 
     def _commits_ahead(self, base: str, branch: str) -> int:
         """How many commits ``branch`` has that ``base`` does not."""
@@ -324,14 +336,17 @@ class WorktreeManager:
 
         Worktree setup copies the project's root .env* files into each
         worktree and they are intentionally never committed, so an untracked
-        one in the root is not work. A tracked .env file that was edited is.
+        copy in the root is not work. An .env file that was edited is.
+
+        Untracked files are asked for by name: a user's
+        ``status.showUntrackedFiles=no`` would hide a worker's new files.
         """
-        result = self._git("status", "--porcelain", cwd=path)
+        result = self._git("status", "--porcelain", "--untracked-files=all", cwd=path)
         if result.returncode != 0:
             return None
         return [
             line for line in result.stdout.splitlines()
-            if line.strip() and not (line.startswith("?? .env") and "/" not in line[3:])
+            if line.strip() and not (line.startswith("?? ") and self._is_env_copy(path, line[3:]))
         ]
 
     def _remove_worktree(self, path: Path) -> None:

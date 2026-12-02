@@ -264,3 +264,65 @@ def test_a_worktree_whose_status_git_cannot_read_is_not_deleted(tmp_path):
 
     assert "could not check" in _refusal(tmp_path)
     assert (wt / "notes.txt").read_text() == "uncommitted work\n"
+
+
+def test_a_new_file_counts_even_when_git_is_set_to_hide_untracked_files(tmp_path):
+    """`status.showUntrackedFiles=no` is a setting people do use. A worker's
+    new file is then missing from a plain `git status`."""
+    _init_repo(tmp_path)
+    _git(["config", "status.showUntrackedFiles", "no"], tmp_path)
+    wt = WorktreeManager(tmp_path, "sample", num_workers=1).create_worktrees()[0]
+    (wt / "new_module.py").write_text("the only copy\n")
+
+    assert "uncommitted changes" in _refusal(tmp_path)
+    assert (wt / "new_module.py").read_text() == "the only copy\n"
+
+
+def test_an_env_file_the_worker_made_or_changed_is_work(tmp_path):
+    """Only an unchanged copy of the project's own .env file is ignored."""
+    _init_repo(tmp_path)
+    (tmp_path / ".env").write_text("SECRET=1\n")
+    wt = WorktreeManager(tmp_path, "sample", num_workers=1).create_worktrees()[0]
+    assert (wt / ".env").read_text() == "SECRET=1\n"
+
+    (wt / ".env.local").write_text("MADE_BY_THE_WORKER=1\n")
+    assert "uncommitted changes" in _refusal(tmp_path)
+
+    (wt / ".env.local").unlink()
+    (wt / ".env").write_text("SECRET=changed\n")
+    assert "uncommitted changes" in _refusal(tmp_path)
+    assert (wt / ".env").read_text() == "SECRET=changed\n"
+
+
+def test_two_workers_holding_the_same_commit_do_not_vouch_for_each_other(tmp_path):
+    """The run replaces both branches, so neither keeps the commit."""
+    _init_repo(tmp_path)
+    wts = WorktreeManager(tmp_path, "sample", num_workers=2).create_worktrees()
+    (wts[0] / "feature.py").write_text("done\n")
+    _git(["add", "feature.py"], wts[0])
+    _git(["commit", "-m", "worker commit"], wts[0])
+    _git(["merge", "--ff-only", BRANCH], wts[1])   # worker 1 now sits on the same commit
+
+    assert "on no other branch" in _refusal(tmp_path, workers=2)
+    log = subprocess.run(
+        ["git", "log", "--oneline", BRANCH], cwd=tmp_path, capture_output=True, text=True
+    ).stdout
+    assert "worker commit" in log
+
+
+def test_a_worker_branch_outside_this_run_still_keeps_a_commit(tmp_path):
+    """A run with fewer workers leaves the higher branches alone, so one of
+    them holding the commit means nothing is lost."""
+    _init_repo(tmp_path)
+    wts = WorktreeManager(tmp_path, "sample", num_workers=2).create_worktrees()
+    (wts[0] / "feature.py").write_text("done\n")
+    _git(["add", "feature.py"], wts[0])
+    _git(["commit", "-m", "worker commit"], wts[0])
+    _git(["merge", "--ff-only", BRANCH], wts[1])
+
+    WorktreeManager(tmp_path, "sample", num_workers=1).create_worktrees()   # replaces worker 0 only
+
+    assert "worker commit" in subprocess.run(
+        ["git", "log", "--oneline", "missioncache-auto/sample/worker-1"],
+        cwd=tmp_path, capture_output=True, text=True,
+    ).stdout
