@@ -122,6 +122,9 @@ def banner() -> None:
 def success_banner(
     components: list[str] | None = None,
     dashboard_port: int = 8787,
+    skipped: dict[str, str] | None = None,
+    needs_action: dict[str, str] | None = None,
+    untouched: list[str] | None = None,
 ) -> None:
     """Print the end-of-install summary.
 
@@ -129,12 +132,21 @@ def success_banner(
     check next to each. If None, falls back to a simple success panel (kept for
     back-compat with any caller that does not pass the list).
 
+    `skipped` lists components that were not installed, each with its reason.
+    `needs_action` lists installed components that do not work yet, each with
+    what is missing. Either one changes the title. `untouched` lists
+    components the run left as they were (no Codex on this machine, a
+    statusline the user kept): no check mark, and the title stays.
+
     When "dashboard" is in `components`, also prints `http://localhost:<port>`
     using the port actually registered by the installer (authoritative - matches
     what ends up in launchd/systemd and state.json).
     """
+    skipped = skipped or {}
+    needs_action = needs_action or {}
+    untouched = untouched or []
     _console.print()
-    if not components:
+    if not (components or skipped or untouched):
         _console.print(
             Panel(
                 Text("Install complete!", style="bold green"),
@@ -146,27 +158,40 @@ def success_banner(
         _console.print()
         return
 
+    components = components or []
+    incomplete = bool(skipped) or any(c in needs_action for c in components)
+    color = "yellow" if incomplete else "green"
+    title = "Install finished, with parts left out" if incomplete else "Install complete"
     table = Table(
-        title="[bold green]Install complete[/bold green]",
+        title=f"[bold {color}]{title}[/bold {color}]",
         title_justify="left",
-        border_style="green",
+        border_style=color,
         show_header=False,
         box=None,
         padding=(0, 2),
     )
     table.add_column("status", justify="center", no_wrap=True)
-    table.add_column("component", no_wrap=True)
+    table.add_column("component")
     for key in components:
         label = _COMPONENT_LABELS.get(key, key)
-        table.add_row("[green]✓[/green]", label)
+        if key in needs_action:
+            table.add_row("[yellow]![/yellow]", f"{label} [dim]- {needs_action[key]}[/dim]")
+        else:
+            table.add_row("[green]✓[/green]", label)
+    for key, reason in skipped.items():
+        label = _COMPONENT_LABELS.get(key, key)
+        table.add_row("[yellow]-[/yellow]", f"{label} [dim]- skipped: {reason}[/dim]")
+    for key in untouched:
+        label = _COMPONENT_LABELS.get(key, key)
+        table.add_row("[dim]-[/dim]", f"[dim]{label} - left as it was, see above[/dim]")
     _console.print(
-        Panel(table, border_style="green", padding=(1, 2), expand=False)
+        Panel(table, border_style=color, padding=(1, 2), expand=False)
     )
     # Surface the dashboard URL only when the user actually installed it -
     # printing it after a dashboard-less install would teach them the link
     # does not work. Port comes from the installer context so `--port 9999`
     # shows the correct URL rather than the default.
-    if "dashboard" in components:
+    if "dashboard" in components and "dashboard" not in needs_action:
         _console.print(
             f"  [dim]Dashboard:[/dim] [cyan]http://localhost:{dashboard_port}[/cyan]"
         )

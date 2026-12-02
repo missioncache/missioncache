@@ -147,11 +147,8 @@ def run(ctx: installers.InstallContext) -> int:
     print()
     ui.info(f"Installing: {', '.join(c.replace('_', '-') for c in selected)}")
     failed = installers.install_components(selected, ctx) or []
-    succeeded = [c for c in selected if c not in failed]
-
-    if succeeded:
-        ui.success_banner(succeeded, dashboard_port=ctx.port)
-    _print_next_steps(selected)
+    installers.print_summary(selected, failed, ctx)
+    _print_next_steps(selected, ctx)
     return 1 if failed else 0
 
 
@@ -289,13 +286,16 @@ def run_uninstall_wizard() -> list[str] | None:
     return list(dict.fromkeys(installed[i] for i in indices))
 
 
-def _print_next_steps(selected: list[str]) -> None:
+def _print_next_steps(selected: list[str], ctx: installers.InstallContext) -> None:
     """Show a short how-to-get-started block tailored to what was installed."""
     ui.info("Next steps:")
-    ui.detail("Create a project:  /missioncache:new my-project")
-    ui.detail("Resume work:       /missioncache:load")
-    if "dashboard" in selected:
-        ui.detail("Dashboard:         http://localhost:8787")
+    if "plugin" in ctx.skipped:
+        ui.detail("Install Claude Code, then run: uvx missioncache-install --update")
+    else:
+        ui.detail("Create a project:  /missioncache:new my-project")
+        ui.detail("Resume work:       /missioncache:load")
+    if "dashboard" in selected and "dashboard" not in ctx.needs_action:
+        ui.detail(f"Dashboard:         http://localhost:{ctx.port}")
     if "iterm_panels" not in selected and iterm_panels.detected():
         ui.detail("iTerm2 panels:     uvx missioncache-install --iterm-panels")
     if "wt_panels" not in selected and wt_panels.detected():

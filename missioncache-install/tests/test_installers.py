@@ -131,6 +131,7 @@ def test_symlink_md_dir_replaces_stale_symlink(tmp_path: Path) -> None:
 # Captured at import time - the conftest autouse fixture rebinds the module
 # attribute to a no-op, but this reference still points at the real function.
 _REAL_WARM = installers._warm_hook_interpreter
+_REAL_STATUSLINE_KNOWS = installers._statusline_knows
 
 
 class TestServiceKind:
@@ -205,7 +206,8 @@ class TestWarmHookInterpreter:
         ran = []
         monkeypatch.setattr(installers.subprocess_utils, "run_streaming",
                             lambda *a, **k: ran.append(a))
-        _REAL_WARM()
+        # False is what tells install_plugin the plugin cannot run yet.
+        assert _REAL_WARM() is False
         assert not ran  # never spawns when uv is absent
         assert any("uv not found" in w for w in warns)
 
@@ -215,7 +217,7 @@ class TestWarmHookInterpreter:
         monkeypatch.setattr(installers.subprocess_utils, "run_streaming",
                             lambda cmd, **k: cmds.append(cmd) or 0)
         monkeypatch.setattr(installers.ui, "detail", lambda *a, **k: None)
-        _REAL_WARM()
+        assert _REAL_WARM() is True
         assert cmds == [["uv", "run", "--no-project", "--python", ">=3.11", "python", "-V"]]
 
     def test_failed_warm_does_not_raise(self, monkeypatch):
@@ -584,7 +586,8 @@ def test_install_statusline_accepts_overwrite_creates_backup(
 def test_install_statusline_no_existing_skips_prompt(
     isolated_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With no existing statusLine, the installer writes directly with no prompt."""
+    """With no existing statusLine there is nothing to overwrite, so the
+    installer does not ask about replacing one."""
     prompts: list[Any] = []
 
     def track(*a: Any, **k: Any) -> bool:
@@ -596,8 +599,8 @@ def test_install_statusline_no_existing_skips_prompt(
     result = installers.install_statusline(_make_ctx())
 
     assert result is True
-    assert prompts == [], \
-        "Fresh install should not prompt - nothing to overwrite"
+    assert not any("Replace" in str(p) for p in prompts), \
+        "Fresh install should not ask about an overwrite - nothing to overwrite"
 
 
 def test_install_statusline_assume_yes_skips_prompt_even_with_conflict(
@@ -900,7 +903,10 @@ def test_install_plugin_local_symlink_matches_marketplace_source(
     monkeypatch.setattr(installers.shutil, "which", lambda _name: None)
     monkeypatch.setattr(installers.settings, "enable_plugin", lambda *_a, **_k: None)
 
-    installers._install_plugin_local(_make_ctx(mode="local", repo_root=repo))
+    # No Claude CLI on this machine: the marketplace is laid out, then the
+    # registration is skipped.
+    with pytest.raises(installers.Skipped):
+        installers._install_plugin_local(_make_ctx(mode="local", repo_root=repo))
 
     entry = json.loads(
         (mkt / ".claude-plugin" / "marketplace.json").read_text()
@@ -1096,3 +1102,362 @@ def test_install_plugin_local_failure_skips_enable_and_state(
     assert "plugin" not in state.load().get("components", {}), (
         "a failed plugin install must not be recorded as installed"
     )
+
+
+# ---------------------------------------------------------------------------
+# A part that was skipped, or that cannot run yet, is never shown as installed
+# ---------------------------------------------------------------------------
+
+def test_plugin_without_claude_cli_is_skipped_and_retried_by_update(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without the Claude CLI nothing registers the plugin, so it is reported
+    as skipped, state does not list it as installed, and `--update` picks it
+    up again, which is what the skip message tells the user to run."""
+    monkeypatch.setattr(installers.shutil, "which", lambda _name: None)
+    ctx = _make_ctx()
+
+    failed = installers.install_components(["plugin"], ctx)
+
+    assert failed == [], "a skip is not a failure"
+    assert "plugin" in ctx.skipped and "Claude Code CLI not found" in ctx.skipped["plugin"]
+    assert "plugin" not in state.installed_components()
+    assert "plugin" in state.failed_components(), "--update retries only what state remembers"
+    out = capsys.readouterr().out
+    assert "Core plugin installed" not in out
+    assert "--update" in out
+
+
+def test_plugin_without_uv_is_not_reported_as_working(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The plugin's hooks and MCP server start through uv. Registered without
+    uv, it is listed as needing a step, not as installed."""
+    monkeypatch.setattr(installers.shutil, "which", lambda _name: "/usr/bin/claude")
+    monkeypatch.setattr(
+        installers.subprocess_utils, "run",
+        lambda cmd, **k: subprocess.CompletedProcess(list(cmd), 0, "", ""),
+    )
+    monkeypatch.setattr(installers.settings, "enable_plugin", lambda pid: None)
+    monkeypatch.setattr(installers, "_warm_hook_interpreter", lambda: False)
+    ctx = _make_ctx()
+
+    installers.install_components(["plugin"], ctx)
+
+    assert "uv" in ctx.needs_action["plugin"]
+    assert ctx.skipped == {}
+    assert "Core plugin installed" not in capsys.readouterr().out
+
+
+def test_component_whose_installer_installed_nothing_is_not_counted(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An installer that warns and returns (a missing Codex CLI, for one)
+    records nothing. The summary must not count it as installed."""
+    monkeypatch.setattr(
+        installers,
+        "_INSTALLERS",
+        {
+            "rules": lambda ctx: state.record_component("rules", {}),
+            "codex": lambda ctx: None,
+        },
+    )
+    ctx = _make_ctx()
+
+    failed = installers.install_components(["rules", "codex"], ctx)
+
+    assert failed == []
+    assert ctx.untouched == ["codex"]
+    assert ctx.skipped == {}
+    assert "codex" not in state.failed_components(), "only a skip that asks for --update is retried"
+
+
+def test_dashboard_service_registration_reports_whether_it_happened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The dashboard binary missing from PATH means no service was registered."""
+    monkeypatch.setattr(installers.shutil, "which", lambda _name: None)
+    assert installers._register_dashboard_service(8787) is False
+
+    monkeypatch.setattr(installers.shutil, "which", lambda _name: "/x/missioncache-dashboard")
+    monkeypatch.setattr(installers.subprocess_utils, "run_streaming", lambda cmd, **k: None)
+    assert installers._register_dashboard_service(8787) is True
+
+    def refuse(cmd, **k):
+        raise subprocess_utils.CommandFailed(list(cmd), 1, "", "refused")
+
+    monkeypatch.setattr(installers.subprocess_utils, "run_streaming", refuse)
+    assert installers._register_dashboard_service(8787) is False
+
+
+# ---------------------------------------------------------------------------
+# A first statusline install asks before the sign-in token is ever read
+# ---------------------------------------------------------------------------
+
+def _stored_usage_api() -> object:
+    path = settings._dashboard_config_file()
+    if not path.exists():
+        return "no config file"
+    return json.loads(path.read_text()).get("statusline", {}).get("usage_api", "not stored")
+
+
+def test_first_statusline_install_leaves_the_token_read_off_by_default(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ask_yn returns its default when there is no terminal, and the default is no."""
+    asked: list[tuple[str, bool]] = []
+
+    def default_answer(prompt: str, default: bool = True) -> bool:
+        asked.append((prompt, default))
+        return default
+
+    monkeypatch.setattr("missioncache_install.ui.ask_yn", default_answer)
+
+    assert installers.install_statusline(_make_ctx()) is True
+
+    assert len(asked) == 1 and asked[0][1] is False, "asked once, with no as the default"
+    assert _stored_usage_api() is False
+
+
+def test_first_statusline_install_turns_it_on_when_the_user_says_yes(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("missioncache_install.ui.ask_yn", lambda *a, **k: True)
+    assert installers.install_statusline(_make_ctx()) is True
+    assert _stored_usage_api() is True
+
+
+def test_yes_flag_does_not_grant_the_token_read(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--yes` answers the install's own confirmations. It is not consent to
+    read a sign-in token."""
+    monkeypatch.setattr(
+        "missioncache_install.ui.ask_yn",
+        lambda *a, **k: pytest.fail("--yes must not prompt"),
+    )
+    assert installers.install_statusline(_make_ctx(assume_yes=True)) is True
+    assert _stored_usage_api() is False
+
+
+def test_a_new_user_replacing_another_statusline_is_asked_too(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_existing_statusline("my-custom-statusline")
+    answers = {"Replace": True}
+    monkeypatch.setattr(
+        "missioncache_install.ui.ask_yn",
+        lambda prompt, default=True: answers.get(prompt.split()[0], default),
+    )
+    assert installers.install_statusline(_make_ctx()) is True
+    assert _stored_usage_api() is False
+
+
+@pytest.mark.parametrize("updating", [True, False])
+@pytest.mark.parametrize("signal", ["its command is wired", "state records it"])
+def test_an_install_that_already_has_the_statusline_keeps_what_it_shows(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, updating: bool, signal: str
+) -> None:
+    """An update, or a re-run of the installer, must not take the model limit
+    and extra credits away from someone who already sees them. Either sign of
+    an existing statusline is enough on its own."""
+    if signal == "its command is wired":
+        _write_existing_statusline("missioncache-statusline")
+    else:
+        state.record_component("statusline", {"command": "missioncache-statusline", "backup": None})
+    monkeypatch.setattr(
+        "missioncache_install.ui.ask_yn",
+        lambda *a, **k: pytest.fail("an existing install must not be asked"),
+    )
+    ctx = _make_ctx()
+    ctx.updating = updating
+
+    assert installers.install_statusline(ctx) is True
+
+    assert _stored_usage_api() == "no config file", "nothing stored, so the default (on) stays"
+
+
+def test_an_update_that_installs_the_statusline_for_the_first_time_asks_too(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--update` retries a statusline that was skipped earlier. That is still
+    its first install, so the answer is still needed, and still defaults to no."""
+    monkeypatch.setattr("missioncache_install.ui.ask_yn", lambda prompt, default=True: default)
+    ctx = _make_ctx()
+    ctx.updating = True
+
+    assert installers.install_statusline(ctx) is True
+
+    assert _stored_usage_api() is False
+
+
+def _statusline_is_wired() -> bool:
+    return "statusLine" in settings.load() or "statusline" in state.installed_components()
+
+
+def test_an_answer_that_cannot_be_saved_leaves_the_statusline_unwired(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The statusline uses the sign-in unless a stored "no" says otherwise.
+    Wired without that "no" on disk, it would use it against the answer."""
+    monkeypatch.setattr("missioncache_install.ui.ask_yn", lambda *a, **k: False)
+
+    def disk_full(key: str, value: object) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(installers.settings, "set_statusline_option", disk_full)
+
+    with pytest.raises(installers.Skipped) as skipped:
+        installers.install_statusline(_make_ctx())
+
+    assert "No space left on device" in str(skipped.value)
+    assert not _statusline_is_wired()
+
+
+def test_a_settings_file_that_is_not_json_is_left_alone(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is the user's file. The installer does not replace it to store one key."""
+    path = settings._dashboard_config_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"jira_urls": {"PROJ-": "https://example.com/"},  oops')
+    monkeypatch.setattr("missioncache_install.ui.ask_yn", lambda *a, **k: False)
+
+    with pytest.raises(installers.Skipped):
+        installers.install_statusline(_make_ctx())
+
+    assert path.read_text() == '{"jira_urls": {"PROJ-": "https://example.com/"},  oops'
+    assert not _statusline_is_wired()
+
+
+def test_a_statusline_too_old_to_honor_the_answer_is_not_wired(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A statusline from before the setting ignores it and uses the sign-in
+    whatever was answered, so the question would be a false promise."""
+    monkeypatch.setattr(installers, "_statusline_knows", lambda option: False)
+    monkeypatch.setattr(
+        "missioncache_install.ui.ask_yn",
+        lambda *a, **k: pytest.fail("asked a question whose answer cannot take effect"),
+    )
+
+    with pytest.raises(installers.Skipped) as skipped:
+        installers.install_statusline(_make_ctx())
+
+    assert "--update" in str(skipped.value)
+    assert not _statusline_is_wired()
+    assert _stored_usage_api() == "no config file"
+
+
+def test_a_statusline_that_cannot_be_asked_is_still_installed(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not on PATH yet, right after its package was installed: that is the
+    current release, which knows the setting."""
+    monkeypatch.setattr(installers, "_statusline_knows", lambda option: None)
+    monkeypatch.setattr("missioncache_install.ui.ask_yn", lambda *a, **k: False)
+
+    assert installers.install_statusline(_make_ctx()) is True
+    assert _stored_usage_api() is False
+
+
+class TestStatuslineKnows:
+    """The question the installer puts to the installed statusline."""
+
+    def _answer(self, monkeypatch, stdout="", returncode=0, found="/x/missioncache-statusline"):
+        monkeypatch.setattr(installers.shutil, "which", lambda _name: found)
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append((cmd, kwargs))
+            return subprocess.CompletedProcess(cmd, returncode, stdout, "")
+
+        monkeypatch.setattr(installers.subprocess, "run", fake_run)
+        return calls
+
+    def test_a_current_statusline_names_the_setting(self, monkeypatch):
+        calls = self._answer(monkeypatch, stdout="codex\nusage_api\nclaude_status\n")
+        assert _REAL_STATUSLINE_KNOWS("usage_api") is True
+        assert calls[0][0] == ["/x/missioncache-statusline", "--options"]
+        assert calls[0][1]["stdin"] == subprocess.DEVNULL, "an older one would wait on stdin"
+
+    def test_an_older_statusline_prints_nothing(self, monkeypatch):
+        """Measured on release 1.0.32: exit 0 and no output."""
+        self._answer(monkeypatch, stdout="")
+        assert _REAL_STATUSLINE_KNOWS("usage_api") is False
+
+    def test_a_name_that_only_contains_the_setting_does_not_count(self, monkeypatch):
+        self._answer(monkeypatch, stdout="not_usage_api_at_all\n")
+        assert _REAL_STATUSLINE_KNOWS("usage_api") is False
+
+    def test_no_statusline_on_path_is_unknown(self, monkeypatch):
+        self._answer(monkeypatch, found=None)
+        assert _REAL_STATUSLINE_KNOWS("usage_api") is None
+
+    def test_a_statusline_that_fails_to_run_is_unknown(self, monkeypatch):
+        self._answer(monkeypatch, stdout="usage_api", returncode=1)
+        assert _REAL_STATUSLINE_KNOWS("usage_api") is None
+
+
+def test_the_answer_is_stored_without_touching_other_settings(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = settings._dashboard_config_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"jira_urls": {"PROJ-": "https://example.com/"}, "statusline": {"codex": False}}))
+    monkeypatch.setattr("missioncache_install.ui.ask_yn", lambda *a, **k: False)
+
+    assert installers.install_statusline(_make_ctx()) is True
+
+    stored = json.loads(path.read_text())
+    assert stored["jira_urls"] == {"PROJ-": "https://example.com/"}
+    assert stored["statusline"] == {"codex": False, "usage_api": False}
+
+
+def test_a_value_the_dashboard_wrote_on_its_own_is_not_an_answer(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saving any dashboard setting writes the defaults to the file, and the
+    default is on. Nobody was asked, so the first statusline install asks."""
+    settings.set_statusline_option("usage_api", True)
+    monkeypatch.setattr("missioncache_install.ui.ask_yn", lambda prompt, default=True: default)
+
+    assert installers.install_statusline(_make_ctx()) is True
+
+    assert _stored_usage_api() is False
+
+
+def test_summary_counts_only_what_was_installed(
+    isolated_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One rule for both entry points: a failed, skipped or absent part gets no check mark."""
+    ctx = _make_ctx()
+    ctx.skipped["plugin"] = "Claude Code CLI not found"
+    ctx.untouched.append("codex")
+
+    installers.print_summary(["plugin", "rules", "dashboard", "codex"], ["dashboard"], ctx)
+
+    out = capsys.readouterr().out
+    assert out.count("✓") == 1, "only Rules was installed"
+    assert "skipped: Claude Code CLI not found" in out
+    assert "Codex MCP - left as it was" in out
+    assert "Dashboard" not in out, "a failed part is reported by the failure line, not listed here"
+
+
+def test_a_part_installed_by_an_earlier_run_is_not_counted_as_installed_now(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex was set up once, and its CLI is gone today: the installer warns
+    and returns. The old record must not earn a check mark for this run."""
+    state.record_component("codex", {"command": "mcp-missioncache"})
+    monkeypatch.setattr(
+        installers,
+        "_INSTALLERS",
+        {"rules": lambda ctx: state.record_component("rules", {}), "codex": lambda ctx: None},
+    )
+    ctx = _make_ctx()
+
+    installers.install_components(["rules", "codex"], ctx)
+
+    assert ctx.untouched == ["codex"]
+    assert "codex" in state.installed_components(), "the old record itself stays"

@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from missioncache_install import settings
 
 
@@ -204,3 +206,34 @@ def test_remove_edit_count_hook_empty_matcher_removes_entry(isolated_home: Path)
 def test_remove_edit_count_hook_noop_when_absent(isolated_home: Path) -> None:
     """Removing an edit-count hook that was never wired returns False."""
     assert settings.remove_edit_count_hook() is False
+
+
+def test_set_statusline_option_keeps_the_rest_of_the_file(isolated_home: Path) -> None:
+    path = settings._dashboard_config_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"author_emails": ["me@example.com"], "statusline": {"codex": False}}))
+
+    settings.set_statusline_option("usage_api", False)
+
+    assert json.loads(path.read_text()) == {
+        "author_emails": ["me@example.com"],
+        "statusline": {"codex": False, "usage_api": False},
+    }
+
+
+def test_set_statusline_option_creates_the_file(isolated_home: Path) -> None:
+    settings.set_statusline_option("usage_api", False)
+    assert json.loads(settings._dashboard_config_file().read_text()) == {"statusline": {"usage_api": False}}
+
+
+@pytest.mark.parametrize("content", ["{not json", "[1, 2]", ""])
+def test_set_statusline_option_refuses_a_file_it_cannot_read(isolated_home: Path, content: str) -> None:
+    """Writing one key must not cost the user the rest of their settings."""
+    path = settings._dashboard_config_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+
+    with pytest.raises(ValueError):
+        settings.set_statusline_option("usage_api", False)
+
+    assert path.read_text() == content

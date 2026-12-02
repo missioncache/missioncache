@@ -31,7 +31,19 @@ def _no_real_hook_warm(monkeypatch: pytest.MonkeyPatch) -> None:
     a plugin install accidentally reaches out to uv or the network. A test
     that wants to exercise the warm monkeypatches it back.
     """
-    monkeypatch.setattr(installers, "_warm_hook_interpreter", lambda: None)
+    monkeypatch.setattr(installers, "_warm_hook_interpreter", lambda: True)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_statusline_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never run whatever `missioncache-statusline` is on this machine's PATH.
+
+    A first statusline install asks the installed statusline which settings
+    it knows. On a developer machine that is an older release, which would
+    make every such test skip the install. Tests of the probe itself call the
+    real function through a reference taken at import time.
+    """
+    monkeypatch.setattr(installers, "_statusline_knows", lambda option: True)
 
 
 @pytest.fixture(autouse=True)

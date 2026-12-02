@@ -128,3 +128,30 @@ def remove_edit_count_hook(url: str = EDIT_COUNT_URL) -> bool:
     if changed:
         save(settings)
     return changed
+
+
+def _dashboard_config_file() -> Path:
+    """The dashboard's own config file, which also holds the statusline options."""
+    return Path.home() / ".claude" / "missioncache-dashboard-config.json"
+
+
+def set_statusline_option(key: str, value: Any) -> None:
+    """Store one statusline option, keeping everything else in the file.
+
+    Raises ValueError when the file is there and is not a JSON object. It is
+    the user's settings file, so it is left as it is, not replaced.
+    """
+    path = _dashboard_config_file()
+    data: dict[str, Any] = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise ValueError(f"{path} is not valid JSON. Fix or delete it, then run again")
+    section = data.get("statusline")
+    if not isinstance(section, dict):
+        section = data["statusline"] = {}
+    section[key] = value
+    fs_utils.write_config_text(path, json.dumps(data, indent=2))

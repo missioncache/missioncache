@@ -65,11 +65,17 @@ def save(state: dict[str, Any]) -> None:
     STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
+# Components recorded by this process. The state file also holds records from
+# earlier runs, so it cannot say what THIS run installed.
+recorded_now: set[str] = set()
+
+
 def record_component(component: str, info: dict[str, Any]) -> None:
     """Record that a component was installed with the given metadata."""
     state = load()
     state.setdefault("components", {})[component] = info
     save(state)
+    recorded_now.add(component)
 
 
 def remove_component(component: str) -> dict[str, Any] | None:

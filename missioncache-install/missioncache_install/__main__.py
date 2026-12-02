@@ -277,6 +277,9 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
 
     if bypass_wizard:
         tracked = _filter_known_state(state.installed_components())
+        # Removing everything also ends every pending retry.
+        if state.failed_components():
+            state.update_failures(attempted=list(installers.ALL_COMPONENTS), failed=[])
         if not tracked:
             ui.warn(
                 "No tracked components to uninstall. State file is empty or "
@@ -332,6 +335,15 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
             raise AssertionError("unreachable")  # ui.fail exits
 
         installed = _filter_known_state(state.installed_components())
+        # Skipped or failed earlier, so `--update` keeps trying them. Naming
+        # one here is how the user says to stop.
+        pending = [c for c in requested if c in state.failed_components() and c not in installed]
+        if pending:
+            state.update_failures(attempted=pending, failed=[])
+            ui.detail(f"`--update` will no longer try: {', '.join(pending)}")
+            requested = [c for c in requested if c not in pending]
+            if not requested:
+                return 0
         if not installed:
             ui.fail(
                 "No prior missioncache-install was tracked.\n"
@@ -435,9 +447,7 @@ def main() -> int:
         ui.banner()
         ui.info(f"Installing: {', '.join(c.replace('_', '-') for c in selected)}")
         failed = installers.install_components(selected, ctx) or []
-        succeeded = [c for c in selected if c not in failed]
-        if succeeded:
-            ui.success_banner(succeeded, dashboard_port=ctx.port)
+        installers.print_summary(selected, failed, ctx)
         # Any component failure must surface as a non-zero exit so scripts and
         # CI don't read a partial install as success.
         return 1 if failed else 0

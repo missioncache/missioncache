@@ -821,3 +821,82 @@ def test_uninstall_filters_unknown_state_keys_with_warning(
     out = capsys.readouterr().out + capsys.readouterr().err
     # The warning is emitted via ui.warn which prints to stdout.
     # We don't assert exact wording; just that the legacy name surfaces somewhere.
+
+
+# ---------------------------------------------------------------------------
+# A skipped part, e2e through main() and through the wizard
+# ---------------------------------------------------------------------------
+
+def _no_claude_cli(monkeypatch, tmp_path) -> None:
+    from missioncache_install import installers
+
+    monkeypatch.chdir(tmp_path)  # not a clone, so the install is the PyPI kind
+    monkeypatch.setattr(installers.shutil, "which", lambda _name: None)
+
+
+def test_a_skipped_plugin_exits_zero_and_is_listed_as_skipped(
+    isolated_home, monkeypatch, tmp_path, capsys
+) -> None:
+    """A missing Claude CLI is a skip the user was told about, not a failed
+    install: scripts and CI read the exit code."""
+    _no_claude_cli(monkeypatch, tmp_path)
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--plugin", "--yes"])
+
+    rc = main()
+
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "Core plugin" in out and "skipped: Claude Code CLI not found" in out
+    assert "Install complete" not in out and "\u2713" not in out
+
+
+def test_the_wizard_prints_the_same_summary(isolated_home, monkeypatch, tmp_path, capsys) -> None:
+    from missioncache_install import installers, wizard
+
+    _no_claude_cli(monkeypatch, tmp_path)
+    monkeypatch.setattr(wizard, "_select_components", lambda: ["plugin"])
+    monkeypatch.setattr(wizard.prereqs, "ensure_pip_runner_or_prompt", lambda p: True)
+    monkeypatch.setattr(wizard.prereqs, "ensure_python_or_fail", lambda p: None)
+    ctx = installers.InstallContext(
+        mode="pypi", repo_root=None, skip_service=True, port=8787, assume_yes=True
+    )
+
+    rc = wizard.run(ctx)
+
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "skipped: Claude Code CLI not found" in out
+    assert "Install complete" not in out
+    assert "/missioncache:new" not in out, "no slash commands without the plugin"
+    assert "missioncache-install --update" in out
+
+
+def test_uninstall_stops_the_retry_of_a_part_that_was_never_installed(
+    isolated_home, monkeypatch, capsys
+) -> None:
+    """On a machine that will never have Claude Code, `--update` would try the
+    plugin for ever. Uninstalling it is how the user says stop."""
+    from missioncache_install import state
+
+    state.update_failures(attempted=["plugin"], failed=["plugin"])
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--uninstall", "plugin"])
+
+    rc = main()
+
+    assert rc == 0
+    assert state.failed_components() == []
+    assert "plugin" in capsys.readouterr().out
+
+
+def test_uninstall_all_also_ends_every_pending_retry(isolated_home, monkeypatch) -> None:
+    from missioncache_install import state
+
+    _seed_install_state(["rules"])
+    state.update_failures(attempted=["plugin"], failed=["plugin"])
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--uninstall", "--all"])
+    monkeypatch.setattr(
+        "missioncache_install.__main__.installers.uninstall_components", lambda comps, ctx: None
+    )
+
+    assert main() == 0
+    assert state.failed_components() == []

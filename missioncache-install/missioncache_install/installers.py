@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from dataclasses import dataclass, field, replace
@@ -71,6 +72,22 @@ class InstallContext:
     # key means it didn't run. Slash command installers gate on this (not on
     # state.json) so a stale prior-run success can't mask a fresh failure.
     mcp_success: dict[str, bool] = field(default_factory=dict)
+    # What THIS run left undone, for the end-of-install summary.
+    # `skipped`: installer raised Skipped, with the reason. `--update` tries
+    #   these again, until the component is installed or uninstalled.
+    # `untouched`: installer returned without installing anything, such as
+    #   Codex with no Codex on the machine or a statusline the user kept.
+    #   `--update` does not come back to these.
+    # `needs_action`: installed, but does not work yet, with what is missing.
+    skipped: dict[str, str] = field(default_factory=dict)
+    untouched: list[str] = field(default_factory=list)
+    needs_action: dict[str, str] = field(default_factory=dict)
+
+
+class Skipped(Exception):
+    """An installer left its component out because something it needs is not
+    on this machine. Not a failure: the run goes on, the summary shows the
+    component as skipped, and `--update` tries it again."""
 
 
 # ---------------------------------------------------------------------------
@@ -89,15 +106,19 @@ def install_plugin(ctx: InstallContext) -> None:
         _install_plugin_local(ctx)
     else:
         _install_plugin_pypi(updating=ctx.updating)
-    _warm_hook_interpreter()
+    hooks_can_run = _warm_hook_interpreter()
     state.record_component(
         "plugin",
         {"mode": "marketplace" if ctx.mode == "pypi" else "local"},
     )
-    ui.success("Core plugin installed")
+    if not hooks_can_run:
+        ctx.needs_action["plugin"] = "install uv, its hooks and MCP server run through it"
+        ui.warn("Core plugin registered, but it cannot run until uv is installed")
+    else:
+        ui.success("Core plugin installed")
 
 
-def _warm_hook_interpreter() -> None:
+def _warm_hook_interpreter() -> bool:
     """Pre-resolve the Python that hooks.json's `uv run` launcher will use.
 
     The plugin's hooks run via `uv run --quiet --no-project --frozen --python ">=3.11" python`.
@@ -105,12 +126,13 @@ def _warm_hook_interpreter() -> None:
     a download the UserPromptSubmit hooks' 5s timeout would lose. Warming here
     moves that one-time cost into the install, where waiting is expected.
 
-    Best-effort: a missing uv or a failed warm only means the first hook run
-    pays the cost (or the hook times out once and the next one works).
+    Best-effort: a failed warm only means the first hook run pays the cost (or
+    the hook times out once and the next one works). Returns False when uv is
+    missing, because then no hook can start at all.
     """
     if not shutil.which("uv"):
         ui.warn("uv not found on PATH - plugin hooks need it. Install: https://docs.astral.sh/uv/")
-        return
+        return False
     ui.detail("Preparing the hook interpreter (uv-managed Python >=3.11, may download once)...")
     try:
         # run_streaming, not run: this can trigger a python-build-standalone
@@ -121,6 +143,7 @@ def _warm_hook_interpreter() -> None:
         ui.detail("Hook interpreter ready")
     except subprocess_utils.CommandFailed as e:
         ui.warn(f"Could not pre-warm the hook interpreter: {e.stderr.strip() or 'unknown error'}")
+    return True
 
 
 def _install_plugin_pypi(updating: bool = False) -> None:
@@ -133,9 +156,9 @@ def _install_plugin_pypi(updating: bool = False) -> None:
     would stay at its install-time version forever.
     """
     if not shutil.which("claude"):
-        ui.warn("Claude CLI not found - skipping plugin registration.")
-        ui.detail("After installing Claude Code, run: missioncache-install --update")
-        return
+        raise Skipped(
+            "Claude Code CLI not found. Install Claude Code, then run: missioncache-install --update"
+        )
 
     ui.detail(f"Adding marketplace {PLUGIN_GITHUB_SOURCE}")
     try:
@@ -232,7 +255,9 @@ def _install_plugin_local(ctx: InstallContext) -> None:
         # Enable only after a successful CLI install.
         settings.enable_plugin(PLUGIN_ID_LOCAL)
     else:
-        ui.warn(f"Claude CLI not found. Run: claude plugins install {PLUGIN_ID_LOCAL}")
+        raise Skipped(
+            f"Claude Code CLI not found. Install Claude Code, then run: claude plugins install {PLUGIN_ID_LOCAL}"
+        )
 
 
 def _write_local_marketplace_json(path: Path) -> None:
@@ -555,8 +580,8 @@ def install_dashboard(ctx: InstallContext) -> None:
             )
     if ctx.skip_service:
         ui.detail("Skipping service registration (--no-service)")
-    else:
-        _register_dashboard_service(ctx.port)
+    elif not _register_dashboard_service(ctx.port):
+        ctx.needs_action["dashboard"] = "not running, register it with: missioncache-dashboard install-service"
     if settings.ensure_edit_count_hook():
         ui.detail("Wired PostToolUse edit-count HTTP hook")
     state.record_component(
@@ -567,18 +592,23 @@ def install_dashboard(ctx: InstallContext) -> None:
             "port": ctx.port,
         },
     )
-    ui.success(f"Dashboard installed (port {ctx.port})")
+    if "dashboard" in ctx.needs_action:
+        ui.warn(f"Dashboard installed, but it is not running (port {ctx.port})")
+    else:
+        ui.success(f"Dashboard installed (port {ctx.port})")
 
 
-def _register_dashboard_service(port: int) -> None:
-    """Delegate to `missioncache-dashboard install-service` (ships with the dashboard pkg)."""
+def _register_dashboard_service(port: int) -> bool:
+    """Delegate to `missioncache-dashboard install-service` (ships with the dashboard pkg).
+
+    Returns whether the service was registered."""
     binary = shutil.which("missioncache-dashboard")
     if not binary:
         ui.warn(
             "missioncache-dashboard not on PATH - restart your shell and run: "
             "missioncache-dashboard install-service"
         )
-        return
+        return False
     cmd = [binary, "install-service"]
     if port != 8787:
         cmd.extend(["--port", str(port)])
@@ -587,6 +617,8 @@ def _register_dashboard_service(port: int) -> None:
     except subprocess_utils.CommandFailed as e:
         ui.warn(f"Service registration failed (exit {e.returncode}).")
         ui.detail(f"You can retry manually: {' '.join(cmd)}")
+        return False
+    return True
 
 
 def uninstall_dashboard(ctx: InstallContext) -> None:
@@ -732,7 +764,8 @@ def install_statusline(ctx: InstallContext) -> bool:
     if isinstance(existing, dict):
         current_cmd = existing.get("command")
 
-    if ctx.updating and current_cmd and not _is_our_statusline(current_cmd):
+    ours = bool(current_cmd) and _is_our_statusline(current_cmd)
+    if ctx.updating and current_cmd and not ours:
         # The user pointed statusLine at something else after installing.
         # An update refreshes MissionCache's own pieces; it must not win the
         # statusline back, and it must not stall a non-interactive update on
@@ -745,13 +778,20 @@ def install_statusline(ctx: InstallContext) -> bool:
         ui.detail("  To re-wire MissionCache's statusline: missioncache-install --statusline")
         return False
 
-    if current_cmd and not _is_our_statusline(current_cmd):
+    if current_cmd and not ours:
         ui.warn(f"An existing statusLine is wired in ~/.claude/settings.json:")
         ui.detail(f"  command: {current_cmd}")
         ui.detail("Overwriting will back up the current value to settings.json.bak")
         if not (ctx.assume_yes or ui.ask_yn("Replace it with missioncache-statusline?", default=False)):
             ui.info("Keeping your existing statusline. Skipping.")
             return False
+
+    # A first statusline install decides whether the statusline may use the
+    # sign-in. An install that already has the statusline keeps what it shows.
+    # A value already in the config file is not an answer: the dashboard writes
+    # its defaults there when any setting is saved.
+    if not ours and "statusline" not in state.installed_components():
+        _settle_usage_api(ctx)
 
     command = _statusline_command()
     bak = settings.set_statusline(command)
@@ -763,6 +803,57 @@ def install_statusline(ctx: InstallContext) -> bool:
     )
     ui.success(f"Statusline wired ({command})")
     return True
+
+
+def _settle_usage_api(ctx: InstallContext) -> None:
+    """Ask the sign-in question and store the answer, before the statusline
+    is wired. If the answer cannot take effect, the statusline is skipped:
+    wired without it, the statusline would use the sign-in after a "no"."""
+    if _statusline_knows("usage_api") is False:
+        raise Skipped(
+            "the installed missioncache-dashboard is older than this installer. "
+            "Update it, then run: missioncache-install --update"
+        )
+    usage_api = _ask_usage_api(ctx)
+    try:
+        settings.set_statusline_option("usage_api", usage_api)
+    except (OSError, ValueError) as e:
+        raise Skipped(f"could not save your answer: {e}. Nothing was changed") from None
+    if not usage_api:
+        ui.detail("Left off. You can turn it on in the dashboard: Settings, Statusline.")
+
+
+def _statusline_knows(option: str) -> bool | None:
+    """Whether the installed statusline understands ``option``. False when it
+    answered without naming it, which is what a version from before the
+    option does. None when it could not be asked."""
+    binary = shutil.which("missioncache-statusline")
+    if not binary:
+        return None
+    try:
+        result = subprocess.run(
+            [binary, "--options"], stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    return option in result.stdout.split()
+
+
+def _ask_usage_api(ctx: InstallContext) -> bool:
+    """Whether the statusline may use the Claude sign-in to ask Anthropic for
+    two more numbers. Never yes by default: `--yes` and a run with no terminal
+    both leave it off."""
+    ui.info("The statusline shows your session and weekly usage.")
+    ui.detail("It can also show two more numbers: the weekly limit of a model with")
+    ui.detail("its own cap (today that is Fable), and your extra credits.")
+    ui.detail("To get them it uses the Claude sign-in already on this machine. That")
+    ui.detail("sign-in goes only to Anthropic, and MissionCache never keeps it.")
+    if ctx.assume_yes:
+        return False
+    return ui.ask_yn("Show these two as well?", default=False)
 
 
 def uninstall_statusline(ctx: InstallContext) -> None:
@@ -1319,19 +1410,35 @@ def install_components(components: list[str], ctx: InstallContext) -> list[str]:
     follow it. Returns the list of components that failed so callers can render
     an honest summary. Programming/invariant errors (anything other than
     CommandFailed) still propagate so real bugs are not silently swallowed.
+
+    A component its installer left out is not a failure. It goes into
+    ``ctx.skipped`` or ``ctx.untouched`` so the summary does not show it as
+    installed.
     """
     ordered = [c for c in ALL_COMPONENTS if c in components]
     failed: list[str] = []
+    state.recorded_now.clear()
     for c in ordered:
         try:
             _INSTALLERS[c](ctx)
+        except Skipped as e:
+            ui.warn(f"{c.replace('_', '-')} skipped: {e}")
+            ctx.skipped[c] = str(e)
         except subprocess_utils.CommandFailed as e:
             reason = e.stderr.strip() or e.stdout.strip() or str(e)
             ui.warn(f"{c.replace('_', '-')} failed to install: {reason}")
             failed.append(c)
+    # An installer that warned and returned recorded nothing in this run. A
+    # record from an earlier run does not count: it says what was installed
+    # then.
+    ctx.untouched.extend(
+        c for c in ordered
+        if c not in failed and c not in ctx.skipped and c not in state.recorded_now
+    )
     # Failed components never reach record_component, so without this they
-    # would vanish from state and the retry advice below could not work.
-    state.update_failures(attempted=ordered, failed=failed)
+    # would vanish from state and the retry advice below could not work. The
+    # same goes for a skip, whose message tells the user to run --update.
+    state.update_failures(attempted=ordered, failed=failed + list(ctx.skipped))
     _invalidate_update_cache()
     if failed:
         ui.warn(
@@ -1341,6 +1448,17 @@ def install_components(components: list[str], ctx: InstallContext) -> list[str]:
             stderr=True,
         )
     return failed
+
+
+def print_summary(selected: list[str], failed: list[str], ctx: InstallContext) -> None:
+    """The end-of-install table: what was installed, and what was left out."""
+    left_out = {*failed, *ctx.skipped, *ctx.untouched}
+    installed = [c for c in selected if c not in left_out]
+    if installed or ctx.skipped or ctx.untouched:
+        ui.success_banner(
+            installed, dashboard_port=ctx.port, skipped=ctx.skipped,
+            untouched=ctx.untouched, needs_action=ctx.needs_action,
+        )
 
 
 def uninstall_components(components: list[str], ctx: InstallContext) -> None:
@@ -1395,7 +1513,7 @@ def update_all(ctx: InstallContext) -> list[str]:
     ui.info(f"Updating: {', '.join(c.replace('_', '-') for c in tracked)}")
     if failed_prev:
         ui.info(
-            "Retrying previously failed: "
+            "Trying again: "
             + ", ".join(c.replace("_", "-") for c in failed_prev)
         )
     failed = install_components(targets, ctx)

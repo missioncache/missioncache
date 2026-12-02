@@ -78,3 +78,54 @@ def test_helper_functions_do_not_raise(capsys: pytest.CaptureFixture[str]) -> No
     assert "info line" in captured.out
     assert "success line" in captured.out
     assert "warn line" in captured.out
+
+
+def test_summary_marks_skipped_and_not_working_parts(capsys: pytest.CaptureFixture[str]) -> None:
+    """Only a part that was installed and works gets a check mark. A skipped
+    part and a part that needs a step are listed with the reason, and the
+    title no longer says the install is complete."""
+    ui.success_banner(
+        ["rules", "dashboard"],
+        dashboard_port=8787,
+        skipped={"plugin": "Claude Code CLI not found"},
+        needs_action={"dashboard": "not running"},
+    )
+    out = capsys.readouterr().out
+    assert "Install complete" not in out
+    assert "skipped: Claude Code CLI not found" in out
+    assert "Dashboard - not running" in out
+    assert "http://localhost:8787" not in out, "no link to a dashboard that is not running"
+    assert out.count("\u2713") == 1, "only Rules is installed and working"
+
+
+def test_summary_of_a_clean_install_is_unchanged(capsys: pytest.CaptureFixture[str]) -> None:
+    ui.success_banner(["rules", "dashboard"], dashboard_port=9999)
+    out = capsys.readouterr().out
+    assert "Install complete" in out
+    assert "http://localhost:9999" in out
+    assert out.count("\u2713") == 2
+
+
+def test_summary_with_only_skipped_parts_still_prints(capsys: pytest.CaptureFixture[str]) -> None:
+    ui.success_banner([], skipped={"plugin": "Claude Code CLI not found"})
+    out = capsys.readouterr().out
+    assert "Install complete" not in out
+    assert "Core plugin" in out and "skipped" in out
+
+
+def test_a_tool_that_is_not_on_this_machine_does_not_alarm(capsys: pytest.CaptureFixture[str]) -> None:
+    """`--all` on a machine without Codex: the row is listed without a check
+    mark, and the install still reads as complete."""
+    ui.success_banner(["rules"], untouched=["codex"])
+    out = capsys.readouterr().out
+    assert "Install complete" in out
+    assert "Codex MCP - left as it was" in out
+    assert out.count("\u2713") == 1
+
+
+def test_a_part_that_needs_a_step_is_enough_to_change_the_title(capsys: pytest.CaptureFixture[str]) -> None:
+    """Nothing was skipped, and the dashboard still is not running."""
+    ui.success_banner(["dashboard"], needs_action={"dashboard": "not running"})
+    out = capsys.readouterr().out
+    assert "Install complete" not in out
+    assert "\u2713" not in out

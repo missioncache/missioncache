@@ -220,11 +220,26 @@ class TestInstallDashboardWindows:
         monkeypatch.setattr(
             installers, "_pipx_install", lambda pkg: order.append("install")
         )
-        monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: None)
+        monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: True)
         monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         installers.install_dashboard(_make_ctx())
         assert order == ["stop", "install"]
+
+    def test_a_dashboard_whose_service_did_not_register_is_not_reported_as_running(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen = _capture_ui(monkeypatch)
+        monkeypatch.setattr(installers, "_clear_dashboard_processes", lambda *a, **k: ("clear", []))
+        monkeypatch.setattr(installers, "_pipx_install", lambda pkg: None)
+        monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: False)
+        monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
+        monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
+        ctx = _make_ctx(skip_service=False)
+        installers.install_dashboard(ctx)
+        assert "not running" in ctx.needs_action["dashboard"]
+        assert seen["success"] == []
+        assert any("not running" in m for m in seen["warn"])
 
     def test_blocked_refuses_the_destructive_install(
         self, monkeypatch: pytest.MonkeyPatch
@@ -295,7 +310,7 @@ class TestInstallDashboardWindows:
                 raise subprocess_utils.CommandFailed(["uv"], 2, "", "")
 
         monkeypatch.setattr(installers, "_pipx_install", flaky_install)
-        monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: None)
+        monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: True)
         monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         installers.install_dashboard(_make_ctx())
@@ -366,7 +381,7 @@ class TestInstallDashboardWindows:
             installers, "_windows_tool_processes", lambda: probed.append(1)
         )
         monkeypatch.setattr(installers, "_pipx_install", lambda pkg: None)
-        monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: None)
+        monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: True)
         monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         installers.install_dashboard(_make_ctx(skip_service=False))
@@ -386,7 +401,7 @@ class TestUnknownAndPollPaths:
         monkeypatch.setattr(
             installers, "_pipx_install", lambda pkg: installed.append(pkg)
         )
-        monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: None)
+        monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: True)
         monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         installers.install_dashboard(_make_ctx())
