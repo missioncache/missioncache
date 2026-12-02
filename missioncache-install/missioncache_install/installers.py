@@ -359,7 +359,11 @@ class DashboardUpgradeBlocked(subprocess_utils.CommandFailed):
 
 
 def _dashboard_tool_roots() -> list[str]:
-    """Every directory the dashboard's executables may run from, per installer.
+    return _tool_roots(_DASHBOARD_DIST)
+
+
+def _tool_roots(dist: str) -> list[str]:
+    """Every directory the executables of tool ``dist`` may run from, per installer.
 
     _pipx_install prefers pipx over uv, so both layouts are candidates: probing
     only the uv layout made the whole guard inert for pipx users. Env overrides
@@ -373,9 +377,9 @@ def _dashboard_tool_roots() -> list[str]:
     pipx_home = os.environ.get("PIPX_HOME") or str(Path(localappdata) / "pipx")
     legacy_pipx = str(Path.home() / ".local" / "pipx")
     roots = [
-        str(Path(uv_dir) / _DASHBOARD_DIST),
-        str(Path(pipx_home) / "venvs" / _DASHBOARD_DIST),
-        str(Path(legacy_pipx) / "venvs" / _DASHBOARD_DIST),
+        str(Path(uv_dir) / dist),
+        str(Path(pipx_home) / "venvs" / dist),
+        str(Path(legacy_pipx) / "venvs" / dist),
     ]
     return [root.rstrip("\\/") + os.sep for root in roots]
 
@@ -383,7 +387,8 @@ def _dashboard_tool_roots() -> list[str]:
 def _windows_tool_processes(
     *, quiet: bool = False, roots: list[str] | None = None
 ) -> list[tuple[int, str]] | None:
-    """PIDs whose executable runs from a dashboard tool root, or None if unknown.
+    """PIDs whose executable runs from one of ``roots`` (by default the
+    dashboard's tool roots), or None if unknown.
 
     Windows refuses to delete a directory that holds a running executable, so
     these are exactly the processes that make a forced reinstall fail - the
@@ -1246,6 +1251,25 @@ def _install_md_file(
 # pip / pipx helpers (stubs)
 # ---------------------------------------------------------------------------
 
+class ToolBusy(subprocess_utils.CommandFailed):
+    """A program is running out of the tool's folder, so it was left as it is.
+
+    Windows cannot delete a folder that holds a running executable, and uv
+    removes the tool's site-packages before it fails on Scripts, which leaves
+    no working tool at all. A CommandFailed, so a caller that does nothing
+    special records the part as failed and `--update` tries it again.
+    """
+
+    def __init__(self, package: str, running: list[tuple[int, str]]) -> None:
+        self.package = package
+        self.running = running
+        super().__init__(
+            ["install", package], 1, "",
+            f"{package} is running right now ({_describe_processes(running)}), so it was "
+            "left as it is. Close it, then run: missioncache-install --update",
+        )
+
+
 def _pipx_install(package: str) -> None:
     """Install or upgrade a package via pipx. Falls back to `uv tool install`.
 
@@ -1261,6 +1285,12 @@ def _pipx_install(package: str) -> None:
     --force --refresh took 1.0.18 and 1.0.5 in the same minute. The pipx
     branches are left alone because that behaviour was not tested here.
     """
+    if sys.platform == "win32":
+        # A check that cannot run is no proof that something runs, so only a
+        # found process holds the install back.
+        running = _windows_tool_processes(roots=_tool_roots(package))
+        if running:
+            raise ToolBusy(package, running)
     if shutil.which("pipx"):
         cmd = ["pipx", "install", package, "--force"]
     elif _has_pipx_module():

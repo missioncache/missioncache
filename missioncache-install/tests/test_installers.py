@@ -740,6 +740,68 @@ def test_uv_install_refreshes_the_index(monkeypatch: pytest.MonkeyPatch) -> None
 # the PyPI package is republished) would survive every other gate. These
 # tests pin the EXACT literal each installer passes.
 
+def _windows_tool_install(monkeypatch: pytest.MonkeyPatch, running):
+    """`_pipx_install` on Windows, where the process check reports ``running``
+    (a list, or None when the check itself failed)."""
+    monkeypatch.setattr(installers.sys, "platform", "win32")
+    monkeypatch.setattr(installers.shutil, "which", lambda name: None if name == "pipx" else "uv.exe")
+    monkeypatch.setattr(installers, "_has_pipx_module", lambda: False)
+    probed: list = []
+
+    def probe(*, roots=None, quiet=False):
+        probed.append(roots)
+        return running
+
+    monkeypatch.setattr(installers, "_windows_tool_processes", probe)
+    ran: list[list[str]] = []
+    monkeypatch.setattr(installers.subprocess_utils, "run_streaming", lambda cmd, **kw: ran.append(cmd))
+    return probed, ran
+
+
+@pytest.mark.parametrize("package", ["mcp-missioncache", "missioncache-auto", "missioncache-db"])
+def test_a_tool_a_program_is_running_is_left_alone_on_windows(
+    monkeypatch: pytest.MonkeyPatch, package: str
+) -> None:
+    """Windows, 2026-12-02: `uv tool install --force` under a running
+    mcp-missioncache deleted its site-packages and failed on Scripts with
+    "Access is denied", leaving no working tool. A program running from the
+    tool's own folder stops the install before uv touches it, and the error
+    names the program and what to do."""
+    probed, ran = _windows_tool_install(monkeypatch, [(50388, "python.exe")])
+
+    with pytest.raises(installers.ToolBusy) as info:
+        installers._pipx_install(package)
+
+    assert ran == []
+    assert isinstance(info.value, installers.subprocess_utils.CommandFailed)
+    assert "python.exe (pid 50388)" in info.value.stderr
+    assert "missioncache-install --update" in info.value.stderr
+    assert probed and all(package in root for root in probed[0])
+    assert not any(other in root for root in probed[0] for other in ("missioncache-dashboard",) if other != package)
+
+
+def test_a_tool_nobody_runs_is_installed_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, ran = _windows_tool_install(monkeypatch, [])
+    installers._pipx_install("missioncache-auto")
+    assert ran and ran[0][:4] == ["uv", "tool", "install", "missioncache-auto"]
+
+
+def test_a_failed_process_check_does_not_stop_the_install(monkeypatch: pytest.MonkeyPatch) -> None:
+    """"Could not check" is no proof that something runs, so the install goes
+    ahead as it did before the check existed."""
+    _, ran = _windows_tool_install(monkeypatch, None)
+    installers._pipx_install("missioncache-auto")
+    assert ran and ran[0][:4] == ["uv", "tool", "install", "missioncache-auto"]
+
+
+def test_the_process_check_runs_only_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    probed, ran = _windows_tool_install(monkeypatch, [(1, "python.exe")])
+    monkeypatch.setattr(installers.sys, "platform", "darwin")
+    installers._pipx_install("missioncache-auto")
+    assert probed == []
+    assert ran
+
+
 @pytest.mark.parametrize(
     "installer_name, expected_dist",
     [

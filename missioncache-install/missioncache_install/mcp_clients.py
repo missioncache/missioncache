@@ -89,16 +89,29 @@ def _ensure_mcp_missioncache_on_path(upgrade: bool = False) -> bool:
         ui.detail(f"mcp-missioncache already on PATH at {on_path}")
         return True
     if on_path and _MCP_BINARY_REFRESHED:
-        ui.detail(f"mcp-missioncache already refreshed this run ({on_path})")
+        ui.detail(f"mcp-missioncache already checked this run ({on_path})")
         return True
-    if on_path:
-        ui.detail("Refreshing mcp-missioncache (the server Codex/OpenCode/VSCode run)")
-    ui.detail("Installing mcp-missioncache (required for non-Claude MCP clients)")
     # Late import: installers imports this module at the top, so dodge the
     # circular at module-load time. _pipx_install handles pipx -> uv fallback.
     from . import installers
+    if on_path:
+        ui.detail("Refreshing mcp-missioncache (the server Codex/OpenCode/VSCode run)")
+    ui.detail("Installing mcp-missioncache (required for non-Claude MCP clients)")
     try:
         installers._pipx_install("mcp-missioncache")
+    except installers.ToolBusy as e:
+        # The processes belong to Codex, OpenCode or VS Code, so they are not
+        # ours to stop. Their registration still works, on the old server.
+        ui.warn(
+            "mcp-missioncache was not updated: a program is running it right now - "
+            f"{installers._describe_processes(e.running)}."
+        )
+        ui.detail(
+            "Close Codex, OpenCode and VS Code, then run: missioncache-install --update. "
+            "Until then they keep the version they have."
+        )
+        _MCP_BINARY_REFRESHED = True  # one warning per run, not one per client
+        return True
     except subprocess_utils.CommandFailed as e:
         ui.warn(f"Failed to install mcp-missioncache: {e.stderr.strip() or 'unknown error'}")
         return False

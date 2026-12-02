@@ -947,6 +947,30 @@ def test_ensure_mcp_missioncache_on_path_upgrades_once_per_run(
     assert pipx_called.call_count == 1
 
 
+def test_a_server_a_program_is_running_is_left_alone_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows, 2026-12-02: Codex ran the server, `uv tool install --force`
+    deleted its site-packages, failed on Scripts with "Access is denied", and
+    left no working server. When the install reports the server busy, the
+    update says which program runs it, keeps the client's registration, and
+    does not try again for the next client in the same run."""
+    monkeypatch.setattr(mcp_clients, "_MCP_BINARY_REFRESHED", False)
+    monkeypatch.setattr(mcp_clients.shutil, "which", lambda _: r"C:\u\.local\bin\mcp-missioncache.exe")
+    busy = installers.ToolBusy("mcp-missioncache", [(50388, "python.exe")])
+    pipx_called = MagicMock(side_effect=busy)
+    monkeypatch.setattr(installers, "_pipx_install", pipx_called)
+    warnings: list[str] = []
+    monkeypatch.setattr(mcp_clients.ui, "warn", lambda m, **k: warnings.append(m))
+
+    for _ in range(3):  # Codex, OpenCode and VS Code each ask
+        assert mcp_clients._ensure_mcp_missioncache_on_path(upgrade=True) is True
+
+    assert pipx_called.call_count == 1
+    assert len(warnings) == 1
+    assert "python.exe (pid 50388)" in warnings[0]
+
+
 # ---------------------------------------------------------------------------
 # _ensure_codex_auto_approval
 # ---------------------------------------------------------------------------
