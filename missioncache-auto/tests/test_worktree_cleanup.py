@@ -286,11 +286,11 @@ def test_an_env_file_the_worker_made_or_changed_is_work(tmp_path):
     assert (wt / ".env").read_text() == "SECRET=1\n"
 
     (wt / ".env.local").write_text("MADE_BY_THE_WORKER=1\n")
-    assert "uncommitted changes" in _refusal(tmp_path)
+    assert ".env.local is not the project's copy" in _refusal(tmp_path)
 
     (wt / ".env.local").unlink()
     (wt / ".env").write_text("SECRET=changed\n")
-    assert "uncommitted changes" in _refusal(tmp_path)
+    assert ".env is not the project's copy" in _refusal(tmp_path)
     assert (wt / ".env").read_text() == "SECRET=changed\n"
 
 
@@ -326,3 +326,63 @@ def test_a_worker_branch_outside_this_run_still_keeps_a_commit(tmp_path):
         ["git", "log", "--oneline", "missioncache-auto/sample/worker-1"],
         cwd=tmp_path, capture_output=True, text=True,
     ).stdout
+
+
+def _repo_that_ignores_env(path):
+    """Most projects keep .env out of git, so git never lists it."""
+    _init_repo(path)
+    (path / ".gitignore").write_text(".env*\n")
+    _git(["add", ".gitignore"], path)
+    _git(["commit", "-m", "ignore env files"], path)
+    (path / ".env").write_text("SECRET=1\n")
+
+
+def test_an_ignored_env_file_the_worker_changed_stops_the_next_run(tmp_path):
+    _repo_that_ignores_env(tmp_path)
+    wt = WorktreeManager(tmp_path, "sample", num_workers=1).create_worktrees()[0]
+    (wt / ".env").write_text("SECRET=changed by the worker\n")
+
+    # `git status` in that folder is clean, so the message names the file.
+    assert ".env is not the project's copy" in _refusal(tmp_path)
+    assert (wt / ".env").read_text() == "SECRET=changed by the worker\n"
+
+
+def test_an_ignored_env_file_the_worker_changed_survives_the_end_of_a_run(tmp_path):
+    _repo_that_ignores_env(tmp_path)
+    mgr = WorktreeManager(tmp_path, "sample", num_workers=1)
+    wt = mgr.create_worktrees()[0]
+    (wt / ".env.local").write_text("MADE_BY_THE_WORKER=1\n")
+
+    mgr.cleanup_with_results(mgr.merge_all())
+
+    assert (wt / ".env.local").read_text() == "MADE_BY_THE_WORKER=1\n"
+
+
+def test_an_ignored_env_copy_nobody_changed_is_not_work(tmp_path):
+    _repo_that_ignores_env(tmp_path)
+    mgr = WorktreeManager(tmp_path, "sample", num_workers=1)
+    wt = mgr.create_worktrees()[0]
+    assert (wt / ".env").read_text() == "SECRET=1\n"
+
+    mgr.cleanup_with_results(mgr.merge_all())
+
+    assert not wt.exists()
+
+
+def test_a_tracked_env_example_one_worker_changed_does_not_keep_the_others(tmp_path):
+    """`.env.example` is in git in most projects. After one worker's change to
+    it is merged, the other worker's checkout of it is older than the
+    project's, and that is not work."""
+    _init_repo(tmp_path)
+    (tmp_path / ".env.example").write_text("API_URL=\n")
+    _git(["add", ".env.example"], tmp_path)
+    _git(["commit", "-m", "add the env example"], tmp_path)
+    mgr = WorktreeManager(tmp_path, "sample", num_workers=2)
+    wts = mgr.create_worktrees()
+    (wts[0] / ".env.example").write_text("API_URL=\nNEW_FLAG=\n")
+    _git(["commit", "-am", "document the new flag"], wts[0])
+
+    mgr.cleanup_with_results(mgr.merge_all())
+
+    assert (tmp_path / ".env.example").read_text() == "API_URL=\nNEW_FLAG=\n"
+    assert not wts[0].exists() and not wts[1].exists()

@@ -138,10 +138,15 @@ class WorktreeManager:
         is_worktree = (wt_path / ".git").exists()
         if is_worktree:
             uncommitted = self._uncommitted(wt_path)
-            if uncommitted is None:
+            env_files = self._changed_env_files(wt_path)
+            if uncommitted is None or env_files is None:
                 return "git could not check it"
             if uncommitted:
                 return "uncommitted changes"
+            if env_files:
+                # `git status` there can be clean, and git can remove the
+                # folder without complaint, so the reason names the file.
+                return f"{', '.join(env_files)} is not the project's copy, and git does not track it, so copy it out"
         elif wt_path.is_dir() and any(
             not self._is_env_copy(wt_path, entry.name) for entry in wt_path.iterdir()
         ):
@@ -328,26 +333,45 @@ class WorktreeManager:
         A worktree git cannot check counts as dirty: the caller removes clean
         ones with --force.
         """
-        return self._uncommitted(path) != []
+        return self._uncommitted(path) != [] or self._changed_env_files(path) != []
 
     def _uncommitted(self, path: Path) -> list[str] | None:
         """``git status`` lines for work in a worktree, or None when git
         cannot say.
 
-        Worktree setup copies the project's root .env* files into each
-        worktree and they are intentionally never committed, so an untracked
-        copy in the root is not work. An .env file that was edited is.
-
         Untracked files are asked for by name: a user's
-        ``status.showUntrackedFiles=no`` would hide a worker's new files.
+        ``status.showUntrackedFiles=no`` would hide a worker's new files. The
+        root .env* files git does not track are ``_changed_env_files``' to
+        judge, because setup copies them in and most of them are not work.
         """
         result = self._git("status", "--porcelain", "--untracked-files=all", cwd=path)
         if result.returncode != 0:
             return None
         return [
             line for line in result.stdout.splitlines()
-            if line.strip() and not (line.startswith("?? ") and self._is_env_copy(path, line[3:]))
+            if line.strip() and not (line.startswith("?? .env") and "/" not in line[3:])
         ]
+
+    def _changed_env_files(self, path: Path) -> list[str] | None:
+        """Root .env* files in a worktree that git does not track and that are
+        not the project's copy, or None when git cannot say.
+
+        Looked at directly, because a project that ignores .env keeps it out of
+        ``git status``, edited or not. A tracked one is git's to report: after
+        one worker's change to .env.example is merged, another worker's
+        checkout of it is older than the project's, and that is not work.
+        """
+        names = [
+            entry.name for entry in sorted(path.glob(".env*"))
+            if entry.is_file() and not self._is_env_copy(path, entry.name)
+        ]
+        if not names:
+            return []
+        tracked = self._git("ls-files", "--", *names, cwd=path)
+        if tracked.returncode != 0:
+            return None
+        in_git = set(tracked.stdout.splitlines())
+        return [name for name in names if name not in in_git]
 
     def _remove_worktree(self, path: Path) -> None:
         """Remove a git worktree."""
