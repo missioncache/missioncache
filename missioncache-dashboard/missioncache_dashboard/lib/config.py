@@ -15,6 +15,7 @@ Schema (all keys optional; missing keys use defaults):
       "statusline": {
           "codex":                  true,
           "subscription_usage":     true,
+          "usage_api":              true,
           "subscription_type":      true,
           "claude_status":          true,
           "claude_status_services": ["Code", "Claude API"],
@@ -40,6 +41,7 @@ CONFIG_FILE = Path.home() / ".claude" / "missioncache-dashboard-config.json"
 _DEFAULT_STATUSLINE: dict[str, Any] = {
     "codex": True,
     "subscription_usage": True,
+    "usage_api": True,
     "subscription_type": True,
     "claude_status": True,
     "claude_status_services": ["Code", "Claude API"],

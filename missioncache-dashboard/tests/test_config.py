@@ -145,6 +145,7 @@ class TestStatuslineConfig:
         assert cfg == {
             "codex": True,
             "subscription_usage": True,
+            "usage_api": True,
             "subscription_type": True,
             "claude_status": True,
             "claude_status_services": ["Code", "Claude API"],
@@ -166,3 +167,13 @@ class TestAtomicWrite:
         parent = tmp_config.parent
         tempfiles = list(parent.glob(".missioncache-dashboard-config.*.tmp"))
         assert tempfiles == []
+
+
+def test_the_dashboard_and_the_statusline_agree_on_the_statusline_defaults():
+    """Two packages' worth of code read this section: the Settings page through
+    this module, and the statusline through its own copy, which must work with
+    no dashboard running. A key added to one and not the other would show one
+    value and act on another."""
+    from missioncache_dashboard import statusline
+
+    assert config._DEFAULT_STATUSLINE == statusline._DEFAULT_STATUSLINE_CONFIG

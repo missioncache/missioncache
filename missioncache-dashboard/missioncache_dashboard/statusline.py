@@ -274,6 +274,11 @@ _DASHBOARD_CONFIG_FILE = Path.home() / ".claude" / "missioncache-dashboard-confi
 _DEFAULT_STATUSLINE_CONFIG = {
     "codex": True,
     "subscription_usage": True,
+    # Ask Anthropic's usage API for the two numbers Claude Code does not pass
+    # in: the per-model weekly limit and extra credits. That call needs the
+    # sign-in token. On here so an install from before this key keeps its
+    # rows; a new install writes it off unless the user says yes.
+    "usage_api": True,
     "subscription_type": True,
     "claude_status": True,
     "claude_status_services": ["Code", "Claude API"],
@@ -291,16 +296,26 @@ _DEFAULT_STATUSLINE_CONFIG = {
 def _load_statusline_config() -> dict:
     """Read statusline visibility config from the dashboard config file.
 
-    A missing file, bad JSON, or missing `statusline` section all fall back
-    to defaults - the statusline must keep rendering even without a dashboard.
+    A missing file or a missing `statusline` section falls back to defaults -
+    the statusline must keep rendering even without a dashboard. A file that
+    is there and cannot be read also renders with defaults, except that
+    ``usage_api`` goes off: a "no" stored in it can no longer be seen, and the
+    sign-in is not read on a guess.
     """
+    unreadable = {**_DEFAULT_STATUSLINE_CONFIG, "usage_api": False}
     try:
         data = json.loads(_DASHBOARD_CONFIG_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return dict(_DEFAULT_STATUSLINE_CONFIG)
     except Exception:
+        return unreadable
+    if not isinstance(data, dict):
+        return unreadable
+    if "statusline" not in data:
         return dict(_DEFAULT_STATUSLINE_CONFIG)
-    section = data.get("statusline")
+    section = data["statusline"]
     if not isinstance(section, dict):
-        return dict(_DEFAULT_STATUSLINE_CONFIG)
+        return unreadable
     merged = dict(_DEFAULT_STATUSLINE_CONFIG)
     for k in _DEFAULT_STATUSLINE_CONFIG:
         if k in section:
@@ -1386,9 +1401,21 @@ def _parse_usage_response(data: dict) -> dict:
 
 
 def get_usage_data() -> dict | None:
-    """Return parsed usage data, or None on failure."""
+    """Usage numbers from Anthropic's usage API.
+
+    Returns the parsed numbers, ``{}`` when the usage line or its
+    ``usage_api`` option is off (nothing was asked, and the user is signed in
+    as far as the plan badge goes), or ``None`` when no sign-in token was
+    found. The token is read, and Anthropic called, only while both settings
+    are on. Without them the usage line shows what Claude Code passes in on
+    stdin, when it passes anything.
+    """
+    if not STATUSLINE_CONFIG["subscription_usage"]:
+        return {}
     if os.environ.get("CLAUDE_CODE_USE_FOUNDRY") == "1":
         return {"is_foundry": True}
+    if not STATUSLINE_CONFIG["usage_api"]:
+        return {}
 
     # Check cache (read once, reuse for stale fallback)
     cached = None
@@ -2013,6 +2040,11 @@ def main() -> None:
     statusline on any unhandled exception, with no trace written anywhere.
     """
     _force_utf8_stdout()
+    if sys.argv[1:] == ["--options"]:
+        # For the installer: the settings this version understands. A version
+        # from before this flag prints nothing, which is its answer.
+        print("\n".join(_DEFAULT_STATUSLINE_CONFIG))
+        return
     try:
         _run()
     except Exception:
@@ -2075,7 +2107,8 @@ def _run() -> None:
     f_usage = pool.submit(
         lambda: _parse_stdin_rate_limits(rate_limits) if rate_limits else get_usage_data()
     )
-    # Always fetch extra_usage from API (300s cache) - stdin doesn't include it
+    # stdin carries no per-model limit and no extra credits. get_usage_data
+    # asks the API for them, when its option is on.
     f_extra = pool.submit(get_usage_data) if rate_limits else None
     f_codex = pool.submit(get_codex_usage)
     f_mc_update = pool.submit(_update_check.get_update_status) if _update_check else None

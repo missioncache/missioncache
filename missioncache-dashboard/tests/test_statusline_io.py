@@ -861,3 +861,134 @@ class TestGetGitInfo:
         assert mod.get_git_info() == (tmp_path.name, "main", False)
         (tmp_path / "new.txt").write_text("x")
         assert mod.get_git_info() == (tmp_path.name, "main", True)
+
+
+def _forbid_token_and_network(monkeypatch, tmp_path, usage_line=True):
+    """Any read of the sign-in token, or call to the usage API, fails the test."""
+    def forbidden(*a, **k):
+        raise AssertionError("the token was read or the usage API was called")
+
+    monkeypatch.setattr(mod, "_get_oauth_token", forbidden)
+    monkeypatch.setattr(mod.urllib.request, "urlopen", forbidden)
+    monkeypatch.setattr(mod, "USAGE_CACHE", tmp_path / "usage-cache.json")
+    monkeypatch.delenv("CLAUDE_CODE_USE_FOUNDRY", raising=False)
+    monkeypatch.setitem(mod.STATUSLINE_CONFIG, "subscription_usage", usage_line)
+    monkeypatch.setitem(mod.STATUSLINE_CONFIG, "usage_api", True)
+
+
+class TestUsageLineOff:
+    """docs/privacy.md: with "Claude subscription usage" turned off, the
+    sign-in token is not read and Anthropic is not called."""
+
+    def test_no_token_read_and_no_call(self, monkeypatch, tmp_path):
+        _forbid_token_and_network(monkeypatch, tmp_path, usage_line=False)
+        usage = mod.get_usage_data()
+        assert usage == {}, "nothing to show, and not None: that would be the signed-out badge"
+        # The plan badge still reads as signed in, not as the free tier.
+        assert mod._detect_subscription(usage)[2] != "mode_free"
+
+    def test_the_line_on_still_reads_the_token(self, monkeypatch, tmp_path):
+        """The guard above is real: with the line on, the same call goes
+        through to the token."""
+        _forbid_token_and_network(monkeypatch, tmp_path)
+        with pytest.raises(AssertionError):
+            mod.get_usage_data()
+
+
+class TestUsageApiOption:
+    """docs/privacy.md: the sign-in token is read only while "Model weekly
+    limit and extra credits" is on. An install from before the option keeps it on,
+    so an update takes no row away."""
+
+    def test_off_reads_no_token_and_makes_no_call(self, monkeypatch, tmp_path):
+        _forbid_token_and_network(monkeypatch, tmp_path)
+        monkeypatch.setitem(mod.STATUSLINE_CONFIG, "usage_api", False)
+        assert mod.get_usage_data() == {}
+
+    def test_off_ignores_numbers_cached_while_it_was_on(self, monkeypatch, tmp_path):
+        _forbid_token_and_network(monkeypatch, tmp_path)
+        cache = tmp_path / "usage-cache.json"
+        cache.write_text(json.dumps({
+            "cached_at": __import__("datetime").datetime.now(
+                __import__("datetime").timezone.utc).isoformat(),
+            "data": {"five_hour": {"utilization": 12, "resets_at": ""}},
+        }))
+        monkeypatch.setitem(mod.STATUSLINE_CONFIG, "usage_api", False)
+        assert mod.get_usage_data() == {}
+
+    def test_off_keeps_the_foundry_session_line(self, monkeypatch, tmp_path):
+        """That line comes from the environment, not from the token."""
+        _forbid_token_and_network(monkeypatch, tmp_path)
+        monkeypatch.setenv("CLAUDE_CODE_USE_FOUNDRY", "1")
+        monkeypatch.setitem(mod.STATUSLINE_CONFIG, "usage_api", False)
+        assert mod.get_usage_data() == {"is_foundry": True}
+
+    def test_a_config_from_before_the_option_keeps_it_on(self, monkeypatch, tmp_path):
+        old_config = tmp_path / "config.json"
+        old_config.write_text(json.dumps({"statusline": {"codex": True, "subscription_usage": True}}))
+        monkeypatch.setattr(mod, "_DASHBOARD_CONFIG_FILE", old_config)
+        assert mod._load_statusline_config()["usage_api"] is True
+
+
+class TestUsageApiOffRender:
+    """docs/statusline.md: with the setting off, the usage line still shows the
+    session and weekly numbers when Claude Code passes them in, and the
+    sign-in is not read. Driven through a real render in a subprocess."""
+
+    STDIN = json.dumps({
+        "session_id": "t", "model": {"display_name": "Opus"},
+        "workspace": {"current_dir": os.getcwd()},
+        "cost": {"total_duration_ms": 1000},
+        "context": {"used_percentage": 10},
+        "rate_limits": {
+            "five_hour": {"used_percentage": 40, "resets_at": 1900000000},
+            "seven_day": {"used_percentage": 12, "resets_at": 1900000000},
+        },
+    })
+
+    def _render(self, tmp_path, usage_api):
+        """Returns (output, whether the Keychain was asked for the sign-in)."""
+        home = tmp_path / f"home-{usage_api}"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "missioncache-dashboard-config.json").write_text(
+            json.dumps({"statusline": {"usage_api": usage_api}}))
+        # Stands in for macOS `security`: records that it was called, finds nothing.
+        fake_bin = tmp_path / f"bin-{usage_api}"
+        fake_bin.mkdir()
+        asked = tmp_path / f"keychain-asked-{usage_api}"
+        security = fake_bin / "security"
+        security.write_text(f"#!/bin/sh\ntouch '{asked}'\nexit 1\n")
+        security.chmod(0o755)
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), NO_COLOR="1",
+                   PATH=f"{fake_bin}{os.pathsep}{os.environ['PATH']}")
+        for name in ("CLAUDE_OAUTH_TOKEN", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_BEDROCK",
+                     "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+            env.pop(name, None)
+        code = "import missioncache_dashboard.statusline as s; s.main()"
+        r = subprocess.run([sys.executable, "-c", code],
+                           input=self.STDIN, capture_output=True, text=True, env=env)
+        return r.stdout, asked.exists()
+
+    def test_off_still_shows_the_numbers_claude_code_passes_in(self, tmp_path):
+        out, _ = self._render(tmp_path, usage_api=False)
+        assert "Session:" in out and "40%" in out
+        assert "Weekly:" in out and "12%" in out
+
+    @pytest.mark.skipif(sys.platform != "darwin", reason="the sign-in is in the Keychain on macOS only")
+    def test_off_never_asks_the_keychain(self, tmp_path):
+        _, asked_when_on = self._render(tmp_path, usage_api=True)
+        assert asked_when_on, "the stand-in must see the read, or the next line proves nothing"
+        _, asked_when_off = self._render(tmp_path, usage_api=False)
+        assert not asked_when_off
+
+
+class TestOptionsFlag:
+    """The installer asks an installed statusline which settings it knows,
+    to tell a version that will honor an answer from one that will not."""
+
+    def test_it_names_every_setting_and_renders_nothing(self, monkeypatch, capsys):
+        monkeypatch.setattr(sys, "argv", ["missioncache-statusline", "--options"])
+        monkeypatch.setattr(mod, "_run", lambda: pytest.fail("rendered instead of answering"))
+        mod.main()
+        assert capsys.readouterr().out.split() == list(mod._DEFAULT_STATUSLINE_CONFIG)
+        assert "usage_api" in mod._DEFAULT_STATUSLINE_CONFIG

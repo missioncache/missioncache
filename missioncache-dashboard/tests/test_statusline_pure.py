@@ -420,6 +420,7 @@ class TestLoadStatuslineConfig:
         assert cfg == {
             "codex": True,
             "subscription_usage": True,
+            "usage_api": True,
             "subscription_type": True,
             "claude_status": True,
             "claude_status_services": ["Code", "Claude API"],
@@ -449,6 +450,28 @@ class TestLoadStatuslineConfig:
         monkeypatch.setattr('missioncache_dashboard.statusline._DASHBOARD_CONFIG_FILE', f)
         cfg = _load_statusline_config()
         assert cfg["codex"] is True
+
+    @pytest.mark.parametrize("content", [
+        "{not valid json",
+        '{"statusline": {"usage_api": false},  oops',   # a stored "no", then a stray edit
+        "[1, 2]",
+        '{"statusline": "not-a-section"}',
+    ])
+    def test_a_file_that_cannot_be_read_does_not_turn_the_sign_in_read_on(self, tmp_path, monkeypatch, content):
+        """The file may hold a "no" that can no longer be seen."""
+        f = tmp_path / 'config.json'
+        f.write_text(content)
+        monkeypatch.setattr('missioncache_dashboard.statusline._DASHBOARD_CONFIG_FILE', f)
+        cfg = _load_statusline_config()
+        assert cfg["usage_api"] is False
+        assert cfg["subscription_usage"] is True, "the rest still renders with defaults"
+
+    def test_a_file_with_no_statusline_section_keeps_the_default(self, tmp_path, monkeypatch):
+        """An install from before the setting, whose file holds other settings only."""
+        f = tmp_path / 'config.json'
+        f.write_text(json.dumps({"jira_urls": {}}))
+        monkeypatch.setattr('missioncache_dashboard.statusline._DASHBOARD_CONFIG_FILE', f)
+        assert _load_statusline_config()["usage_api"] is True
 
 
 # ============ _order_status_rows (addon / status ordering) ============
