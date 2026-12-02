@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- On Windows, `--update` no longer breaks a MissionCache tool that a program is running, such as the MCP server Codex uses. It leaves it and says what to close. (missioncache-install)
+
 ## 2026-12-02
 
 - After `/missioncache:load` with no name, the session takes the project's name when you pick it, not one prompt later. (plugin, missioncache-db, mcp-missioncache)
