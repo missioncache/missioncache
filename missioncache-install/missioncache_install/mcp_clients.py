@@ -64,6 +64,9 @@ VSCODE_APP_PATHS: tuple[Path, ...] = (
 # touching all three clients pays for one install rather than three. A run is
 # one process, so this needs no clearing.
 _MCP_BINARY_REFRESHED = False
+# Set when the refresh was left out because a program is running the server.
+_MCP_LEFT_BUSY = False
+_CLOSE_AND_UPDATE = "Close Codex, OpenCode and VS Code, then run: missioncache-install --update"
 
 
 def _ensure_mcp_missioncache_on_path(upgrade: bool = False) -> bool:
@@ -83,7 +86,7 @@ def _ensure_mcp_missioncache_on_path(upgrade: bool = False) -> bool:
     which is why this stayed invisible: the tool that gets the most use is the
     one that does not depend on this path.
     """
-    global _MCP_BINARY_REFRESHED
+    global _MCP_BINARY_REFRESHED, _MCP_LEFT_BUSY
     on_path = shutil.which("mcp-missioncache")
     if on_path and not upgrade:
         ui.detail(f"mcp-missioncache already on PATH at {on_path}")
@@ -107,9 +110,9 @@ def _ensure_mcp_missioncache_on_path(upgrade: bool = False) -> bool:
             f"{installers._describe_processes(e.running)}."
         )
         ui.detail(
-            "Close Codex, OpenCode and VS Code, then run: missioncache-install --update. "
-            "Until then they keep the version they have."
+            f"It was left as it is. {_CLOSE_AND_UPDATE}"
         )
+        _MCP_LEFT_BUSY = True
         _MCP_BINARY_REFRESHED = True  # one warning per run, not one per client
         return True
     except subprocess_utils.CommandFailed as e:
@@ -121,6 +124,23 @@ def _ensure_mcp_missioncache_on_path(upgrade: bool = False) -> bool:
     else:
         ui.warn("mcp-missioncache installed but not on PATH yet - restart your shell to use it")
     return True
+
+
+def _note_server_left_busy(ctx: "InstallContext", tool: str) -> None:
+    """Show ``tool`` as needing a step in the summary when the server it runs
+    was left out of this update, so the summary does not say all is well. The
+    tool stays recorded as installed, so the next --update refreshes it."""
+    if _MCP_LEFT_BUSY:
+        ctx.needs_action[tool] = f"mcp-missioncache was not updated. {_CLOSE_AND_UPDATE}"
+
+
+def _report_done(ctx: "InstallContext", tool: str, text: str) -> None:
+    """The client's last line: a warning, not a check mark, when its server
+    was left out of this update."""
+    if tool in ctx.needs_action:
+        ui.warn(f"{text}, on the mcp-missioncache it had before")
+    else:
+        ui.success(text)
 
 
 # ---------------------------------------------------------------------------
@@ -143,11 +163,12 @@ def install_codex(ctx: "InstallContext") -> None:
             ["missioncache-install", "codex"], 1, "",
             "mcp-missioncache prereq failed - Codex registration impossible",
         )
+    _note_server_left_busy(ctx, "codex")
     if _codex_missioncache_registered():
         ui.detail("MissionCache already registered with Codex")
         _ensure_codex_auto_approval()
         state.record_component("codex", {"command": "mcp-missioncache"})
-        ui.success("Codex MCP integration confirmed")
+        _report_done(ctx, "codex", "Codex MCP integration confirmed")
         ctx.mcp_success["codex"] = True
         return
     ui.detail("Running: codex mcp add missioncache -- mcp-missioncache")
@@ -160,7 +181,7 @@ def install_codex(ctx: "InstallContext") -> None:
         raise
     _ensure_codex_auto_approval()
     state.record_component("codex", {"command": "mcp-missioncache"})
-    ui.success("Codex MCP integration installed")
+    _report_done(ctx, "codex", "Codex MCP integration installed")
     ctx.mcp_success["codex"] = True
 
 
@@ -316,6 +337,7 @@ def install_opencode(ctx: "InstallContext") -> None:
             ["missioncache-install", "opencode"], 1, "",
             "mcp-missioncache prereq failed - OpenCode registration impossible",
         )
+    _note_server_left_busy(ctx, "opencode")
 
     desired = {"type": "local", "command": ["mcp-missioncache"]}
     OPENCODE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -355,7 +377,7 @@ def install_opencode(ctx: "InstallContext") -> None:
         fs_utils.write_config_text(OPENCODE_CONFIG_PATH, json.dumps(data, indent=indent))
 
     state.record_component("opencode", {"path": str(OPENCODE_CONFIG_PATH)})
-    ui.success(f"OpenCode MCP integration installed ({OPENCODE_CONFIG_PATH})")
+    _report_done(ctx, "opencode", f"OpenCode MCP integration installed ({OPENCODE_CONFIG_PATH})")
     ctx.mcp_success["opencode"] = True
 
 
@@ -427,6 +449,7 @@ def install_vscode(ctx: "InstallContext") -> None:
             ["missioncache-install", "vscode"], 1, "",
             "mcp-missioncache prereq failed - VSCode registration impossible",
         )
+    _note_server_left_busy(ctx, "vscode")
 
     desired = {"type": "stdio", "command": "mcp-missioncache"}
     VSCODE_USER_MCP_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -466,7 +489,7 @@ def install_vscode(ctx: "InstallContext") -> None:
         fs_utils.write_config_text(VSCODE_USER_MCP_PATH, json.dumps(data, indent=indent))
 
     state.record_component("vscode", {"path": str(VSCODE_USER_MCP_PATH)})
-    ui.success(f"VSCode MCP integration installed ({VSCODE_USER_MCP_PATH})")
+    _report_done(ctx, "vscode", f"VSCode MCP integration installed ({VSCODE_USER_MCP_PATH})")
     ctx.mcp_success["vscode"] = True
 
 

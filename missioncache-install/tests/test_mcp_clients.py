@@ -957,6 +957,7 @@ def test_a_server_a_program_is_running_is_left_alone_on_windows(
     does not try again for the next client in the same run."""
     monkeypatch.setattr(mcp_clients, "_MCP_BINARY_REFRESHED", False)
     monkeypatch.setattr(mcp_clients.shutil, "which", lambda _: r"C:\u\.local\bin\mcp-missioncache.exe")
+    monkeypatch.setattr(mcp_clients, "_MCP_LEFT_BUSY", False)
     busy = installers.ToolBusy("mcp-missioncache", [(50388, "python.exe")])
     pipx_called = MagicMock(side_effect=busy)
     monkeypatch.setattr(installers, "_pipx_install", pipx_called)
@@ -969,6 +970,38 @@ def test_a_server_a_program_is_running_is_left_alone_on_windows(
     assert pipx_called.call_count == 1
     assert len(warnings) == 1
     assert "python.exe (pid 50388)" in warnings[0]
+    assert mcp_clients._MCP_LEFT_BUSY is True  # so each client is shown as needing a step
+
+
+def test_a_client_whose_server_was_left_busy_is_not_shown_as_done(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows, 2026-12-02: after the busy skip the run ended on "Codex MCP
+    integration confirmed" and an empty failed list, while the server behind
+    it was still the one a failed update had broken. The summary must show
+    Codex as needing a step, and the record must keep Codex so --update
+    refreshes it again."""
+    monkeypatch.setattr(mcp_clients, "_MCP_LEFT_BUSY", True)
+    monkeypatch.setattr(mcp_clients, "_MCP_BINARY_REFRESHED", True)
+    monkeypatch.setattr(mcp_clients.shutil, "which", lambda name: f"/x/{name}")
+    monkeypatch.setattr(mcp_clients, "_codex_missioncache_registered", lambda: True)
+    monkeypatch.setattr(mcp_clients, "_ensure_codex_auto_approval", lambda: None)
+    recorded: list[str] = []
+    monkeypatch.setattr(mcp_clients.state, "record_component", lambda name, info: recorded.append(name))
+    said: dict[str, list[str]] = {"warn": [], "success": []}
+    monkeypatch.setattr(mcp_clients.ui, "warn", lambda m, **k: said["warn"].append(m))
+    monkeypatch.setattr(mcp_clients.ui, "success", lambda m, **k: said["success"].append(m))
+    ctx = installers.InstallContext(
+        mode="pypi", repo_root=None, skip_service=True, port=8787, assume_yes=True, updating=True,
+    )
+
+    mcp_clients.install_codex(ctx)
+
+    assert "close codex" in ctx.needs_action["codex"].lower()
+    assert "--update" in ctx.needs_action["codex"]
+    assert recorded == ["codex"]
+    assert said["success"] == []
+    assert any("Codex MCP integration" in w for w in said["warn"])
 
 
 # ---------------------------------------------------------------------------
