@@ -187,7 +187,7 @@ The `/api/stats/history` endpoint does a similar merged-time override in its han
 
 ## API reference
 
-Every dashboard endpoint lives in `missioncache-dashboard/missioncache_dashboard/server.py`. Request bodies are JSON for all POST endpoints, and responses are JSON unless otherwise noted. There is no authentication - the server binds to `127.0.0.1:8787` only.
+Every dashboard endpoint lives in `missioncache-dashboard/missioncache_dashboard/server.py`. Request bodies are JSON for all POST endpoints, and responses are JSON unless otherwise noted. There is no authentication - the server binds to `127.0.0.1:8787` only. One layer around the whole app (`_LocalRequestsOnly`) refuses any request whose Host is not `localhost` or `127.0.0.1`, and any write, any `/api/` request and any WebSocket that a browser sent from another origin. Scripts and hooks send no browser headers and pass.
 
 ### Projects and tasks
 
@@ -199,7 +199,7 @@ Every dashboard endpoint lives in `missioncache-dashboard/missioncache_dashboard
 | GET | `/api/today` | Cross-project attention, split by who owes the work: `on_me` (bucketed overdue / due-soon / other), `on_others` (commitments + Waiting-on rows, grouped by project, each row carrying `mine` and a normalized `who_primary`), counts, and per-project blocks with a derived at-risk flag, `last_worked_on` / `days_since_worked`, checklist progress (`completed_count` / `total_count` / `completion_pct` / `next_up`), `left_off` (the newest Recent Changes bullet, shown when a project has no next step), `category`, and a ticket reference. Also `user_name`, the first token of git's global `user.name`, for the greeting; `null` when git has no identity configured, which the view renders as its nameless wording. The rollup itself is `missioncache_db.portfolio.build_portfolio`, shared with the MCP server's `get_portfolio`, so the chat brief and this view cannot disagree. |
 | GET | `/api/sessions/live` | Projects with a Claude Code session whose process is still running, plus the designated lead session. Pid-based and labelled so (`method: "pid"`): one `claude` process hosts many sessions, so a closed session can stay listed until pruned. Fetched after the board paints, not folded into `/api/today` (measured 68-89ms against 26-44ms). |
 | GET | `/api/resume?list=saved\|closed\|all&q=` | The resume lists, Saved first, each row with `name`, `open`, `list`, `origin` (`missioncache` or `claude`), `transcript_gone`, and `command` / `argv` (null while the session is open, or when nothing can bring it back). Sync `def`: it checks pids. 400 on an unknown list. |
-| POST | `/api/resume/{sid}/keep\|forget\|pin\|unpin` | One entry: move to Saved, delete the entry (never the session), or pin and unpin. No body, so `_require_same_origin` guards it. 404 for an unknown or malformed id. |
+| POST | `/api/resume/{sid}/keep\|forget\|pin\|unpin` | One entry: move to Saved, delete the entry (never the session), or pin and unpin. No body, so CORS never sees it: the layer above refuses it from another origin, and the route checks again. 404 for an unknown or malformed id. |
 | POST | `/api/resume/{sid}/rename` | Body `{name}`. Up to 200 characters, no control or bidi characters (400). An empty name goes back to the automatic one. Registered before `/{action}` so it is not read as an action. |
 | GET | `/api/agenda?date=` | Today's calendar from the configured sources, `missioncache_db.agenda.agenda_for()`'s shape verbatim. `configured: false` means no source is set up and the view renders nothing, which is different from an error. Never 500s. |
 | PUT | `/api/settings/calendar` | Replace the calendar sources (`sources[]`, `cache_ttl_seconds`, `timezone`). A command source must start with an existing absolute path, the same rule as statusline addons, because the dashboard executes it. |
@@ -404,7 +404,7 @@ The routing is handled by `handleHashChange()` in `missioncache-dashboard/missio
 
 The statusline uses this for its clickable project name and progress fraction. When missioncache-statusline renders a line like `Project: missioncache-release (19/39)`, the project name is wrapped in an OSC 8 hyperlink to `#{MISSIONCACHE_DASHBOARD_URL}/#projects` and the progress fraction is wrapped in a link to `#{MISSIONCACHE_DASHBOARD_URL}/#projects?task=missioncache-release&tab=tasks`. Terminals that support OSC 8 (iTerm2, Ghostty, cmux, modern Windows Terminal) render these as clickable; terminals that do not, just see plain text with the same content.
 
-The `MISSIONCACHE_DASHBOARD_URL` environment variable is read into the `_DASHBOARD_URL` constant in `missioncache-dashboard/missioncache_dashboard/statusline.py` and defaults to `http://localhost:8787`. If you move the dashboard to a different host or port, set this in your shell init so the statusline builds the right links.
+The `MISSIONCACHE_DASHBOARD_URL` environment variable is read into the `_DASHBOARD_URL` constant in `missioncache-dashboard/missioncache_dashboard/statusline.py` and defaults to `http://localhost:8787`. If you move the dashboard to a different port, set this in your shell init so the statusline builds the right links.
 
 ## Customization
 

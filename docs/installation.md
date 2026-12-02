@@ -78,7 +78,7 @@ Without the wizard, use `--codex`, `--opencode` or `--vscode`. Add `--no-codex-c
 
 ## Editor extension
 
-The VSCode and Cursor extension shows the active project in the status bar and its tasks in a sidebar. It needs `missioncache-db` on your PATH, which the full install gives you. It does not need Claude Code. Install steps are in [extension.md](extension.md).
+The VSCode and Grok Build (Cursor) extension shows the active project in the status bar and its tasks in a sidebar. It needs `missioncache-db` on your PATH, which the full install gives you. It does not need Claude Code. Install steps are in [extension.md](extension.md).
 
 ## Windows: native or WSL2
 
@@ -138,6 +138,8 @@ Your projects in `~/.missioncache/` are never deleted, so you can install again 
 **`uvx: command not found`.** Install uv (see the top of this page) and check that `~/.local/bin` is on your PATH. Or run `pipx run missioncache-install`.
 
 **`uvx` runs an old installer.** Add `--refresh`: `uvx --refresh missioncache-install`.
+
+**The summary lists a part as skipped.** Something it needs is missing, and the line says what. Install it, then run `uvx missioncache-install --update`. To stop `--update` from trying that part, run `uvx missioncache-install --uninstall <part>`.
 
 **"externally-managed-environment" error.** Your system Python blocks `pip install`. Install pipx from your package manager (`brew install pipx`, `sudo apt install pipx` or `sudo dnf install pipx`) and run `pipx run missioncache-install`.
 

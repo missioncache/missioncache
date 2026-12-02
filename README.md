@@ -252,7 +252,7 @@ MissionCache's load-bearing piece is the `mcp-missioncache` MCP server. Around i
 | `missioncache-auto` | Autonomous execution CLI (Claude Code only) | `pip install missioncache-auto` |
 | `missioncache-dashboard` | Local FastAPI + vanilla JS web UI at `localhost:8787`, DuckDB analytics layer (Claude Code only) | Runs as a launchd/systemd service |
 | `missioncache-statusline` | Optional multi-line terminal display (Claude Code only) | Bundled with `missioncache-dashboard`, wired into `~/.claude/settings.json` |
-| `missioncache-extension` | VSCode / Cursor extension: status bar with the active project and progress, sidebar with tasks, Next Steps and Waiting on (Claude Code not required, reads through the `missioncache-db` CLI) | Open VSX and VS Marketplace (not published yet), or the `.vsix` from the repo |
+| `missioncache-extension` | VSCode / Grok Build (Cursor) extension: status bar with the active project and progress, sidebar with tasks, Next Steps and Waiting on (Claude Code not required, reads through the `missioncache-db` CLI) | Open VSX and VS Marketplace (not published yet), or the `.vsix` from the repo |
 
 <!-- DIAGRAM: plugin + MCP server + db + auto + dashboard + statusline component graph -->
 
@@ -277,6 +277,7 @@ Everything MissionCache stores stays on your machine. There is no account, no te
 - `~/.claude/rules/`: the `SessionStart` hook copies the plugin's rule file there, so Claude follows the MissionCache conventions. It only updates files that carry the plugin's ownership marker on the first line. Remove the marker from your copy and the hook leaves it alone.
 - `~/.claude/hooks-state.db`: a small SQLite file with per-session state (which project each session is bound to, context usage for the statusline, terminal-to-session mapping).
 - `~/.claude/hooks/state/`: small pointer files the hooks use to find the current session.
+- `~/.claude/missioncache-dashboard-config.json`: the dashboard's and the statusline's settings, once you save one or install the statusline.
 - With the full install: a dashboard service (launchd on macOS, systemd on Linux, Task Scheduler on Windows) and, if you choose the statusline, a `statusLine` entry in `~/.claude/settings.json`.
 
 **What runs and what it connects to:**

@@ -8,6 +8,14 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- On Windows, a closed session no longer gets notifications or the lead role after another program takes its process id. (missioncache-db, plugin)
+- The dashboard now refuses requests from other websites, so a page you visit can no longer change a project. (missioncache-dashboard)
+- A new install asks before the statusline uses your Claude sign-in for the Fable weekly limit and extra credits. Existing installs are unchanged. (missioncache-install, missioncache-dashboard)
+- A new statusline setting, Model weekly limit and extra credits, turns that fetch on or off. Turning off Claude subscription usage stops it too. (missioncache-dashboard)
+- The installer no longer reports a skipped part as installed. The summary lists skipped parts, and parts that need a step, with the reason. (missioncache-install)
+- Without the Claude Code CLI the plugin is shown as skipped, and `--update` registers it once Claude Code is there. (missioncache-install)
+- A parallel run no longer deletes work an earlier run left in a worktree or on its branch. It stops and names it. (missioncache-auto)
+
 ## 2026-12-01.3
 
 - The install wizard now offers the Windows Terminal panels with a default of yes. Their keyboard shortcuts still default to no. (missioncache-install)

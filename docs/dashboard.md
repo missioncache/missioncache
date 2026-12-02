@@ -98,6 +98,8 @@ The statusline uses these. Click the project name in your terminal and the page 
 
 **The page does not load.** Run `missioncache-dashboard status`. If it is not running, `missioncache-dashboard install-service`. If you just changed Python versions, `missioncache-dashboard reinstall-service`.
 
+**It says `The dashboard answers only as localhost or 127.0.0.1`.** You reached it under another name, such as a tunnel address, a proxy or `0.0.0.0`. Open `http://localhost:8787`. Through an SSH tunnel, forward to `localhost`.
+
 **The data looks old.** The dashboard copies your data to its own fast store once a minute. To do it now:
 
 ```bash

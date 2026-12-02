@@ -373,7 +373,7 @@ The dashboard reads from `~/.missioncache/tasks.db` and `~/.missioncache/tasks.d
 
 - `DUCKDB_PATH` and `SQLITE_PATH` in `missioncache-dashboard/missioncache_dashboard/lib/analytics_db.py` control the read paths.
 - The port is the argument to `uvicorn.run(...)` in `missioncache-dashboard/missioncache_dashboard/server.py`.
-- `MISSIONCACHE_DASHBOARD_URL` is the env var the statusline uses to build OSC 8 hyperlinks to the dashboard. If you change the dashboard's host or port, set this in your shell init.
+- `MISSIONCACHE_DASHBOARD_URL` is the env var the statusline uses to build OSC 8 hyperlinks to the dashboard. If you change the dashboard's port, set this in your shell init. The host stays `localhost` or `127.0.0.1`, the only names the dashboard answers to.
 
 launchd config lives at `~/Library/LaunchAgents/com.missioncache.dashboard.plist`. It explicitly points at `/opt/homebrew/bin/python3.11` because MissionCache's DuckDB install is Python-version-specific. Do not switch it to system Python or `python3` without reinstalling DuckDB under that Python.
 

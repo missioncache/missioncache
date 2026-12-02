@@ -97,6 +97,7 @@ Auto refuses to start, with code 3, when:
 - worktrees are on and you pass `--no-commit`. The work would be lost.
 - worktrees are on and tracked files have uncommitted changes. Workers would not see them. Commit or stash first.
 - `--no-worktree` with more than one worker and commits on. Workers would clash on commits. Use `-w 1` or `--no-commit`.
+- an earlier run left work in a worktree or on its branch: uncommitted changes, commits that are on no other branch, or a folder git can no longer check. The message lists each one and the commands to remove it once you have saved what you need.
 
 ## Windows
 
@@ -118,7 +119,7 @@ Auto runs on native Windows. A `claude` installed with npm works. A `claude.bat`
 
 **`--tdd` fails a task that has tests.** It counts only tests the task added or changed. Put `tdd: false` in the prompt file to skip the check.
 
-**Worktrees are left over after a crash.** Run `git worktree list`, then `git worktree remove <path>` for each one.
+**Worktrees are left over after a crash.** The next run replaces the ones that hold no work. It stops on any that still hold work and names them. To clear them yourself, run `git worktree list`, then `git worktree remove <path>` for each one.
 
 ## More
 

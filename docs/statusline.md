@@ -15,7 +15,7 @@ The full install turns it on. It refreshes on every Claude Code prompt.
 | **Session** | How long this session has run, and how many edits Claude made. |
 | **Metrics** | The model, the effort level, and `Fast mode activated` when fast mode is on. |
 | **Context** | Your kubectl context (only if `kubectl` is installed), tokens used, and how full the context window is. |
-| **Usage** | Your plan, session and weekly usage with reset times, any per-model weekly limit, and extra credits spent. |
+| **Usage** | Your plan, and session and weekly usage with reset times. A model's own weekly limit and extra credits spent, when that setting is on. |
 | **Codex** | Codex plan and usage. Only when Codex is installed. |
 | **Vitals** | Your Claude Code version and any newer one, `MissionCache update available` when there is one, and Claude's service status. |
 
@@ -38,6 +38,8 @@ uvx missioncache-install --update                  # get the newest version
 
 The statusline comes with the dashboard package, so `--statusline` adds the dashboard when it is missing.
 
+The first install asks whether to also show a model's own weekly limit (today that is Fable) and your extra credits. The statusline gets them from Anthropic with the Claude sign-in already on your machine, so it asks first. The answer defaults to no, and `--yes` leaves it off. You can change it later in the settings below.
+
 If Claude Code already has a statusline, the installer asks before replacing it and saves the old setting to `~/.claude/settings.json.bak`. An `--update` never replaces a statusline you set yourself.
 
 ## Choose what it shows
@@ -48,6 +50,7 @@ Open the dashboard, click **Settings**, then the **Statusline** tab. Click **Sav
 |---|---|
 | Codex usage | The Codex line. |
 | Claude subscription usage | The usage numbers. |
+| Model weekly limit and extra credits | The weekly limit of a model that has its own cap (today that is Fable), and your extra credits. The statusline asks Anthropic for them with your Claude sign-in. Off, you still see session and weekly usage when Claude Code sends them. |
 | Claude subscription type | The plan name. |
 | Claude status | The service status. |
 | Services to monitor | Which Claude services count. `Code` and `Claude API` by default. |

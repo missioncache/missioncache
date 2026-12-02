@@ -488,7 +488,7 @@ missioncache-auto status <project>                # show progress and blocking s
 | 0 | All tasks completed successfully | `<promise>COMPLETE</promise>` or every checkbox is `[x]` |
 | 1 | One or more tasks failed, or the run ended with tasks unfinished | Retry budget exhausted on at least one task, or the run stopped before every task completed |
 | 2 | Blocked on `[WAIT]` task | Human input required to proceed |
-| 3 | Configuration / setup error, or a refused flag combination | Missing files, invalid YAML, DAG validation failure; or a pre-run refusal: `--no-worktree` + auto-commit + more than one worker on a git repo, worktrees + `--no-commit`, or worktrees + dirty tracked changes in the main checkout (commit/stash them, or pass `--no-worktree`) |
+| 3 | Configuration / setup error, or a refused flag combination | Missing files, invalid YAML, DAG validation failure; or a pre-run refusal: `--no-worktree` + auto-commit + more than one worker on a git repo, worktrees + `--no-commit`, worktrees + dirty tracked changes in the main checkout (commit/stash them, or pass `--no-worktree`), or work an earlier run left in a worker's worktree or on its branch |
 
 These are documented in the CLI `--help` epilog too, so you do not need to open this doc when writing a wrapper script.
 
@@ -555,7 +555,7 @@ If you want to add a new display method, add it to the `Display` class and call 
 
 **Cause:** A worker crashed before releasing its task. The parent process should catch this via `release_orphaned_tasks()` in the monitoring loop, but if the parent itself died, no cleanup happened.
 
-**Fix:** Start a fresh `missioncache-auto` run. The new run's `init()` re-initializes the state file with tasks from tasks.md, and any old `in_progress` rows get discarded. If the old run left behind worktrees (the default for parallel runs on a git repo, unless you passed `--no-worktree`), you may need to `git worktree list` and `git worktree remove` them manually - `WorktreeManager.create_worktrees()` does clean up stale worktrees for the same worker IDs, but only if you run with the same `--workers N` count.
+**Fix:** Start a fresh `missioncache-auto` run. The new run's `init()` re-initializes the state file with tasks from tasks.md, and any old `in_progress` rows get discarded. If the old run left behind worktrees (the default for parallel runs on a git repo, unless you passed `--no-worktree`), you may need to `git worktree list` and `git worktree remove` them manually - `WorktreeManager.create_worktrees()` does clean up stale worktrees for the same worker IDs when they hold no work (it refuses, before the run starts, on uncommitted changes, on commits that are on no other branch, and on anything git cannot check), but only if you run with the same `--workers N` count.
 
 ### "Dashboard shows 'running' forever for an execution that finished"
 

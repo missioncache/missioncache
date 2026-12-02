@@ -52,7 +52,7 @@ The interactive wizard asks which components to install (default is all) and run
 1. **Plugin core** - installs the Claude Code plugin. In the default PyPI mode this registers `missioncache/missioncache` as a marketplace and installs `missioncache@missioncache`. In `--local` mode (from a clone) it sets up a local marketplace at `~/.claude/plugins/local-marketplace/` and installs `missioncache@local` instead.
 2. **Dashboard** - pip-installs `missioncache-dashboard` (which pulls in `missioncache-db` as a dependency, giving your own tooling access to the task DB) and wires up a background service (launchd on macOS, systemd on Linux) via `missioncache-dashboard install-service`
 3. **MissionCache Auto CLI** - pip-installs `missioncache-auto` (also pulls in `missioncache-db` as a dependency)
-4. **Statusline** - wires `missioncache-statusline` (a console entry point shipped in `missioncache-dashboard`) into `~/.claude/settings.json`. Selecting statusline without dashboard auto-adds dashboard, since that is where the entry point ships from.
+4. **Statusline** - wires `missioncache-statusline` (a console entry point shipped in `missioncache-dashboard`) into `~/.claude/settings.json`. A first install asks whether the statusline may use your Claude sign-in for a model's weekly limit and extra credits, and stores the answer before it wires anything. Selecting statusline without dashboard auto-adds dashboard, since that is where the entry point ships from.
 5. **Rules** - copies `rules/*.md` into `~/.claude/rules/` with an ownership marker so future updates can refresh them without overwriting user edits
 6. **User-level slash commands** - copies `user-commands/*.md` (`/whats-new`, `/optimize-prompt`) into `~/.claude/commands/`
 
@@ -98,7 +98,7 @@ Every command except `/missioncache:lead` and `/missioncache:unlead` is installe
 
 ### Editor extension
 
-The VSCode / Cursor extension (status bar with the active project and progress, sidebar with tasks, Next Steps and Waiting on) is not on Open VSX or the VS Marketplace yet. Install the `.vsix` built from `missioncache-extension/`:
+The VSCode / Grok Build (Cursor) extension (status bar with the active project and progress, sidebar with tasks, Next Steps and Waiting on) is not on Open VSX or the VS Marketplace yet. Install the `.vsix` built from `missioncache-extension/`:
 
 ```bash
 cd missioncache-extension
@@ -178,6 +178,9 @@ missioncache-dashboard install-service    # launchd on macOS, systemd on Linux
 
 # Statusline wiring - add to ~/.claude/settings.json under "statusLine":
 #   "statusLine": {"command": "missioncache-statusline"}
+# Nothing asks you about the sign-in on this path, and the default is on. To keep the
+# statusline from using it, put this in ~/.claude/missioncache-dashboard-config.json:
+#   {"statusline": {"usage_api": false}}
 
 # Edit-count hook (optional, feeds the statusline edit counter)
 # Add a PostToolUse HTTP hook in ~/.claude/settings.json pointing at

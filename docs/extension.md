@@ -2,7 +2,7 @@
 
 A VSCode extension that shows your active project in the status bar and opens a sidebar with its tasks, next steps and blockers.
 
-It works in VSCode and in editors built on it, such as Cursor. It does not need Claude Code. It reads project state through the `missioncache-db` CLI, so it works next to any AI tool MissionCache supports.
+It works in VSCode and in editors built on it, such as Grok Build (Cursor). It does not need Claude Code. It reads project state through the `missioncache-db` CLI, so it works next to any AI tool MissionCache supports.
 
 ## What it needs
 
@@ -25,7 +25,7 @@ npm run package                      # -> missioncache-0.2.0.vsix
 code --install-extension missioncache-0.2.0.vsix
 ```
 
-In Cursor, open the Extensions view, choose "Install from VSIX" in its menu, and pick the same file. Reload the window afterwards.
+In Grok Build (Cursor), open the Extensions view, choose "Install from VSIX" in its menu, and pick the same file. Reload the window afterwards.
 
 ## The status bar
 

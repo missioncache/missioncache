@@ -72,7 +72,7 @@ The solution is a `ThreadPoolExecutor(max_workers=6)` in `main()` that launches 
 - `get_k8s_context` - one `kubectl` subprocess call
 - `get_version_info` - one `claude --version` + one cached GitHub API call
 - `get_health_status` - one cached Anthropic status API call
-- `get_usage_data` - one cached Anthropic usage API call
+- `get_usage_data` - one cached Anthropic usage API call, only while the `usage_api` setting is on
 - `get_codex_usage` - one cached Codex usage API call
 - `get_last_action_time` - read `session_state` from `hooks-state.db`
 
@@ -97,7 +97,7 @@ The statusline has a small but useful set of environment-variable knobs, documen
 
 | Variable | Default | What it does |
 |----------|---------|--------------|
-| `MISSIONCACHE_DASHBOARD_URL` | `http://localhost:8787` | Base URL used for the OSC 8 clickable hyperlinks on the project name and progress bracket. Change if your dashboard runs on a non-default port or a remote host. |
+| `MISSIONCACHE_DASHBOARD_URL` | `http://localhost:8787` | Base URL used for the OSC 8 clickable hyperlinks on the project name and progress bracket. Change if your dashboard runs on a non-default port. The host must stay `localhost` or `127.0.0.1`: the dashboard refuses any other. |
 | `NO_COLOR` | unset | When set to any non-empty value, disables ANSI colors and renders the statusline as plain text, honoring the [NO_COLOR](https://no-color.org/) convention. |
 | `MISSIONCACHE_STATUSLINE_DEBUG` | unset | When set, dumps Claude Code's raw stdin JSON to `~/.claude/hooks/state/statusline-ctx-debug.log` on each render. Off by default; turn it on only to debug display issues. |
 
@@ -219,7 +219,7 @@ This line has the most branching. It starts with the subscription label (`_detec
 - **Max plan** - shows `Session: ∞` and `Weekly: ∞`. Max is unmetered.
 - **Metered plans** - shows `Session: N%`, `Weekly: N%`, then a per-model weekly limit when the API reports one, then `Extra: spent/limit`. The per-model cell comes from the `weekly_scoped` entry in the API's `limits` array, parsed by `_parse_scoped_limit`: its label is `scope.model.display_name`, so whichever model is capped renders as `<model>: N%` without a code change. The older top-level `seven_day_opus` bucket, when the API still fills it, renders as `Opus: N%`. Each percentage has a reset time if the usage API returned one. Extra credits are only shown when spending is non-zero.
 
-The usage API response shape is flattened by `_parse_usage_response()`. Anything the API returns that is not in that parser is silently dropped. Extra usage (the Claude Code add-on credits) is fetched on a separate code path because stdin's `rate_limits` field does not include it - the statusline always hits the API for that one.
+The usage API response shape is flattened by `_parse_usage_response()`. Anything the API returns that is not in that parser is silently dropped. Extra usage (the Claude Code add-on credits) and a model's own weekly limit are fetched on a separate code path because stdin's `rate_limits` field does not include them. That path runs only while the `usage_api` setting and the usage line are both on. With either off, `get_usage_data()` returns `{}` before it reads the sign-in token.
 
 ### Line 7: Codex (conditional)
 

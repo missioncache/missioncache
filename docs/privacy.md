@@ -6,7 +6,7 @@ MissionCache keeps everything on your machine. There is no account, no telemetry
 
 | Where | What |
 |-------|------|
-| `~/.missioncache/` | Your project files (plan, context, tasks), the SQLite database with projects, time tracking and a log of the changes MissionCache's tools made, and the dashboard's settings. |
+| `~/.missioncache/` | Your project files (plan, context, tasks), the SQLite database with projects, time tracking and a log of the changes MissionCache's tools made. The dashboard's and the statusline's settings are in `~/.claude/missioncache-dashboard-config.json`. |
 | `~/.missioncache/tasks.db` (resume lists) | For every Claude Code session: its name and generated title, folder, transcript path, process id and project. The conversation itself stays in Claude Code's own files. **Remove** in the Sessions view or `missioncache-db resume forget` deletes an entry. |
 | `~/.claude/rules/` | The MissionCache rule file, copied there by the `SessionStart` hook. |
 | `~/.claude/hooks-state.db`, `~/.claude/hooks/state/` | Per-session state: which project a session is bound to, context use for the statusline. |
@@ -24,12 +24,12 @@ The change log keeps a project's history after you complete, rename or delete th
 | `pypi.org` | First launch of the MCP server and hooks, and the update check | Package downloads through `uv`, and a version lookup. |
 | `status.claude.com` | The statusline, unless you turn it off | Nothing about you. It reads the public incident feed. |
 | `api.github.com` | The statusline | Nothing about you. It reads the latest Claude Code release number. |
-| `api.anthropic.com` | The statusline, while it is enabled | Your Claude Code sign-in token, read from the macOS Keychain or `~/.claude/.credentials.json`, to fetch your own usage limits. Hiding the usage line does not stop this call. |
+| `api.anthropic.com` | The statusline, only while **Model weekly limit and extra credits** is on. The installer asks before it sets up the statusline, and the answer defaults to no. | Your Claude Code sign-in token, read from the macOS Keychain or `~/.claude/.credentials.json`, to ask Anthropic for those two numbers. MissionCache does not keep or copy it. With the setting off, or with **Claude subscription usage** off, the token is not read and the call is not made. |
 | `chatgpt.com` | The statusline's Codex line, only if Codex is signed in. You can turn it off in the statusline settings. | Your Codex sign-in token from `~/.codex/auth.json`, to fetch your own Codex usage. |
 | `fonts.googleapis.com`, `fonts.gstatic.com`, `cdn.jsdelivr.net` | When you open the dashboard in your browser | Your browser loads fonts and chart libraries, like any web page. |
 | A calendar URL you configure | The daily brief, only if you add an ICS feed | A request for that feed. |
 
-Each sign-in token goes only to the company that issued it. The dashboard listens on `127.0.0.1:8787` and never on an external interface. The terminal panels listen on `127.0.0.1:8791`. They talk to iTerm2 through its local Python API, and read Windows Terminal's tabs through Windows UI Automation. They refuse requests from web pages. Other programs running as you on the same computer can read the tab names and folders they show, as they could read the files on disk.
+Each sign-in token goes only to the company that issued it. The dashboard listens on `127.0.0.1:8787` and never on an external interface. It answers only requests addressed to `localhost` or `127.0.0.1`, and refuses changes sent by a page from another site. The terminal panels listen on `127.0.0.1:8791`. They talk to iTerm2 through its local Python API, and read Windows Terminal's tabs through Windows UI Automation. They refuse requests from web pages. Other programs running as you on the same computer can read the tab names and folders they show, as they could read the files on disk.
 
 ## Questions
 

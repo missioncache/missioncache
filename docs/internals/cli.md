@@ -204,7 +204,7 @@ missioncache-db extension-state [--dir PATH]
 missioncache-db extension-project <task_id>
 ```
 
-`extension-state` is the one-call JSON snapshot consumed by the MissionCache editor extension (VSCode/Cursor): every active project newest-first, each with task progress, resolved tasks/context file paths, the context file's last-save time, fork parent, and a `dir_match` flag when `--dir` (walked up to its git root) equals the project's registered repo path, plus update-availability from `update-check.json`. The output is machine-oriented. Humans want `list-active`. The `schema` field versions the payload - the extension refuses shapes it does not know.
+`extension-state` is the one-call JSON snapshot consumed by the MissionCache editor extension (VSCode / Grok Build (Cursor)): every active project newest-first, each with task progress, resolved tasks/context file paths, the context file's last-save time, fork parent, and a `dir_match` flag when `--dir` (walked up to its git root) equals the project's registered repo path, plus update-availability from `update-check.json`. The output is machine-oriented. Humans want `list-active`. The `schema` field versions the payload - the extension refuses shapes it does not know.
 
 `extension-project` (`get_extension_project` in `missioncache_db`) is the sidebar's outline for one project, looked up by the numeric id `extension-state` returns: the tasks from the tasks file (each with its 1-based line, checklist number and the `## ` section it sits under), plus Next Steps and Waiting on from the context file, each item with its line so a click can open the file there. An unknown id comes back with `found: false`.
 
