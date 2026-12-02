@@ -162,6 +162,25 @@ class TestWebSockets:
         assert reached == ["WS"]
 
 
+class TestFraming:
+    """A page inside another site's frame runs as the dashboard: its own
+    requests pass every check above, and its buttons can be put under a
+    visitor's click. So no other site may frame it."""
+
+    def test_every_answer_refuses_to_be_framed_by_another_site(self, stand_in):
+        client, _ = stand_in
+        for response in (client.get("/page"), client.get("/api/thing"), client.post("/api/thing")):
+            assert response.headers["x-frame-options"] == "SAMEORIGIN"
+            assert response.headers["content-security-policy"] == "frame-ancestors 'self'"
+
+    def test_a_link_from_another_site_gets_the_page_with_that_refusal(self, stand_in):
+        """The document itself is served, so the browser is what blocks the frame."""
+        client, _ = stand_in
+        response = client.get("/page", headers={"sec-fetch-site": "cross-site", "sec-fetch-dest": "iframe"})
+        assert response.status_code == 200
+        assert response.headers["x-frame-options"] == "SAMEORIGIN"
+
+
 class TestTheRealApplication:
     """Probed on a path no route owns, so no handler can run."""
 
@@ -187,3 +206,17 @@ class TestTheRealApplication:
     def test_this_machine_gets_through_to_the_router(self, client):
         assert client.post(NO_ROUTE).status_code == 404
         assert client.get(NO_ROUTE, headers={"host": "127.0.0.1:9999"}).status_code == 404
+
+    def test_its_answers_refuse_to_be_framed_by_another_site(self, client):
+        assert client.get(NO_ROUTE).headers["x-frame-options"] == "SAMEORIGIN"
+
+    def test_a_save_over_a_settings_file_that_cannot_be_read_is_a_409(self):
+        """The handler alone, so no settings route runs against a real file."""
+        import asyncio
+        import json
+
+        from missioncache_dashboard.lib import config
+
+        answer = asyncio.run(server._config_unreadable(None, config.ConfigUnreadable("the file is not JSON")))
+        assert answer.status_code == 409
+        assert json.loads(answer.body)["detail"]["code"] == "CONFIG_UNREADABLE"

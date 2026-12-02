@@ -10410,11 +10410,16 @@ function renderAttention(data) {
         // managed in statusline._ALL_HEALTH_COMPONENTS.
         const STATUSLINE_SERVICES = ['Code', 'Claude API', 'claude.ai', 'platform.claude.com', 'Claude for Government', 'Claude Cowork'];
 
+        let statuslineUsageApiLoaded = null;
+
         function renderStatuslineSettings(cfg) {
             document.getElementById('statuslineToggleCodex').checked = cfg.codex !== false;
             document.getElementById('statuslineToggleSubUsage').checked = cfg.subscription_usage !== false;
             document.getElementById('statuslineToggleSubType').checked = cfg.subscription_type !== false;
-            document.getElementById('statuslineToggleUsageApi').checked = cfg.usage_api !== false;
+            // Remembered as loaded: the save sends this one only when it was
+            // changed here, so a tab left open cannot undo a "no" given elsewhere.
+            statuslineUsageApiLoaded = cfg.usage_api === true;
+            document.getElementById('statuslineToggleUsageApi').checked = statuslineUsageApiLoaded;
             document.getElementById('statuslineToggleStatus').checked = cfg.claude_status !== false;
             // Defaults OFF: only checked when explicitly enabled in config.
             document.getElementById('statuslineToggleModelSuspensions').checked = cfg.model_suspensions === true;
@@ -10454,7 +10459,8 @@ function renderAttention(data) {
                     codex: document.getElementById('statuslineToggleCodex').checked,
                     subscription_usage: document.getElementById('statuslineToggleSubUsage').checked,
                     subscription_type: document.getElementById('statuslineToggleSubType').checked,
-                    usage_api: document.getElementById('statuslineToggleUsageApi').checked,
+                    ...(document.getElementById('statuslineToggleUsageApi').checked === statuslineUsageApiLoaded
+                        ? {} : { usage_api: document.getElementById('statuslineToggleUsageApi').checked }),
                     claude_status: document.getElementById('statuslineToggleStatus').checked,
                     claude_status_services: services,
                     model_suspensions: document.getElementById('statuslineToggleModelSuspensions').checked,

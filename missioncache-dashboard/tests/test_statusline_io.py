@@ -916,6 +916,15 @@ class TestUsageApiOption:
         monkeypatch.setitem(mod.STATUSLINE_CONFIG, "usage_api", False)
         assert mod.get_usage_data() == {}
 
+    @pytest.mark.parametrize("setting", ["usage_api", "subscription_usage"])
+    @pytest.mark.parametrize("value", ["false", "true", 1, "no", None, 0])
+    def test_only_a_real_true_lets_the_sign_in_be_read(self, monkeypatch, tmp_path, setting, value):
+        """A hand-edited file can hold "false" as a string. A string must not
+        read as consent, whatever it says."""
+        _forbid_token_and_network(monkeypatch, tmp_path)
+        monkeypatch.setitem(mod.STATUSLINE_CONFIG, setting, value)
+        assert mod.get_usage_data() == {}
+
     def test_off_keeps_the_foundry_session_line(self, monkeypatch, tmp_path):
         """That line comes from the environment, not from the token."""
         _forbid_token_and_network(monkeypatch, tmp_path)

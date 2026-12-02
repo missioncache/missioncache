@@ -104,9 +104,35 @@ def _write(data: dict[str, Any]) -> None:
     replace_with_retry(tempname, CONFIG_FILE)
 
 
+class ConfigUnreadable(ValueError):
+    """The config file is there and is not a JSON object, so it cannot be
+    changed without losing what it holds."""
+
+
+def _stored() -> dict[str, Any]:
+    """The file as stored, with no defaults added. {} when there is none."""
+    if not CONFIG_FILE.exists():
+        return {}
+    try:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError) as e:
+        raise ConfigUnreadable(f"{CONFIG_FILE} could not be read: {e}") from None
+    if not isinstance(data, dict):
+        raise ConfigUnreadable(f"{CONFIG_FILE} is not a JSON object")
+    return data
+
+
 def _update(key: str, value: Any) -> None:
-    """Read-modify-write a single top-level key."""
-    data = _read()
+    """Read-modify-write a single top-level key.
+
+    Only what was stored, plus the key, is written back. Writing the defaults
+    too would record choices nobody made: the statusline's ``usage_api``
+    defaults to on, and a stored ``true`` reads as a person's answer. For the
+    same reason a file that cannot be read is left alone, by ConfigUnreadable:
+    it may hold a "no" that a fresh file would lose.
+    """
+    data = _stored()
     data[key] = value
     _write(data)
 
@@ -183,7 +209,7 @@ def set_statusline_config(cfg: dict[str, Any]) -> None:
     omits a key (an older dashboard tab that predates it) leaves that key's
     stored value untouched instead of resetting it to the field default.
     """
-    current = _read().get("statusline")
+    current = _stored().get("statusline")
     merged = dict(current) if isinstance(current, dict) else {}
     merged.update(cfg)
     _update("statusline", merged)

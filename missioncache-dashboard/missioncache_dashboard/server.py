@@ -38,6 +38,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator, model_validator
 from starlette.background import BackgroundTask
+from starlette.datastructures import MutableHeaders
 from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -273,6 +274,10 @@ class _LocalRequestsOnly:
       needs no CORS preflight, so CORS never sees it. A GET needs none either,
       and some reads do work: the agenda runs the user's calendar command.
 
+    A page in a frame is the third way in: its scripts run as the dashboard
+    and pass both checks, and its buttons can be put under a visitor's click.
+    So every answer says it may be framed only by the dashboard itself.
+
     Plain ASGI, not ``@app.middleware``: that one buffers through a task group
     and gets in the way of the event stream routes.
     """
@@ -289,7 +294,19 @@ class _LocalRequestsOnly:
                 else:
                     await JSONResponse(status_code=403, content={"detail": refusal})(scope, receive, send)
                 return
-        await self.app(scope, receive, send)
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_unframed(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["x-frame-options"] = "SAMEORIGIN"
+                if "content-security-policy" not in headers:
+                    headers["content-security-policy"] = "frame-ancestors 'self'"
+            await send(message)
+
+        await self.app(scope, receive, send_unframed)
 
     @staticmethod
     def _refusal(scope: Scope) -> dict | None:
@@ -313,6 +330,19 @@ class _LocalRequestsOnly:
 
 
 app.add_middleware(_LocalRequestsOnly)
+
+
+@app.exception_handler(config.ConfigUnreadable)
+async def _config_unreadable(request: Request, exc: config.ConfigUnreadable) -> JSONResponse:
+    """A settings save over a file that cannot be read would replace it."""
+    return JSONResponse(
+        status_code=409,
+        content={"detail": {
+            "error": True,
+            "code": "CONFIG_UNREADABLE",
+            "message": f"{exc}. Fix or delete the file, then save again.",
+        }},
+    )
 
 # Paths
 CLAUDE_DIR = Path.home() / ".claude"

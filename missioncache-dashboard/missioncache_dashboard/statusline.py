@@ -1410,11 +1410,13 @@ def get_usage_data() -> dict | None:
     are on. Without them the usage line shows what Claude Code passes in on
     stdin, when it passes anything.
     """
-    if not STATUSLINE_CONFIG["subscription_usage"]:
+    # `is not True`, not truthiness: a hand-edited "false" is a string, and a
+    # string must not read as consent.
+    if STATUSLINE_CONFIG["subscription_usage"] is not True:
         return {}
     if os.environ.get("CLAUDE_CODE_USE_FOUNDRY") == "1":
         return {"is_foundry": True}
-    if not STATUSLINE_CONFIG["usage_api"]:
+    if STATUSLINE_CONFIG["usage_api"] is not True:
         return {}
 
     # Check cache (read once, reuse for stale fallback)

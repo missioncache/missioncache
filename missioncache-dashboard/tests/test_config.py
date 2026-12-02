@@ -177,3 +177,37 @@ def test_the_dashboard_and_the_statusline_agree_on_the_statusline_defaults():
     from missioncache_dashboard import statusline
 
     assert config._DEFAULT_STATUSLINE == statusline._DEFAULT_STATUSLINE_CONFIG
+
+
+class TestSavingASetting:
+    """What a save may and may not write. The statusline reads this file too,
+    and a stored ``usage_api: true`` reads there as a person's answer."""
+
+    def test_only_what_was_saved_is_written(self, tmp_config):
+        """Saving one setting must not record the defaults of the others."""
+        config.set_jira_urls({"PROJ-": "https://example.com/browse/"})
+        assert json.loads(tmp_config.read_text()) == {"jira_urls": {"PROJ-": "https://example.com/browse/"}}
+
+    def test_a_stored_no_survives_an_unrelated_save(self, tmp_config):
+        tmp_config.write_text(json.dumps({"statusline": {"usage_api": False}}))
+        config.set_author_emails(["me@example.com"])
+        assert json.loads(tmp_config.read_text())["statusline"] == {"usage_api": False}
+
+    def test_saving_statusline_settings_does_not_add_the_ones_left_out(self, tmp_config):
+        """The Settings page leaves usage_api out unless it was changed there."""
+        config.set_statusline_config({"codex": False})
+        assert json.loads(tmp_config.read_text()) == {"statusline": {"codex": False}}
+
+    @pytest.mark.parametrize("content", ["{not json", "[1, 2]"])
+    def test_a_file_that_cannot_be_read_is_not_replaced(self, tmp_config, content):
+        """It may hold a "no". A fresh file would lose it, and the statusline
+        would then use the sign-in again."""
+        tmp_config.write_text(content)
+        with pytest.raises(config.ConfigUnreadable):
+            config.set_jira_urls({"PROJ-": "https://example.com/browse/"})
+        assert tmp_config.read_text() == content
+
+    def test_reading_still_works_when_the_file_is_broken(self, tmp_config):
+        """The dashboard keeps running on defaults. Only the save is refused."""
+        tmp_config.write_text("{not json")
+        assert config.get_jira_urls() == {}
