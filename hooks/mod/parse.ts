@@ -10,6 +10,27 @@ export const OWN_TOOLS: ReadonlySet<string> = new Set(
   ),
 )
 
+const OWN_PREFIX = 'mcp__plugin_missioncache_pm__'
+// What a session title may be: a project name, with a number when a second
+// session shares the project. Anything else is not typed into a command.
+const TITLE_RE = /^[a-z0-9][a-z0-9-]{0,127}$/
+
+// What a MissionCache tool's answer says about a bind: which session it
+// bound, and the title that session should now carry (null when it already
+// carries it). Null for an answer that bound nothing, or another server's tool.
+export type Bind = { sessionId: string; title: string | null }
+export function bindAnswer(tool: string, text: string | null | undefined): Bind | null {
+  if (!tool.startsWith(OWN_PREFIX) || !text) return null
+  try {
+    const a = JSON.parse(text) as { session_bound?: unknown; bound_session_id?: unknown; session_title?: unknown }
+    if (a.session_bound !== true || typeof a.bound_session_id !== 'string') return null
+    const title = typeof a.session_title === 'string' && TITLE_RE.test(a.session_title) ? a.session_title : null
+    return { sessionId: a.bound_session_id, title }
+  } catch {
+    return null
+  }
+}
+
 type McpResult = { content: readonly unknown[]; isError?: boolean }
 
 // The server answers with a JSON text block, never structuredContent.

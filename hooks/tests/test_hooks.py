@@ -3216,6 +3216,95 @@ class TestSessionTitleHook:
         assert record["title"] == "demo-proj"
         assert record["projectName"] == "demo-proj"
 
+    # ── /missioncache:load with no name: the reply that picks a project ──────
+    #
+    # The command lists the projects and waits. The reply is a prompt of its
+    # own, sent before the command binds anything, and Claude Code takes a
+    # title from this hook only when a prompt is sent. Without the pick, the
+    # session kept its old name until the prompt after that.
+
+    def test_the_reply_that_picks_a_project_titles_the_session(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        self._redirect_state(monkeypatch, tmp_path)
+        self._project_dir(tmp_path, "demo-proj")
+
+        asked = self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "/missioncache:load"})
+        picked = self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "demo-proj"})
+
+        assert asked is None, "nothing is known yet when the list is asked for"
+        assert picked["hookSpecificOutput"]["sessionTitle"] == "demo-proj"
+
+    def test_a_pick_takes_a_suffix_when_a_live_peer_holds_the_name(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from missioncache_db import write_session_title  # type: ignore[import-not-found]
+
+        db = self._redirect_state(monkeypatch, tmp_path)
+        self._project_dir(tmp_path, "demo-proj")
+        self._bind(db, "sid-peer", "demo-proj")
+        write_session_title("sid-peer", "demo-proj", "demo-proj")
+
+        self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "/missioncache:load"})
+        picked = self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "demo-proj"})
+
+        assert picked["hookSpecificOutput"]["sessionTitle"] == "demo-proj-2"
+
+    def test_a_project_name_typed_on_its_own_is_not_a_pick(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """Only the reply to the list counts. A prompt that happens to be a
+        project's name must not rename a session that is not being bound."""
+        self._redirect_state(monkeypatch, tmp_path)
+        self._project_dir(tmp_path, "demo-proj")
+
+        assert self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "demo-proj"}) is None
+
+    def test_only_the_very_next_prompt_can_be_the_pick(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        self._redirect_state(monkeypatch, tmp_path)
+        self._project_dir(tmp_path, "demo-proj")
+
+        self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "/missioncache:load"})
+        self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "actually, never mind"})
+        later = self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "demo-proj"})
+
+        assert later is None
+
+    def test_a_reply_that_is_not_an_active_project_is_not_a_pick(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        self._redirect_state(monkeypatch, tmp_path)
+        self._project_dir(tmp_path, "demo-proj")
+        self._project_dir(tmp_path, "old-proj", where="completed")
+
+        for reply in ("2", "the demo one", "old-proj", "no-such-proj"):
+            self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "/missioncache:load"})
+            assert self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": reply}) is None, reply
+
+    def test_a_pick_that_comes_too_late_is_not_one(self, tmp_path, monkeypatch, capsys):
+        import missioncache_db  # type: ignore[import-not-found]
+
+        self._redirect_state(monkeypatch, tmp_path)
+        self._project_dir(tmp_path, "demo-proj")
+        self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "/missioncache:load"})
+        mark = missioncache_db._project_pick_path("sid-a")
+        long_ago = time.time() - missioncache_db.PROJECT_PICK_SECONDS - 60
+        os.utime(mark, (long_ago, long_ago))
+
+        assert self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "demo-proj"}) is None
+
+    def test_another_session_s_list_does_not_make_this_reply_a_pick(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        self._redirect_state(monkeypatch, tmp_path)
+        self._project_dir(tmp_path, "demo-proj")
+
+        self._run(monkeypatch, capsys, {"session_id": "sid-other", "prompt": "/missioncache:load"})
+
+        assert self._run(monkeypatch, capsys, {"session_id": "sid-a", "prompt": "demo-proj"}) is None
+
     def test_survives_malformed_stdin(self, monkeypatch, capsys):
         import importlib
 

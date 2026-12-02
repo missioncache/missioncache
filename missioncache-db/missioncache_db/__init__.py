@@ -1075,6 +1075,115 @@ def choose_session_title(
     return f"{project_name}-{suffix}"
 
 
+def resolve_session_title(
+    session_id: str, prompt_project: Optional[str] = None, prompt_lead: Optional[bool] = None
+) -> Optional[Tuple[str, str]]:
+    """``(title, project_name)`` to apply to ``session_id``, or None for nothing.
+
+    Two callers ask. The session_title hook asks on every prompt, and names
+    the project or the lead role when the prompt itself says which. The MCP
+    server asks right after it binds a session, so the MissionCache mod can
+    rename the session when that turn ends, without waiting for the next
+    prompt.
+
+    The title is recomputed every time and returned only when it DIFFERS from
+    what was last applied. That one comparison carries these behaviours:
+
+    * Steady state: same project, same peers -> the computed title equals the
+      recorded one -> None. A manual ``/rename`` therefore survives, because
+      nothing is re-asserted while the environment is unchanged.
+    * Rebind: ``/missioncache:load other-project`` changes the computation ->
+      re-title, in the same prompt when ``prompt_project`` names it.
+    * Keep the number: a session holding ``<project>-2`` keeps it while no
+      other live session holds it, even after the plain name frees, so its
+      address stays the same across a resume. It moves only on a collision.
+    * Resume: SessionStart marks the record ``reapply``, because Claude Code
+      shows a resumed session under another name while the record still reads
+      as applied. The first prompt after the resume sends the title again.
+
+    The narrow cost: a manual ``/rename`` is re-overwritten when the peer set
+    changes (a collision appears or a suffix frees up), not only on rebind.
+    That trade was accepted because an unaddressable session fails every notify,
+    while a clobbered rename costs one repeated ``/rename``.
+    """
+    # The lead session (/missioncache:lead) outranks any project binding: its
+    # fixed title is the address every working session sends change notices
+    # to, so it must never be replaced by a project name. The recorded
+    # "project" is the title itself, which keeps the steady-state comparison
+    # below meaningful for the lead too.
+    applied = read_session_title(session_id) or {}
+    is_lead = lead_session_id() == session_id if prompt_lead is None else prompt_lead
+    if is_lead:
+        if applied.get("title") == LEAD_SESSION_TITLE and not applied.get("reapply"):
+            return None
+        return LEAD_SESSION_TITLE, LEAD_SESSION_TITLE
+
+    project_name = prompt_project or bound_project_for_session(session_id)
+
+    # Demotion. `missioncache-lead` is a reserved address, not a name this
+    # session gets to keep: every working session sends its change notices
+    # there, and `attach_lead_session` hands out the bare constant. A session
+    # that still displays it after `lead stop` or after another session took
+    # the role would keep receiving those notices while the real lead, whose
+    # emitted title now collides, is renamed by the harness and cannot be
+    # reached at all. So the title has to be surrendered here. An unbound
+    # former lead has no project name to fall back on, hence the session-id
+    # form: unique, obviously not a project, and never the reserved constant.
+    if applied.get("title") == LEAD_SESSION_TITLE:
+        released = project_name or f"session-{session_id[:6]}"
+        return (
+            choose_session_title(project_name, session_id) if project_name else released,
+            project_name or released,
+        )
+
+    if not project_name:
+        return None
+
+    same_project = applied.get("projectName") == project_name
+    computed = choose_session_title(
+        project_name, session_id, applied.get("title") if same_project else None
+    )
+    if same_project and applied.get("title") == computed and not applied.get("reapply"):
+        return None
+
+    return computed, project_name
+
+
+#: How long a bare ``/missioncache:load`` waits for the reply that picks a project.
+PROJECT_PICK_SECONDS = 600
+
+
+def _project_pick_path(session_id: str) -> Path:
+    return Path.home() / ".claude" / "hooks" / "state" / "project-pick" / session_id
+
+
+def mark_project_pick(session_id: str) -> None:
+    """Note that ``session_id`` just ran ``/missioncache:load`` with no name, so
+    its next prompt may be the project the person picks from the list."""
+    if not _is_valid_session_id(session_id):
+        return
+    try:
+        path = _project_pick_path(session_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    except OSError as e:
+        logger.warning("mark_project_pick(%s) failed: %s", session_id, e)
+
+
+def take_project_pick(session_id: str) -> bool:
+    """Whether ``session_id`` is waiting for a project pick. Asking ends the
+    wait: only the one prompt right after the bare load can be the pick."""
+    if not _is_valid_session_id(session_id):
+        return False
+    path = _project_pick_path(session_id)
+    try:
+        marked_at = path.stat().st_mtime
+        path.unlink()
+    except OSError:
+        return False
+    return time.time() - marked_at <= PROJECT_PICK_SECONDS
+
+
 def bound_project_for_session(session_id: str) -> Optional[str]:
     """Project this session was explicitly bound to, from ``project_state``.
 

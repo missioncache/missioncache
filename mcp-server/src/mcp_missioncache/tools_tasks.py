@@ -27,6 +27,7 @@ from .helpers import (
     attach_lead_session,
     SESSION_ID_RESOLVE_HINT,
     _bind_session_to_project,
+    _bind_answer,
     _notify_dashboard_task_created,
     _resolve_session_id,
     _resolve_to_git_root,
@@ -349,7 +350,7 @@ async def get_task(
         session_id = _resolve_session_id(session_id)
         if session_id:
             session_bound = _bind_session_to_project(session_id, task.name, task_id=task.id)
-            result["session_bound"] = session_bound
+            result.update(_bind_answer(session_id, session_bound))
 
         return result
 
@@ -522,7 +523,7 @@ async def create_task(
             category=task.category,
             missioncache_path=missioncache_path,
         ).model_dump()
-        result["session_bound"] = session_bound
+        result.update(_bind_answer(session_id, session_bound))
         return result
 
     except MissionCacheError as e:

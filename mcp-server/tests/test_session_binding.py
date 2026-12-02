@@ -581,3 +581,138 @@ class TestFindTaskForDirectoryBinding:
 
         assert result["found"] is True
         assert result["task"]["name"] == "bound-project"
+
+
+# ── the title a newly bound session should carry ─────────────────────────────
+
+
+class TestSessionTitleInTheBindAnswer:
+    """Claude Code takes a session title from a hook only when a prompt is
+    sent. A project picked from /missioncache:load's list is bound in the
+    middle of a turn, so the bind answer names the title, and the MissionCache
+    mod renames the session with it when the turn ends."""
+
+    SID = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+
+    def _new_project(self, isolated_orbit, name: str, session_id: str | None = None) -> dict:
+        tmp_path, _root, _home, _hooks_db = isolated_orbit
+        repo_path = tmp_path / f"repo-{name}"
+        repo_path.mkdir(exist_ok=True)
+        return asyncio.run(
+            tools_docs.create_missioncache_files(
+                repo_path=str(repo_path), project_name=name,
+                session_id=session_id, resolve_git_root=False,
+            )
+        )
+
+    def test_a_session_bound_mid_turn_is_told_its_title(self, isolated_orbit):
+        result = self._new_project(isolated_orbit, "demo-proj", self.SID)
+
+        assert result.get("session_bound") is True
+        assert result.get("session_title") == "demo-proj"
+        assert result.get("bound_session_id") == self.SID, "the answer names the session it bound"
+
+    def test_a_session_that_already_carries_the_title_is_told_nothing(self, isolated_orbit):
+        """The hook set it when the prompt named the project. Naming it again
+        would make the mod rename the session on every load."""
+        import missioncache_db
+
+        missioncache_db.write_session_title(self.SID, "demo-proj", "demo-proj")
+
+        result = self._new_project(isolated_orbit, "demo-proj", self.SID)
+
+        assert result.get("session_bound") is True
+        assert "session_title" not in result
+
+    def test_no_title_without_a_bound_session(self, isolated_orbit, monkeypatch):
+        monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+
+        result = self._new_project(isolated_orbit, "demo-proj")
+
+        assert result.get("session_bound") is False
+        assert "session_title" not in result
+
+    def test_loading_a_project_names_the_title_too(self, isolated_orbit):
+        """get_task is the tool /missioncache:load binds through."""
+        from mcp_missioncache import tools_tasks
+
+        created = self._new_project(isolated_orbit, "demo-proj")
+
+        loaded = asyncio.run(
+            tools_tasks.get_task(project_name="demo-proj", session_id=self.SID)
+        )
+
+        assert created["task_id"] == loaded["id"]
+        assert loaded.get("session_bound") is True
+        assert loaded.get("session_title") == "demo-proj"
+
+    def test_a_title_that_cannot_be_worked_out_does_not_fail_the_bind(self, isolated_orbit, monkeypatch):
+        import missioncache_db
+
+        def broken(session_id):
+            raise RuntimeError("state unreadable")
+
+        monkeypatch.setattr(missioncache_db, "resolve_session_title", broken)
+
+        result = self._new_project(isolated_orbit, "demo-proj", self.SID)
+
+        assert result.get("success") is True and result.get("session_bound") is True
+        assert "session_title" not in result
+
+
+class TestTheTitleTheModApplied:
+    """After the mod renames the session, peers must find it under the name
+    Claude Code now shows. They look the name up in the applied-title record,
+    so the mod reports the rename and the server records it."""
+
+    SID = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+
+    @pytest.fixture
+    def bound_session(self, isolated_orbit, monkeypatch):
+        """A running session, just bound to demo-proj in the middle of a turn."""
+        import os
+
+        import missioncache_db
+
+        tmp_path, _root, _home, _hooks_db = isolated_orbit
+        repo_path = tmp_path / "repo"
+        repo_path.mkdir()
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", self.SID)
+        pid_record = missioncache_db.session_pid_path(self.SID)
+        pid_record.parent.mkdir(parents=True, exist_ok=True)
+        pid_record.write_text(json.dumps({"sessionId": self.SID, "pid": os.getpid(), "startTime": None}))
+        answer = asyncio.run(
+            tools_docs.create_missioncache_files(
+                repo_path=str(repo_path), project_name="demo-proj", resolve_git_root=False
+            )
+        )
+        assert answer.get("session_title") == "demo-proj"
+        return missioncache_db
+
+    def test_peers_do_not_see_the_title_before_the_rename(self, bound_session):
+        """Until the rename runs, Claude Code still shows the old name."""
+        (session,) = bound_session.live_sessions_for_project("demo-proj")
+        assert session["title"] is None
+
+    def test_peers_see_the_title_once_the_mod_reports_it(self, bound_session):
+        from mcp_missioncache import tools_pm
+
+        answer = asyncio.run(tools_pm.report_session_status(state="idle", applied_title="demo-proj"))
+
+        assert answer == {"success": True, "title_recorded": True}
+        (session,) = bound_session.live_sessions_for_project("demo-proj")
+        assert session["title"] == "demo-proj"
+        assert bound_session.resolve_session_title(self.SID) is None, "nothing left for the hook to send"
+
+    def test_a_title_the_session_should_not_carry_is_not_recorded(self, bound_session):
+        from mcp_missioncache import tools_pm
+
+        answer = asyncio.run(tools_pm.report_session_status(state="idle", applied_title="some-other-name"))
+
+        assert answer == {"success": True, "title_recorded": False}
+        assert bound_session.read_session_title(self.SID) is None
+
+    def test_an_ordinary_status_report_says_nothing_about_titles(self, bound_session):
+        from mcp_missioncache import tools_pm
+
+        assert asyncio.run(tools_pm.report_session_status(state="idle")) == {"success": True}

@@ -20,7 +20,12 @@ from missioncache_db.events import EVENT_KINDS
 from .app import mcp
 from .db import get_db
 from .errors import MissionCacheError, TaskNotFoundError
-from .helpers import _resolve_session_id, attach_lead_session, live_peer_sessions_for_project
+from .helpers import (
+    _record_applied_title,
+    _resolve_session_id,
+    attach_lead_session,
+    live_peer_sessions_for_project,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -569,13 +574,18 @@ async def report_session_status(
     last_answer: Annotated[str | None, Field(description="Start of the last answer")] = None,
     last_turn_ms: Annotated[int | None, Field(description="How long the last turn took")] = None,
     compacted: Annotated[bool, Field(description="The context was compacted this turn")] = False,
+    applied_title: Annotated[
+        str | None, Field(description="The title the mod just gave this session with /rename")
+    ] = None,
 ) -> dict:
     """
     Record this session's state for the lead board. The MissionCache mod calls
     it on each state change; there is no reason to call it by hand.
 
     Writes only the local hooks-state.db: no event, no context file, and no
-    live_sessions in the response.
+    live_sessions in the response. With ``applied_title`` it also records the
+    title the session now carries, when that is the title it should carry, and
+    says so in ``title_recorded``.
     """
     try:
         from missioncache_db import lead_board
@@ -588,6 +598,8 @@ async def report_session_status(
             context_pct=context_pct, cost_usd=cost_usd, turns_today=turns_today,
             last_answer=last_answer, last_turn_ms=last_turn_ms, compacted=compacted,
         )
+        if applied_title:
+            return {"success": True, "title_recorded": _record_applied_title(session_id, applied_title)}
         return {"success": True}
     except ValueError as e:
         return {"error": True, "code": "VALIDATION_ERROR", "message": str(e)}

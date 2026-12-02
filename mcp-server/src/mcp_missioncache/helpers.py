@@ -65,6 +65,46 @@ def _resolve_session_id(session_id: str | None) -> str | None:
     return (os.environ.get("CLAUDE_CODE_SESSION_ID") or "").strip() or None
 
 
+def _bind_answer(session_id: str | None, session_bound: bool) -> dict:
+    """What a bind tool tells the client about the session it bound.
+
+    ``bound_session_id`` names the session, because a caller may bind one
+    that is not its own. ``session_title`` is the title that session should
+    carry now, left out when it already carries it. The MissionCache mod
+    renames its own session with it when the turn ends, then reports back
+    through ``report_session_status``. Without the mod nothing reads these,
+    and the session_title hook applies the same title on the next prompt.
+    Best-effort: a title is a convenience, never a reason to fail a bind.
+    """
+    answer: dict = {"session_bound": session_bound}
+    if not (session_bound and session_id):
+        return answer
+    answer["bound_session_id"] = session_id
+    try:
+        resolved = missioncache_db.resolve_session_title(session_id)
+    except Exception:
+        logger.debug("session title lookup failed", exc_info=True)
+        return answer
+    if resolved:
+        answer["session_title"] = resolved[0]
+    return answer
+
+
+def _record_applied_title(session_id: str, title: str) -> bool:
+    """Record that ``session_id`` now carries ``title``, so peers look it up
+    under the name Claude Code shows. Only the title the session should carry
+    is recorded: one that is stale by now, or made up, changes nothing, and
+    the session_title hook settles it on the next prompt."""
+    try:
+        resolved = missioncache_db.resolve_session_title(session_id)
+        if resolved and resolved[0] == title:
+            missioncache_db.write_session_title(session_id, resolved[0], resolved[1])
+            return True
+    except Exception:
+        logger.debug("recording the applied title failed", exc_info=True)
+    return False
+
+
 def _bind_session_to_project(
     session_id: str | None, project_name: str, task_id: int | None = None
 ) -> bool:

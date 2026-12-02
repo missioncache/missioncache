@@ -54,6 +54,12 @@ _BINDING_COMMAND_RE = re.compile(r"^/missioncache:(load|new)\s+(\S+)(?:\s+--jira
 _FORK_COMMAND_RE = re.compile(r"^/missioncache:fork\s+(\S+)\s+(\S+)(?:\s+--jira\s+\S+)?$")
 _RENAME_COMMAND_RE = re.compile(r"^/missioncache:rename\s+(\S+)$")
 
+# `/missioncache:load` with no name lists the projects and waits for a reply.
+# That reply is a prompt of its own, and this hook runs on it before the
+# command has bound anything. When the reply is exactly an active project's
+# name, the title is set from it, as it is for a name given with the command.
+_BARE_LOAD = "/missioncache:load"
+
 # The lead commands have the same timing problem: `lead set` / `lead stop` run
 # after this hook, so the role change would only show on the next prompt.
 _LEAD_COMMAND_RE = re.compile(r"^/missioncache:(lead|unlead)$")
@@ -69,9 +75,12 @@ def lead_from_prompt(prompt: str) -> bool | None:
     return None if match is None else match.group(1) == "lead"
 
 
-def project_from_prompt(prompt: str, session_id: str | None = None) -> str | None:
+def project_from_prompt(
+    prompt: str, session_id: str | None = None, picking: bool = False
+) -> str | None:
     """Project a load, new, fork or rename command in ``prompt`` is about to
-    bind, or None.
+    bind, or None. With ``picking``, also the project a bare name picks: the
+    session's previous prompt was a load with no name.
 
     Only an exact name counts. A load needs the project to be active. A new, a
     fork's child and a rename's new name need the name to be free, since an
@@ -98,6 +107,8 @@ def project_from_prompt(prompt: str, session_id: str | None = None) -> str | Non
     def exists(name: str, where: tuple[str, ...] = ("active", "completed")) -> bool:
         return any((MISSIONCACHE_ROOT / w / name).is_dir() for w in where)
 
+    if picking and valid(prompt) and exists(prompt, ("active",)):
+        return prompt
     if match := _BINDING_COMMAND_RE.match(prompt):
         command, name = match.groups()
         if not valid(name):
@@ -123,75 +134,12 @@ def resolve_title(
 ) -> tuple[str, str] | None:
     """``(title, project_name)`` to apply to ``session_id``, or None for nothing.
 
-    The title is recomputed every prompt and emitted only when it DIFFERS from
-    what this hook last applied. That one comparison carries three behaviours:
-
-    * Steady state: same project, same peers -> the computed title equals the
-      recorded one -> silent. A manual ``/rename`` therefore survives, because
-      nothing is re-asserted while the environment is unchanged.
-    * Rebind: ``/missioncache:load other-project`` changes the computation ->
-      re-title, in the same prompt when ``prompt_project`` names it.
-    * Keep the number: a session holding ``<project>-2`` keeps it while no
-      other live session holds it, even after the plain name frees, so its
-      address stays the same across a resume. It moves only on a collision.
-    * Resume: SessionStart marks the record ``reapply``, because Claude Code
-      shows a resumed session under another name while the record still reads
-      as applied. The first prompt after the resume sends the title again.
-
-    The narrow cost: a manual ``/rename`` is re-overwritten when the peer set
-    changes (a collision appears or a suffix frees up), not only on rebind.
-    That trade was accepted because an unaddressable session fails every notify,
-    while a clobbered rename costs one repeated ``/rename``.
+    The rule lives in ``missioncache_db.resolve_session_title``, because the
+    MCP server asks the same question when it binds a session.
     """
-    from missioncache_db import (  # type: ignore[import-not-found]
-        LEAD_SESSION_TITLE,
-        bound_project_for_session,
-        choose_session_title,
-        lead_session_id,
-        read_session_title,
-    )
+    from missioncache_db import resolve_session_title  # type: ignore[import-not-found]
 
-    # The lead session (/missioncache:lead) outranks any project binding: its
-    # fixed title is the address every working session sends change notices
-    # to, so it must never be replaced by a project name. The recorded
-    # "project" is the title itself, which keeps the steady-state comparison
-    # below meaningful for the lead too.
-    applied = read_session_title(session_id) or {}
-    is_lead = lead_session_id() == session_id if prompt_lead is None else prompt_lead
-    if is_lead:
-        if applied.get("title") == LEAD_SESSION_TITLE and not applied.get("reapply"):
-            return None
-        return LEAD_SESSION_TITLE, LEAD_SESSION_TITLE
-
-    project_name = prompt_project or bound_project_for_session(session_id)
-
-    # Demotion. `missioncache-lead` is a reserved address, not a name this
-    # session gets to keep: every working session sends its change notices
-    # there, and `attach_lead_session` hands out the bare constant. A session
-    # that still displays it after `lead stop` or after another session took
-    # the role would keep receiving those notices while the real lead, whose
-    # emitted title now collides, is renamed by the harness and cannot be
-    # reached at all. So the title has to be surrendered here. An unbound
-    # former lead has no project name to fall back on, hence the session-id
-    # form: unique, obviously not a project, and never the reserved constant.
-    if applied.get("title") == LEAD_SESSION_TITLE:
-        released = project_name or f"session-{session_id[:6]}"
-        return (
-            choose_session_title(project_name, session_id) if project_name else released,
-            project_name or released,
-        )
-
-    if not project_name:
-        return None
-
-    same_project = applied.get("projectName") == project_name
-    computed = choose_session_title(
-        project_name, session_id, applied.get("title") if same_project else None
-    )
-    if same_project and applied.get("title") == computed and not applied.get("reapply"):
-        return None
-
-    return computed, project_name
+    return resolve_session_title(session_id, prompt_project, prompt_lead)
 
 
 def main() -> None:
@@ -228,7 +176,11 @@ def main() -> None:
 
 def _apply_title(data: dict, session_id: str) -> None:
     try:
-        from missioncache_db import write_session_title  # type: ignore[import-not-found]
+        from missioncache_db import (  # type: ignore[import-not-found]
+            mark_project_pick,
+            take_project_pick,
+            write_session_title,
+        )
 
         prompt = data.get("prompt", "")
         if isinstance(prompt, list):
@@ -238,8 +190,14 @@ def _apply_title(data: dict, session_id: str) -> None:
         if not isinstance(prompt, str):
             prompt = ""
 
+        # Taking the mark on every prompt keeps the wait to one prompt: only
+        # the reply right after the bare load can be the pick.
+        picking = take_project_pick(session_id)
+        if prompt.strip() == _BARE_LOAD:
+            mark_project_pick(session_id)
+
         resolved = resolve_title(
-            session_id, project_from_prompt(prompt, session_id), lead_from_prompt(prompt)
+            session_id, project_from_prompt(prompt, session_id, picking), lead_from_prompt(prompt)
         )
         if resolved is None:
             return

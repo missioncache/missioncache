@@ -25,6 +25,7 @@ from .helpers import (
     attach_lead_session,
     SESSION_ID_RESOLVE_HINT,
     _bind_session_to_project,
+    _bind_answer,
     _get_bound_project,
     _notify_dashboard_task_created,
     _resolve_session_id,
@@ -257,7 +258,7 @@ async def create_missioncache_files(
             "category": task.category if task else None,
             "files": files.model_dump(),
             "repo_path": registered_repo_path,
-            "session_bound": session_bound,
+            **_bind_answer(session_id, session_bound),
         }
         if fork_of is not None:
             # Linked means linked to the REQUESTED parent - a non-null

@@ -6,7 +6,7 @@
 // receiving session runs it only after the person there picks Run.
 import type { EngineInterface, Register } from 'claude-code'
 import { drawBand, type Board } from './board.tsx'
-import { approveReason, clip, decodeMcp, looksLikeRelay, OWN_TOOLS, parseRelay, plain, type Relay, RELAY_TEXT_MAX, relayArgs, SERVER, toolTarget } from './parse.ts'
+import { approveReason, bindAnswer, clip, decodeMcp, looksLikeRelay, OWN_TOOLS, parseRelay, plain, type Relay, RELAY_TEXT_MAX, relayArgs, SERVER, toolTarget } from './parse.ts'
 
 const POLL_MS = 5_000
 // A session that dies without a last report changes no stored value, so the
@@ -26,6 +26,12 @@ let compactedThisTurn = false
 // True while the session waits on the person (a permission prompt or a
 // question): nothing but the tool call resuming may report working then.
 let waitingOnPerson = false
+// The title the last bind of this session in this turn asked for, or '' when
+// that bind found the session already carrying its title. Claude Code takes
+// a title from a hook only when a prompt is sent, so a project picked from
+// /missioncache:load's list would keep the old name until the next one.
+// /rename runs once the turn is over.
+let titleAfterTurn = ''
 // A relay's dialog is a question asked outside any turn: answering it must
 // leave the session idle, not working.
 let inTurn = false
@@ -49,6 +55,7 @@ type Report = {
   last_answer?: string
   last_turn_ms?: number
   compacted?: boolean
+  applied_title?: string
 }
 
 // Writes only when the state or its reason changed, unless forced: a turn's
@@ -299,7 +306,11 @@ export const register: Register = on => {
       report($, { state: 'working', now: toolTarget(e as unknown as Record<string, unknown>) }, true)
     })
     try {
-      return await next(e)
+      const result = await next(e)
+      // The last bind decides: a fork binds its parent, then its child.
+      const bound = bindAnswer(e.tool, result.text)
+      if (bound && bound.sessionId === await $.session.id()) titleAfterTurn = bound.title ?? ''
+      return result
     } finally {
       slow.cancel()
       // The call resumed, so the person answered: clear the needs_you.
@@ -339,6 +350,20 @@ export const register: Register = on => {
       }, true)
     } catch (err) {
       logOnce($, 'turn.complete', err)
+    }
+    if (titleAfterTurn) {
+      const title = titleAfterTurn
+      titleAfterTurn = ''
+      // Off this hook: the engine refuses a command run that a turn waits on.
+      $.clock.after(0, () => {
+        // Recorded once the rename ran, so peers look this session up under
+        // the name it now shows. A rename that failed leaves the record
+        // alone, and the hook sends the title on the next prompt.
+        void $.command.run({ command: 'rename', args: title }).then(
+          () => report($, { state: (sent.state || 'idle') as Report['state'], applied_title: title }, true),
+          err => logOnce($, 'rename', err),
+        )
+      })
     }
     return r
   })
