@@ -34,10 +34,12 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator, model_validator
 from starlette.background import BackgroundTask
+from starlette.requests import HTTPConnection
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import __version__, update_check
 from .statusline import ADDON_COLOR_ALLOW
@@ -227,23 +229,90 @@ app.add_middleware(
 )
 
 
-def _require_same_origin(request: Request) -> None:
-    """Reject a cross-origin browser request.
+def _require_same_origin(request: HTTPConnection) -> None:
+    """Reject a browser request that another origin sent.
 
-    CORS gates preflight, but a ``multipart/form-data`` POST is a CORS
-    "simple request" and skips preflight, so the middleware never blocks it -
-    a page on any origin could drive it and the side effect would run even
-    though the browser hides the response. This closes that gap for the
-    mutating upload endpoint. ``Sec-Fetch-Site`` is sent by modern browsers;
-    ``Origin`` is the fallback. Non-browser callers (curl, hooks) send
-    neither and are allowed, matching how CORS already treats them.
+    CORS gates preflight, but a POST with no body, or one carrying
+    ``multipart/form-data``, is a CORS "simple request" and skips preflight,
+    so that middleware never blocks it - a page on any origin could drive it
+    and the side effect would run even though the browser hides the response.
+    ``Sec-Fetch-Site`` is sent by modern browsers; ``Origin`` is the fallback.
+    Non-browser callers (curl, hooks) send neither and are allowed, matching
+    how CORS already treats them.
     """
     site = request.headers.get("sec-fetch-site")
     if site and site not in ("same-origin", "none"):
         raise HTTPException(status_code=403, detail={"error": True, "code": "CROSS_ORIGIN", "message": "Cross-origin request rejected."})
+    # The dashboard's own pages send the address they were loaded from, so the
+    # comparison holds on any port.
     origin = request.headers.get("origin")
-    if origin and origin not in _ALLOWED_ORIGINS:
+    if origin and origin != f"http://{request.headers.get('host', '')}":
         raise HTTPException(status_code=403, detail={"error": True, "code": "CROSS_ORIGIN", "message": "Cross-origin request rejected."})
+
+
+_LOCAL_NAMES = ("localhost", "127.0.0.1")
+_READ_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+def _names_this_machine(host: str) -> bool:
+    """Whether a Host header is a local name, alone or with a numeric port."""
+    name, colon, port = host.lower().partition(":")
+    return name in _LOCAL_NAMES and (port.isdigit() if colon else True)
+
+
+class _LocalRequestsOnly:
+    """Refuse what a web page on another site could send to this server.
+
+    Two checks, on every route, so a new route is covered without asking:
+
+    * The Host header must name this machine. A page that points its own
+      domain at 127.0.0.1 (DNS rebinding) is same-origin as far as the browser
+      can tell, and its Host header is the only thing that gives it away.
+    * A request that changes something, any request to ``/api/``, and any
+      WebSocket must come from the dashboard's own pages. A POST with no body
+      needs no CORS preflight, so CORS never sees it. A GET needs none either,
+      and some reads do work: the agenda runs the user's calendar command.
+
+    Plain ASGI, not ``@app.middleware``: that one buffers through a task group
+    and gets in the way of the event stream routes.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            refusal = self._refusal(scope)
+            if refusal is not None:
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await JSONResponse(status_code=403, content={"detail": refusal})(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    def _refusal(scope: Scope) -> dict | None:
+        request = HTTPConnection(scope)
+        if not _names_this_machine(request.headers.get("host", "")):
+            return {
+                "error": True,
+                "code": "BAD_HOST",
+                "message": "The dashboard answers only as localhost or 127.0.0.1.",
+            }
+        if (
+            scope["type"] == "websocket"
+            or scope["method"] not in _READ_METHODS
+            or scope["path"].startswith("/api/")
+        ):
+            try:
+                _require_same_origin(request)
+            except HTTPException as e:
+                return e.detail
+        return None
+
+
+app.add_middleware(_LocalRequestsOnly)
 
 # Paths
 CLAUDE_DIR = Path.home() / ".claude"
@@ -2499,6 +2568,8 @@ class StatuslinePayload(BaseModel):
     # set_statusline_config merges, so a tab that omits the key leaves the stored
     # value untouched rather than resetting it to False.
     addons_after_status: bool = False
+    # Same reason, and the same merge: an older tab that omits it changes nothing.
+    usage_api: bool = True
 
 
 _ADDON_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
@@ -3192,8 +3263,9 @@ async def import_project_endpoint(
     code drives the UI: 0 = fully resolved, 2 = imported but some references
     (repo/vault paths) need mapping, 1 = hard failure (nothing committed).
     """
-    # multipart/form-data skips CORS preflight, so this mutating route needs
-    # its own same-origin guard (see _require_same_origin).
+    # multipart/form-data skips CORS preflight. _LocalRequestsOnly already
+    # refuses a cross-site write on every route. This call keeps the route
+    # safe when it is used without that layer.
     _require_same_origin(request)
 
     sqlite_db = get_sqlite_db()
