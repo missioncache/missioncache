@@ -187,7 +187,7 @@ The `/api/stats/history` endpoint does a similar merged-time override in its han
 
 ## API reference
 
-Every dashboard endpoint lives in `missioncache-dashboard/missioncache_dashboard/server.py`. Request bodies are JSON for all POST endpoints, and responses are JSON unless otherwise noted. There is no authentication - the server binds to `127.0.0.1:8787` only. One layer around the whole app (`_LocalRequestsOnly`) refuses any request whose Host is not `localhost` or `127.0.0.1`, and any write, any `/api/` request and any WebSocket that a browser sent from another origin. Scripts and hooks send no browser headers and pass.
+Every dashboard endpoint lives in `missioncache-dashboard/missioncache_dashboard/server.py`. Request bodies are JSON for all POST endpoints, and responses are JSON unless otherwise noted. There is no authentication - the server binds to `127.0.0.1:8787` only. One layer around the whole app (`_LocalRequestsOnly`) refuses any request whose Host is not `localhost` or `127.0.0.1`, and any write, any `/api/` request and any WebSocket that a browser sent from another origin. Scripts and hooks send no browser headers and pass. Every answer also carries `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'`, so another site cannot put the dashboard in a frame. A settings save over a config file that cannot be read is refused with 409 `CONFIG_UNREADABLE`, and a save writes only the key it changes.
 
 ### Projects and tasks
 
