@@ -276,10 +276,9 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
         raise AssertionError("unreachable")  # ui.fail exits
 
     if bypass_wizard:
-        tracked = _filter_known_state(state.installed_components())
-        # Removing everything also ends every pending retry.
-        if state.failed_components():
-            state.update_failures(attempted=list(installers.ALL_COMPONENTS), failed=[])
+        # Parts whose install failed are removed too: they may have left files,
+        # and removing everything ends every pending retry.
+        tracked = _filter_known_state(state.installed_components() + state.failed_components())
         if not tracked:
             ui.warn(
                 "No tracked components to uninstall. State file is empty or "
@@ -334,16 +333,10 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
             )
             raise AssertionError("unreachable")  # ui.fail exits
 
-        installed = _filter_known_state(state.installed_components())
-        # Skipped or failed earlier, so `--update` keeps trying them. Naming
-        # one here is how the user says to stop.
-        pending = [c for c in requested if c in state.failed_components() and c not in installed]
-        if pending:
-            state.update_failures(attempted=pending, failed=[])
-            ui.detail(f"`--update` will no longer try: {', '.join(pending)}")
-            requested = [c for c in requested if c not in pending]
-            if not requested:
-                return 0
+        # A part that was skipped or whose install failed is not installed, and
+        # `--update` keeps trying it. Naming it here is how the user says to
+        # stop. Its uninstaller still runs: a failed install can leave files.
+        installed = _filter_known_state(state.installed_components() + state.failed_components())
         if not installed:
             ui.fail(
                 "No prior missioncache-install was tracked.\n"

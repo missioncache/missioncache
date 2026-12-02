@@ -871,32 +871,54 @@ def test_the_wizard_prints_the_same_summary(isolated_home, monkeypatch, tmp_path
     assert "missioncache-install --update" in out
 
 
-def test_uninstall_stops_the_retry_of_a_part_that_was_never_installed(
-    isolated_home, monkeypatch, capsys
-) -> None:
+def _record_uninstalls(monkeypatch) -> list[list[str]]:
+    """Stand in for the real uninstallers, which would act on this machine."""
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "missioncache_install.__main__.installers.uninstall_components",
+        lambda comps, ctx: calls.append(list(comps)),
+    )
+    return calls
+
+
+def test_uninstall_accepts_a_part_that_is_only_pending(isolated_home, monkeypatch) -> None:
     """On a machine that will never have Claude Code, `--update` would try the
-    plugin for ever. Uninstalling it is how the user says stop."""
+    plugin for ever. Uninstalling it is how the user says stop. Its uninstaller
+    runs like any other, because a failed install can have left files."""
     from missioncache_install import state
 
     state.update_failures(attempted=["plugin"], failed=["plugin"])
+    calls = _record_uninstalls(monkeypatch)
     monkeypatch.setattr("sys.argv", ["missioncache-install", "--uninstall", "plugin"])
 
-    rc = main()
-
-    assert rc == 0
-    assert state.failed_components() == []
-    assert "plugin" in capsys.readouterr().out
+    assert main() == 0
+    assert calls == [["plugin"]]
 
 
-def test_uninstall_all_also_ends_every_pending_retry(isolated_home, monkeypatch) -> None:
+def test_uninstall_all_includes_parts_that_are_only_pending(isolated_home, monkeypatch) -> None:
     from missioncache_install import state
 
     _seed_install_state(["rules"])
-    state.update_failures(attempted=["plugin"], failed=["plugin"])
+    state.update_failures(attempted=["iterm_panels"], failed=["iterm_panels"])
+    calls = _record_uninstalls(monkeypatch)
     monkeypatch.setattr("sys.argv", ["missioncache-install", "--uninstall", "--all"])
-    monkeypatch.setattr(
-        "missioncache_install.__main__.installers.uninstall_components", lambda comps, ctx: None
-    )
 
     assert main() == 0
-    assert state.failed_components() == []
+    assert sorted(calls[0]) == ["iterm_panels", "rules"]
+
+
+def test_uninstalling_a_part_ends_its_retry(isolated_home, monkeypatch) -> None:
+    """What `uninstall_components` itself promises, with harmless uninstallers."""
+    from missioncache_install import installers, state
+
+    state.update_failures(attempted=["plugin", "codex"], failed=["plugin", "codex"])
+    ran: list[str] = []
+    monkeypatch.setattr(installers, "_UNINSTALLERS", {"plugin": lambda ctx: ran.append("plugin")})
+    ctx = installers.InstallContext(
+        mode="pypi", repo_root=None, skip_service=True, port=8787, assume_yes=True
+    )
+
+    installers.uninstall_components(["plugin"], ctx)
+
+    assert ran == ["plugin"]
+    assert state.failed_components() == ["codex"], "only the part that was uninstalled"

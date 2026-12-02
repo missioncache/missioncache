@@ -1349,16 +1349,56 @@ def test_a_statusline_too_old_to_honor_the_answer_is_not_wired(
     assert _stored_usage_api() == "no config file"
 
 
-def test_a_statusline_that_cannot_be_asked_is_still_installed(
+def test_a_statusline_that_cannot_be_asked_is_not_wired(
     isolated_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Not on PATH yet, right after its package was installed: that is the
-    current release, which knows the setting."""
+    """Not on this shell's PATH: Claude Code's PATH may still find an older
+    copy, which would use the sign-in after a "no". The install waits until
+    the statusline itself says it knows the setting."""
     monkeypatch.setattr(installers, "_statusline_knows", lambda option: None)
+    monkeypatch.setattr(
+        "missioncache_install.ui.ask_yn",
+        lambda *a, **k: pytest.fail("asked a question whose answer cannot be checked"),
+    )
+
+    with pytest.raises(installers.Skipped) as skipped:
+        installers.install_statusline(_make_ctx())
+
+    assert "PATH" in str(skipped.value) and "--update" in str(skipped.value)
+    assert not _statusline_is_wired()
+
+
+def _legacy_statusline_script() -> Path:
+    script = Path.home() / ".claude" / "scripts" / "statusline.py"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text("# the statusline an old setup installed\n")
+    return script
+
+
+def test_an_install_that_stops_leaves_the_old_statusline_script_working(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The person's settings may still run that script. It goes only once the
+    new command is in its place."""
+    script = _legacy_statusline_script()
+    monkeypatch.setattr(installers, "_statusline_knows", lambda option: False)
+
+    with pytest.raises(installers.Skipped):
+        installers.install_statusline(_make_ctx())
+
+    assert script.read_text() == "# the statusline an old setup installed\n"
+
+
+def test_a_finished_install_retires_the_old_statusline_script(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _legacy_statusline_script()
     monkeypatch.setattr("missioncache_install.ui.ask_yn", lambda *a, **k: False)
 
     assert installers.install_statusline(_make_ctx()) is True
-    assert _stored_usage_api() is False
+
+    assert not script.exists()
+    assert script.with_suffix(".py.bak").exists(), "kept as a backup, not deleted"
 
 
 class TestStatuslineKnows:

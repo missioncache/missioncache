@@ -120,7 +120,7 @@ def install_codex(ctx: "InstallContext") -> None:
     if not shutil.which("codex"):
         ui.warn(
             "Codex CLI not found - skipping. "
-            "Install Codex, then run: missioncache-install --update"
+            "Install Codex, then run: missioncache-install --codex"
         )
         ctx.mcp_success["codex"] = False
         return
@@ -293,7 +293,7 @@ def install_opencode(ctx: "InstallContext") -> None:
     if not _opencode_detected():
         ui.warn(
             "OpenCode CLI not found - skipping. "
-            "Install OpenCode, then run: missioncache-install --update"
+            "Install OpenCode, then run: missioncache-install --opencode"
         )
         ctx.mcp_success["opencode"] = False
         return
@@ -404,7 +404,7 @@ def install_vscode(ctx: "InstallContext") -> None:
     if not _vscode_detected():
         ui.warn(
             "VSCode not found in /Applications - skipping. "
-            "Install VSCode, then run: missioncache-install --update"
+            "Install VSCode, then run: missioncache-install --vscode"
         )
         ctx.mcp_success["vscode"] = False
         return

@@ -748,17 +748,6 @@ def install_statusline(ctx: InstallContext) -> bool:
     """
     ui.step("4", "Statusline")
 
-    # Legacy: old setup.sh installed a symlink at ~/.claude/scripts/statusline.py.
-    # The pip entry point missioncache-statusline supersedes it. Back up or remove cleanly.
-    legacy = Path.home() / ".claude" / "scripts" / "statusline.py"
-    if legacy.is_symlink():
-        legacy.unlink()
-        ui.detail("Removed legacy ~/.claude/scripts/statusline.py symlink")
-    elif legacy.is_file():
-        bak = legacy.with_suffix(".py.bak")
-        legacy.rename(bak)
-        ui.detail(f"Backed up legacy statusline.py -> {bak}")
-
     existing = settings.load().get("statusLine")
     current_cmd = None
     if isinstance(existing, dict):
@@ -797,6 +786,7 @@ def install_statusline(ctx: InstallContext) -> bool:
     bak = settings.set_statusline(command)
     if bak:
         ui.detail(f"Backed up previous statusLine to {bak}")
+    _retire_legacy_statusline()
     state.record_component(
         "statusline",
         {"command": command, "backup": str(bak) if bak else None},
@@ -805,14 +795,39 @@ def install_statusline(ctx: InstallContext) -> bool:
     return True
 
 
+def _retire_legacy_statusline() -> None:
+    """Old setup.sh installed a symlink at ~/.claude/scripts/statusline.py. The
+    pip entry point supersedes it. Done after the new command is saved: a
+    settings file that still runs the script must not lose it to an install
+    that then stops."""
+    legacy = Path.home() / ".claude" / "scripts" / "statusline.py"
+    if legacy.is_symlink():
+        legacy.unlink()
+        ui.detail("Removed legacy ~/.claude/scripts/statusline.py symlink")
+    elif legacy.is_file():
+        bak = legacy.with_suffix(".py.bak")
+        legacy.rename(bak)
+        ui.detail(f"Backed up legacy statusline.py -> {bak}")
+
+
 def _settle_usage_api(ctx: InstallContext) -> None:
     """Ask the sign-in question and store the answer, before the statusline
     is wired. If the answer cannot take effect, the statusline is skipped:
-    wired without it, the statusline would use the sign-in after a "no"."""
-    if _statusline_knows("usage_api") is False:
+    wired without it, the statusline would use the sign-in after a "no".
+
+    The statusline has to say itself that it knows the setting. One that
+    cannot be asked may be an older copy on the PATH Claude Code uses.
+    """
+    knows = _statusline_knows("usage_api")
+    if knows is False:
         raise Skipped(
             "the installed missioncache-dashboard is older than this installer. "
             "Update it, then run: missioncache-install --update"
+        )
+    if knows is None:
+        raise Skipped(
+            "missioncache-statusline could not be run to check it. Open a new terminal "
+            "so it is on your PATH, then run: missioncache-install --update"
         )
     usage_api = _ask_usage_api(ctx)
     try:
