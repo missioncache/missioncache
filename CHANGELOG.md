@@ -16,6 +16,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 - The installer no longer reports a skipped part as installed. The summary lists skipped parts, and parts that need a step, with the reason. (missioncache-install)
 - Without the Claude Code CLI the plugin is shown as skipped, and `--update` registers it once Claude Code is there. (missioncache-install)
 - A parallel run no longer deletes work an earlier run left in a worktree or on its branch. It stops and names it. (missioncache-auto)
+- Saving a dashboard setting no longer writes the other settings' defaults into the file, or replaces a settings file it cannot read. (missioncache-dashboard)
+- Uninstalling the statusline leaves a status line command that is not MissionCache's. (missioncache-install)
 
 ## 2026-12-01.3
 

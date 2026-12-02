@@ -139,7 +139,7 @@ Your projects in `~/.missioncache/` are never deleted, so you can install again 
 
 **`uvx` runs an old installer.** Add `--refresh`: `uvx --refresh missioncache-install`.
 
-**The summary lists a part as skipped.** Something it needs is missing, and the line says what. Install it, then run `uvx missioncache-install --update`. To stop `--update` from trying that part, run `uvx missioncache-install --uninstall <part>`.
+**The summary lists a part as skipped.** Something it needs is missing, and the line says what. Install it, then run the command the line names, most often `uvx missioncache-install --update`. To stop `--update` from trying that part, run `uvx missioncache-install --uninstall <part>`.
 
 **"externally-managed-environment" error.** Your system Python blocks `pip install`. Install pipx from your package manager (`brew install pipx`, `sudo apt install pipx` or `sudo dnf install pipx`) and run `pipx run missioncache-install`.
 
