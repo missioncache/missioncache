@@ -7180,7 +7180,7 @@
                                     <label class="settings-toggle"><input type="checkbox" id="statuslineToggleSubType"><span>Claude subscription type</span></label>
                                     <label class="settings-toggle"><input type="checkbox" id="statuslineToggleStatus"><span>Claude status</span></label>
                                 </div>
-                                <label class="settings-toggle" style="margin-top:12px"><input type="checkbox" id="statuslineToggleUsageApi"><span>Model weekly limit and extra credits</span></label>
+                                <label class="settings-toggle" style="margin-top:12px"><input type="checkbox" id="statuslineToggleUsageApi" onchange="statuslineUsageApiTouched = true"><span>Model weekly limit and extra credits</span></label>
                                 <p class="settings-hint">The weekly limit of a model that has its own cap (today that is Fable), and your extra credits. The statusline asks Anthropic for them with the Claude sign-in already on this machine. MissionCache does not keep the sign-in, and it goes to Anthropic only. Off, the usage line still shows session and weekly, when Claude Code sends them.</p>
                                 <p class="settings-hint" style="margin-top:12px">Claude status services to monitor (applies when Claude status is enabled):</p>
                                 <div class="settings-statusline-services" id="statuslineServicesCheckboxes"></div>
@@ -10410,16 +10410,16 @@ function renderAttention(data) {
         // managed in statusline._ALL_HEALTH_COMPONENTS.
         const STATUSLINE_SERVICES = ['Code', 'Claude API', 'claude.ai', 'platform.claude.com', 'Claude for Government', 'Claude Cowork'];
 
-        let statuslineUsageApiLoaded = null;
+        // The save sends the sign-in setting only when it was touched in this
+        // tab, so a tab left open cannot undo a "no" given somewhere else.
+        let statuslineUsageApiTouched = false;
 
         function renderStatuslineSettings(cfg) {
             document.getElementById('statuslineToggleCodex').checked = cfg.codex !== false;
             document.getElementById('statuslineToggleSubUsage').checked = cfg.subscription_usage !== false;
             document.getElementById('statuslineToggleSubType').checked = cfg.subscription_type !== false;
-            // Remembered as loaded: the save sends this one only when it was
-            // changed here, so a tab left open cannot undo a "no" given elsewhere.
-            statuslineUsageApiLoaded = cfg.usage_api === true;
-            document.getElementById('statuslineToggleUsageApi').checked = statuslineUsageApiLoaded;
+            statuslineUsageApiTouched = false;
+            document.getElementById('statuslineToggleUsageApi').checked = cfg.usage_api === true;
             document.getElementById('statuslineToggleStatus').checked = cfg.claude_status !== false;
             // Defaults OFF: only checked when explicitly enabled in config.
             document.getElementById('statuslineToggleModelSuspensions').checked = cfg.model_suspensions === true;
@@ -10459,8 +10459,8 @@ function renderAttention(data) {
                     codex: document.getElementById('statuslineToggleCodex').checked,
                     subscription_usage: document.getElementById('statuslineToggleSubUsage').checked,
                     subscription_type: document.getElementById('statuslineToggleSubType').checked,
-                    ...(document.getElementById('statuslineToggleUsageApi').checked === statuslineUsageApiLoaded
-                        ? {} : { usage_api: document.getElementById('statuslineToggleUsageApi').checked }),
+                    ...(statuslineUsageApiTouched
+                        ? { usage_api: document.getElementById('statuslineToggleUsageApi').checked } : {}),
                     claude_status: document.getElementById('statuslineToggleStatus').checked,
                     claude_status_services: services,
                     model_suspensions: document.getElementById('statuslineToggleModelSuspensions').checked,
