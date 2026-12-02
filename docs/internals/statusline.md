@@ -124,7 +124,7 @@ A SQLite database with WAL mode enabled. Opened via `_get_hooks_db()`, which ret
 
 Tables the statusline reads:
 
-- `session_state` - per-session context percent, token count, edit count, last prompt timestamp. Statusline *writes* its own row here on every render (via `update_session_state`), and reads `edit_count` and `last_prompt_at` back out.
+- `session_state` - per-session context percent, token count, last prompt timestamp. Statusline *writes* its own row here on every render (via `update_session_state`), and reads `last_prompt_at` and `action` back out. The `edit_count` column is still written by an older install's hook, and nothing reads it.
 - `term_sessions` - terminal tab → session ID mapping. Written by `session_start.py` (the hook) and by `update_term_session()` in the statusline itself. Used by mid-session `/missioncache:load` to resolve the current session ID from the terminal environment variable.
 - `project_state` - per-session active project. Written by `/missioncache:load` and `session_start.py` via the dashboard API. Read by the statusline to populate the Project line.
 
@@ -155,7 +155,7 @@ Beyond rendering to stdout, the statusline has a few side effects that make it m
 
 ### `hooks-state.db:session_state` row
 
-Every render calls `update_session_state(session_id, ctx_percent, tokens_str)`, which inserts or updates the session's row with the current context percentage and token count. The `edit_count` column is *not* written by the statusline - it is written by a separate dashboard HTTP hook wired to `Stop` events (see [`hooks.md`](../hooks.md) and [`dashboard.md`](../dashboard.md)). The statusline reads the count back out to display it, but does not increment it itself.
+Every render calls `update_session_state(session_id, ctx_percent, tokens_str)`, which inserts or updates the session's row with the current context percentage and token count. The `edit_count` column is not written or read by the statusline. Only the edit-count hook of an install that has not run `--update` yet still writes it (see [`hooks.md`](../hooks.md) and [`dashboard.md`](../dashboard.md)).
 
 ### `hooks-state.db:term_sessions` row
 
@@ -203,7 +203,7 @@ Always renders dir; git cell is only shown inside a git repo.
 
 - **Elapsed** - from `cost.total_duration_ms`, formatted as `Hh MMm` or `Mm SSs`.
 - **Now** - `datetime.now().strftime("%a %b %-d, %-I:%M%p")` lowercased. No timezone handling because the statusline is local-time only.
-- **Edits** - `edit_count` read back from `session_state`. As noted, written by a separate hook, not by the statusline.
+- **Context** - `ctx_percent`, then the tokens in use and the window size when stdin carries `current_usage` and `context_window_size`. Moved here from the K8s row, in place of the old Edits cell.
 
 ### Line 5: K8s + Version + Health
 

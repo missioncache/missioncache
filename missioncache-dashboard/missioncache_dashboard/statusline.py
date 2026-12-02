@@ -7,9 +7,9 @@ a multi-line ANSI-colored status display.
 Layout:
   Line 1: Project    - [project name + progress] [saved] [fork of?] [last action] (last action shows even with no active project)
   Line 2: Location   - [dir] [git branch+status]
-  Line 3: Session    - [elapsed] [edits]
+  Line 3: Session    - [elapsed] [ctx% (tokens in use/window)]
   Line 4: Metrics    - [model] [effort?]
-  Line 5: K8s/Ctx    - [k8s context] [tokens] [ctx%]
+  Line 5: K8s/Tokens - [k8s context] [tokens]
   Line 6: Usage      - [mode] [session%] [weekly%] [<scoped model>%] [opus%]
   Line 7: Codex      - [plan] [5h%] [weekly%] (only if codex installed)
   Line 8: Vitals     - [version] [Claude status]
@@ -106,7 +106,6 @@ COLORS = {
     "fork_update": f"{ESC}[38;2;0;212;212m",
     "ctx_est": f"{ESC}[38;2;100;150;220m",
     "time": f"{ESC}[38;2;100;180;180m",
-    "edit": f"{ESC}[38;2;200;160;120m",
     "datetime": f"{ESC}[38;2;160;160;180m",
     # Deliberately distinct from "datetime": Saved and Last Action sit side by
     # side on the Project row and looked identical in the same gray.
@@ -208,7 +207,6 @@ ICONS = {
     "tokens": "\U0001f522",
     "context": "\U0001f4ca",
     "duration": "\u231a",
-    "edit": "\u270f\ufe0f",
     "datetime": "\U0001f550",
     "week": "\U0001f4c5",
     "reset": "\U0001f504",
@@ -548,6 +546,17 @@ def _fmt_token_count(n: int) -> str:
     return str(n)
 
 
+def _fmt_window(n: int) -> str:
+    """A token count the way people say it: 200K, 1M."""
+    if n < 1_000:
+        return str(n)
+    if round(n / 1000) < 1000:
+        return f"{round(n / 1000)}K"
+    if n % 1_000_000 == 0:
+        return f"{n // 1_000_000}M"
+    return f"{n / 1_000_000:.1f}M"
+
+
 def parse_input(raw: str) -> dict:
     """Parse Claude Code JSON input and extract display values."""
     try:
@@ -576,6 +585,10 @@ def parse_input(raw: str) -> dict:
             pass
 
     ctx_estimated = False
+    ctx_used = None
+    cur = ctx.get("current_usage") or {}
+    base = (cur.get("input_tokens", 0) + cur.get("cache_creation_input_tokens", 0)
+            + cur.get("cache_read_input_tokens", 0) + cur.get("output_tokens", 0))
     if ctx.get("used_percentage") is not None:
         # Claude Code's used_percentage already accounts for the full context
         # fill, including the system prompt + tool definitions (they are part
@@ -588,11 +601,10 @@ def parse_input(raw: str) -> dict:
         # fallback below still adds an overhead term because it works from the
         # raw token base when Claude Code omits the percentage.
         ctx_percent = min(int(ctx["used_percentage"]), 100)
+        if cur:
+            ctx_used = base
     else:
         ctx_estimated = True
-        cur = ctx.get("current_usage") or {}
-        base = (cur.get("input_tokens", 0) + cur.get("cache_creation_input_tokens", 0)
-                + cur.get("cache_read_input_tokens", 0) + cur.get("output_tokens", 0))
         current_context = base + int(ctx_size * 0.19)
         ctx_percent = min(int((current_context / ctx_size) * 100) if ctx_size > 0 else 0, 100)
 
@@ -619,6 +631,10 @@ def parse_input(raw: str) -> dict:
         "tokens_str": tokens_str,
         "ctx_percent": ctx_percent,
         "ctx_estimated": ctx_estimated,
+        # None when Claude Code does not send it, so no size is made up.
+        "ctx_size": ctx.get("context_window_size"),
+        # Tokens in the context now. None when estimated, so no count is made up.
+        "ctx_used": ctx_used,
         "duration_str": duration_str,
         "duration_sec": duration_ms // 1000,
         "session_id": data.get("session_id", ""),
@@ -636,16 +652,15 @@ def parse_input(raw: str) -> dict:
 
 def update_session_state(
     session_id: str, ctx_percent: int, tokens_str: str
-) -> tuple[int, str, str]:
+) -> tuple[str, str]:
     """Update session state in hooks-state DB.
 
-    Returns (edit_count, last_prompt_at, action) read back from the one
+    Returns (last_prompt_at, action) read back from the one
     UPSERT+SELECT on the session_state row, so the render path does not open
     extra connections to the same row for the last-action time and iTerm title.
     """
     if not session_id:
-        return 0, "", "Claude Code"
-    edit_count = 0
+        return "", "Claude Code"
     last_prompt_at = ""
     action = "Claude Code"
     db = _get_hooks_db()
@@ -662,17 +677,16 @@ def update_session_state(
             )
             db.commit()
             row = db.execute(
-                "SELECT edit_count, last_prompt_at, action FROM session_state WHERE session_id = ?",
+                "SELECT last_prompt_at, action FROM session_state WHERE session_id = ?",
                 (session_id,),
             ).fetchone()
             if row:
-                edit_count = row["edit_count"] or 0
                 last_prompt_at = row["last_prompt_at"] or ""
                 action = row["action"] or "Claude Code"
             db.close()
         except sqlite3.Error:
             pass
-    return edit_count, last_prompt_at, action
+    return last_prompt_at, action
 
 
 def update_term_session(session_id: str) -> None:
@@ -1595,6 +1609,12 @@ def _osc8_link(url: str, text: str) -> str:
     return f"\033]8;;{clean_url}\033\\{clean_text}\033]8;;\033\\"
 
 
+def _usage_label(name: str, width: int) -> str:
+    """A usage label padded to ``width``, so the percentages and reset times
+    of the usage lines line up when they sit under each other."""
+    return f"{name + ':':<{width}}"
+
+
 def _item(color: str, icon: str, label: str, value: str) -> str:
     return f"{color}{icon} {label}: {value}{RESET}"
 
@@ -2089,10 +2109,10 @@ def _run() -> None:
     tokens_str = tokens_str or "0"
 
     update_term_session(session_id)
-    # One UPSERT+SELECT on the session_state row returns edit_count, the
-    # last-prompt timestamp, and the iTerm action, so nothing else re-reads
+    # One UPSERT+SELECT on the session_state row returns the last-prompt
+    # timestamp and the iTerm action, so nothing else re-reads
     # that row this render.
-    edit_count, last_prompt_raw, action_title = update_session_state(
+    last_prompt_raw, action_title = update_session_state(
         session_id, info["ctx_percent"], tokens_str
     )
     last_action_time = _format_last_action(last_prompt_raw)
@@ -2255,26 +2275,30 @@ def _run() -> None:
     if _is_fast_mode():
         line3.append(f"{COLORS['fast_mode']}\u26a1 Fast mode activated{RESET}")
 
-    # Line 4: Session
+    # Line 4: Session - Elapsed + Context
     line4 = [
         _item(COLORS["time"], ICONS["duration"], "Elapsed", info["duration_str"]),
-        _item(COLORS["edit"], ICONS["edit"], "Edits", str(edit_count)),
     ]
 
-    # Line K8s: K8s + Tokens + Ctx
+    # Line K8s: K8s + Tokens
     line_k8s: list[str] = []
     if k8s_name:
         line_k8s.append(_item(COLORS["k8s"], ICONS["k8s"], "K8s", k8s_name))
     line_k8s.append(_item(COLORS["tokens"], ICONS["tokens"], "Tokens", tokens_str))
     ctx_pct = info["ctx_percent"]
+    ctx_val = f"{ctx_pct}%"
+    if info.get("ctx_size"):
+        size = _fmt_window(info["ctx_size"])
+        used = info.get("ctx_used")
+        ctx_val += f" ({_fmt_window(used)}/{size})" if used is not None else f" of {size}"
     if ctx_pct >= 80:
-        line_k8s.append(_item(COLORS["ctx_urgent"], "\U0001f534", "Context", f"{ctx_pct}% (Compact now!)"))
+        line4.append(_item(COLORS["ctx_urgent"], "\U0001f534", "Context", f"{ctx_val} (Compact now!)"))
     elif ctx_pct >= 65:
-        line_k8s.append(_item(COLORS["ctx_warn"], "\U0001f7e1", "Context", f"{ctx_pct}% (Compact recommended)"))
+        line4.append(_item(COLORS["ctx_warn"], "\U0001f7e1", "Context", f"{ctx_val} (Compact recommended)"))
     elif info["ctx_estimated"]:
-        line_k8s.append(_item(COLORS["ctx_est"], ICONS["context"], "Context", f"{ctx_pct}% (Estimated)"))
+        line4.append(_item(COLORS["ctx_est"], ICONS["context"], "Context", f"{ctx_val} (Estimated)"))
     else:
-        line_k8s.append(_item(COLORS["ctx"], ICONS["context"], "Context", f"{ctx_pct}%"))
+        line4.append(_item(COLORS["ctx"], ICONS["context"], "Context", ctx_val))
 
     # Line Health: Version + Claude Status (appears after Codex, or in place of
     # it). Last Action moved to the top row alongside Project.
@@ -2326,6 +2350,9 @@ def _run() -> None:
 
     # Line Usage: Subscription + usage stats
     line_usage: list[str] = []
+    # One label width for the Claude and Codex usage lines. The per-model
+    # label comes from the API, so it sets the width when it is the longest.
+    label_w = 1 + max(display_width(n) for n in ("Session", "Weekly", "Opus", (usage or {}).get("scoped_label") or ""))
     if STATUSLINE_CONFIG["subscription_type"]:
         sub_name, sub_icon, sub_color = _detect_subscription(usage)
         line_usage.append(f"{COLORS[sub_color]}{sub_icon} {sub_name}{RESET}")
@@ -2348,21 +2375,21 @@ def _run() -> None:
                 sr = usage.get("session_reset", "")
                 if sr and sr != "null":
                     line_usage.append(
-                        f"{COLORS['session_usage']}{ICONS['duration']} Session: {sp:>3}% "
+                        f"{COLORS['session_usage']}{ICONS['duration']} {_usage_label('Session', label_w)} {sp:>3}% "
                         f"{COLORS['reset_time']}{ICONS['reset']} {sr}{RESET}")
                 else:
                     line_usage.append(
-                        f"{COLORS['session_usage']}{ICONS['duration']} Session: {sp:>3}%{RESET}")
+                        f"{COLORS['session_usage']}{ICONS['duration']} {_usage_label('Session', label_w)} {sp:>3}%{RESET}")
             wp = usage.get("weekly_pct")
             if wp and wp != "null":
                 wr = usage.get("weekly_reset", "")
                 if wr and wr != "null":
                     line_usage.append(
-                        f"{COLORS['weekly_usage']}{ICONS['week']} Weekly: {wp:>3}% "
+                        f"{COLORS['weekly_usage']}{ICONS['week']} {_usage_label('Weekly', label_w)} {wp:>3}% "
                         f"{COLORS['reset_time']}{ICONS['reset']} {wr}{RESET}")
                 else:
                     line_usage.append(
-                        f"{COLORS['weekly_usage']}{ICONS['week']} Weekly: {wp:>3}%{RESET}")
+                        f"{COLORS['weekly_usage']}{ICONS['week']} {_usage_label('Weekly', label_w)} {wp:>3}%{RESET}")
             # Per-model weekly cap, right after the all-models weekly it sits
             # under. Label comes from the API (currently "Fable"), so a
             # different scoped model renders itself without a code change.
@@ -2372,15 +2399,15 @@ def _run() -> None:
                 s_reset = usage.get("scoped_reset", "")
                 if s_reset and s_reset != "null":
                     line_usage.append(
-                        f"{COLORS['scoped_usage']}{ICONS['model']} {slabel}: {sp_pct:>3}% "
+                        f"{COLORS['scoped_usage']}{ICONS['model']} {_usage_label(slabel, label_w)} {sp_pct:>3}% "
                         f"{COLORS['reset_time']}{ICONS['reset']} {s_reset}{RESET}")
                 else:
                     line_usage.append(
-                        f"{COLORS['scoped_usage']}{ICONS['model']} {slabel}: {sp_pct:>3}%{RESET}")
+                        f"{COLORS['scoped_usage']}{ICONS['model']} {_usage_label(slabel, label_w)} {sp_pct:>3}%{RESET}")
             op = usage.get("opus_pct")
             if op and op != "null" and op != "0":
                 line_usage.append(
-                    f"{COLORS['opus_usage']}{ICONS['model']} Opus: {op:>3}%{RESET}")
+                    f"{COLORS['opus_usage']}{ICONS['model']} {_usage_label('Opus', label_w)} {op:>3}%{RESET}")
         # Extra usage (independent of rate-limit plan type)
         if not usage.get("is_foundry"):
             es = usage.get("extra_spent")
@@ -2407,21 +2434,21 @@ def _run() -> None:
             sr = codex_usage.get("session_reset", "")
             if sr and sr != "null":
                 line_codex.append(
-                    f"{COLORS['codex_session']}{ICONS['duration']} Session: {sp:>3}% "
+                    f"{COLORS['codex_session']}{ICONS['duration']} {_usage_label('Session', label_w)} {sp:>3}% "
                     f"{COLORS['reset_time']}{ICONS['reset']} {sr}{RESET}")
             else:
                 line_codex.append(
-                    f"{COLORS['codex_session']}{ICONS['duration']} Session: {sp:>3}%{RESET}")
+                    f"{COLORS['codex_session']}{ICONS['duration']} {_usage_label('Session', label_w)} {sp:>3}%{RESET}")
         wp = codex_usage.get("weekly_pct")
         if wp and wp != "null":
             wr = codex_usage.get("weekly_reset", "")
             if wr and wr != "null":
                 line_codex.append(
-                    f"{COLORS['codex_weekly']}{ICONS['week']} Weekly: {wp:>3}% "
+                    f"{COLORS['codex_weekly']}{ICONS['week']} {_usage_label('Weekly', label_w)} {wp:>3}% "
                     f"{COLORS['reset_time']}{ICONS['reset']} {wr}{RESET}")
             else:
                 line_codex.append(
-                    f"{COLORS['codex_weekly']}{ICONS['week']} Weekly: {wp:>3}%{RESET}")
+                    f"{COLORS['codex_weekly']}{ICONS['week']} {_usage_label('Weekly', label_w)} {wp:>3}%{RESET}")
 
     # --- User addons: assemble cells, inject append-mode into existing rows ---
     addon_row_items, addon_append_items = _assemble_addon_cells(ADDONS, values_by_id)
@@ -2439,8 +2466,8 @@ def _run() -> None:
     all_lines = [line1, line2, line3, line4, line_k8s, line_usage, line_codex, line_health]
     all_widths = [[display_width(item) for item in items] for items in all_lines]
 
-    # line2's second field (Last Action) and line_health's Claude Status are
-    # excluded from column-width aggregation so their variable-length text
+    # line2's second field (Last Action), line4's Context and line_health's
+    # Claude Status are excluded from column-width aggregation so their variable-length text
     # doesn't stretch columns on the rows below or above (Status). line2's
     # Project still contributes to col1 so the project label aligns with
     # Dir/Elapsed/etc.
@@ -2449,11 +2476,14 @@ def _run() -> None:
     for i, widths in enumerate(all_widths):
         is_line_health = i == len(all_widths) - 1
         is_line2 = i == 1
+        # Context is the Session row's last cell, and with "(Compact ...)" it
+        # can be about 48 columns, which would widen column 2 of every row.
+        is_line4 = i == 3
         if is_line_health:
             continue
         if len(widths) > 0:
             max_col1 = max(max_col1, widths[0])
-        if len(widths) > 1 and not is_line2:
+        if len(widths) > 1 and not is_line2 and not is_line4:
             max_col2 = max(max_col2, widths[1])
 
     # Addon rows contribute their first cell to col1 (like line2) so labels

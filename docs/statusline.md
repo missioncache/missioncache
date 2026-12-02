@@ -12,9 +12,9 @@ The full install turns it on. It refreshes on every Claude Code prompt.
 |---|---|
 | **Project** | The loaded project and its progress (`[3/8]`, or `[TBD]` with no real tasks yet), when its context was saved, `⤵ Fork of: <parent>` on a fork (with the parent's own parent in gray when the parent is a fork too), and your last prompt time. |
 | **Location** | The folder, the git branch (green when clean, yellow when there are changes), and the open PR for the branch. |
-| **Session** | How long this session has run, and how many edits Claude made. |
+| **Session** | How long this session has run, and how full the context window is, with the tokens in use and the window size: `19% (190K/1M)`. |
 | **Metrics** | The model, the effort level, and `Fast mode activated` when fast mode is on. |
-| **Context** | Your kubectl context (only if `kubectl` is installed), tokens used, and how full the context window is. |
+| **Context** | Your kubectl context (only if `kubectl` is installed) and the tokens used this session. |
 | **Usage** | Your plan, and session and weekly usage with reset times. A model's own weekly limit and extra credits spent, when that setting is on. |
 | **Codex** | Codex plan and usage. Only when Codex is installed. |
 | **Vitals** | Your Claude Code version and any newer one, `MissionCache update available` when there is one, and Claude's service status. |
@@ -104,8 +104,6 @@ The command prints plain text, or JSON like `{"value": "3", "color": "health_ok"
 **No statusline at all.** Run `which missioncache-statusline`. If it prints nothing, run `uvx missioncache-install --statusline`. `statusLine.command` in `~/.claude/settings.json` should be `missioncache-statusline` (on Windows, the full path). Test it with `echo '{}' | missioncache-statusline`. Errors go to `~/.claude/logs/statusline-errors.log`.
 
 **The project is missing.** Run `/missioncache:load <project>` in that session.
-
-**Edits stays at 0.** The count comes through the dashboard. Run `missioncache-dashboard status` and start it if it is not running.
 
 **A line stays blank.** Set `MISSIONCACHE_STATUSLINE_DEBUG=1` and read the debug log to see what Claude Code sent.
 

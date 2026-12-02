@@ -336,14 +336,14 @@ MissionCache hooks can talk to the dashboard via `/api/hooks/*` endpoints. Three
 
 - `/api/hooks/project` sets a session's project. No slash command calls it any more, because the MCP server writes the binding itself. It stays for scripts and older installs.
 - The MissionCache MCP server fires `/api/hooks/task-created` internally whenever a task-creation tool runs, so the dashboard syncs immediately instead of waiting up to 60s.
-- `missioncache-install` wires `/api/hooks/edit-count` into `~/.claude/settings.json` as a `PostToolUse` HTTP hook with matcher `Edit|Write|NotebookEdit` whenever the dashboard component is installed. That is what populates the statusline edit counter.
+- `/api/hooks/edit-count` fed the statusline's Edits cell, which is gone. Kept only so an install that has not run `--update` yet gets no error from its old hook. `missioncache-install` no longer wires it and removes it on `--update`.
 
 `heartbeat` is exposed but not wired by the plugin - power users can optionally POST to it from their own `UserPromptSubmit` HTTP hook if they want a second redundant heartbeat path; the plugin already records heartbeats via its in-process subprocess hook, so this is a duplicate and most users should skip it.
 
 | Method | Path | Purpose |
 |--------|------|---------|
 | POST | `/api/hooks/heartbeat` | Record an activity heartbeat. Optional - power-user `UserPromptSubmit` HTTP hook wiring only; the plugin already records heartbeats via its subprocess hook. |
-| POST | `/api/hooks/edit-count` | Increment per-session edit count. Wired by `missioncache-install` as a `PostToolUse` HTTP hook (matcher `Edit\|Write\|NotebookEdit`) when the dashboard is installed. Feeds the statusline edit counter. |
+| POST | `/api/hooks/edit-count` | Increment per-session edit count. Nothing reads it now. Kept only so an install that has not run `--update` yet gets no error from its old hook. `missioncache-install` no longer wires it and removes it on `--update`. |
 | POST | `/api/hooks/task-created` | Trigger an immediate SQLite → DuckDB sync. Called internally by the MissionCache MCP server after `create_task` and `create_missioncache_files`. |
 | POST | `/api/hooks/action` | Record current tool action for tab title display. |
 | POST | `/api/hooks/project` | Set the active project for a session. Kept for scripts and older installs. The MCP server now writes the binding itself. |

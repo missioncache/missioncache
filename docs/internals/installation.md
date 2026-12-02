@@ -182,10 +182,6 @@ missioncache-dashboard install-service    # launchd on macOS, systemd on Linux
 # statusline from using it, put this in ~/.claude/missioncache-dashboard-config.json:
 #   {"statusline": {"usage_api": false}}
 
-# Edit-count hook (optional, feeds the statusline edit counter)
-# Add a PostToolUse HTTP hook in ~/.claude/settings.json pointing at
-# http://localhost:8787/api/hooks/edit-count with matcher "Edit|Write|NotebookEdit"
-
 # Rules (copy the plugin-shipped rule files into ~/.claude/rules/)
 # File a copy of the repo's rules/*.md with a leading "<!-- missioncache-plugin:managed -->"
 # comment so SessionStart refreshes them correctly.

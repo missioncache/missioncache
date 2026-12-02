@@ -221,7 +221,7 @@ class TestInstallDashboardWindows:
             installers, "_pipx_install", lambda pkg: order.append("install")
         )
         monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: True)
-        monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
+        monkeypatch.setattr(installers.settings, "remove_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         installers.install_dashboard(_make_ctx())
         assert order == ["stop", "install"]
@@ -233,7 +233,7 @@ class TestInstallDashboardWindows:
         monkeypatch.setattr(installers, "_clear_dashboard_processes", lambda *a, **k: ("clear", []))
         monkeypatch.setattr(installers, "_pipx_install", lambda pkg: None)
         monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: False)
-        monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
+        monkeypatch.setattr(installers.settings, "remove_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         ctx = _make_ctx(skip_service=False)
         installers.install_dashboard(ctx)
@@ -311,7 +311,7 @@ class TestInstallDashboardWindows:
 
         monkeypatch.setattr(installers, "_pipx_install", flaky_install)
         monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: True)
-        monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
+        monkeypatch.setattr(installers.settings, "remove_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         installers.install_dashboard(_make_ctx())
         assert len(attempts) == 2
@@ -368,7 +368,7 @@ class TestInstallDashboardWindows:
             lambda *a, **k: ("clear", [(5, "dash.exe")]),
         )
         monkeypatch.setattr(installers, "_pipx_install", lambda pkg: None)
-        monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
+        monkeypatch.setattr(installers.settings, "remove_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         installers.install_dashboard(_make_ctx(skip_service=True))
         assert any("not restarted" in w for w in seen["warn"])
@@ -382,7 +382,7 @@ class TestInstallDashboardWindows:
         )
         monkeypatch.setattr(installers, "_pipx_install", lambda pkg: None)
         monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: True)
-        monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
+        monkeypatch.setattr(installers.settings, "remove_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         installers.install_dashboard(_make_ctx(skip_service=False))
         assert probed == []
@@ -402,7 +402,7 @@ class TestUnknownAndPollPaths:
             installers, "_pipx_install", lambda pkg: installed.append(pkg)
         )
         monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: True)
-        monkeypatch.setattr(installers.settings, "ensure_edit_count_hook", lambda: False)
+        monkeypatch.setattr(installers.settings, "remove_edit_count_hook", lambda: False)
         monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
         installers.install_dashboard(_make_ctx())
         assert installed == ["missioncache-dashboard"]
@@ -507,3 +507,29 @@ class TestRunExtraEnv:
             [sys.executable, "-c", "import os; print(os.environ['MC_INHERITED_Z'])"],
         )
         assert result.stdout.strip() == "still-there"
+
+
+def test_a_dashboard_update_removes_the_old_edit_count_hook(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The statusline no longer shows an edit count, so an update takes the
+    hook an older install wired out of settings.json and leaves other hooks."""
+    import json
+
+    from missioncache_install import settings
+
+    _capture_ui(monkeypatch)
+    settings.SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    settings.SETTINGS_FILE.write_text(json.dumps({"hooks": {"PostToolUse": [
+        {"matcher": settings.EDIT_COUNT_MATCHER, "hooks": [
+            {"type": "http", "url": settings.EDIT_COUNT_URL},
+            {"type": "command", "command": "my-own-hook"},
+        ]},
+    ]}}))
+    monkeypatch.setattr(installers, "_clear_dashboard_processes", lambda *a, **k: ("clear", []))
+    monkeypatch.setattr(installers, "_pipx_install", lambda pkg: None)
+    monkeypatch.setattr(installers, "_register_dashboard_service", lambda port: True)
+    monkeypatch.setattr(installers.state, "record_component", lambda *a, **k: None)
+
+    installers.install_dashboard(_make_ctx(updating=True))
+
+    hooks = json.loads(settings.SETTINGS_FILE.read_text())["hooks"]["PostToolUse"][0]["hooks"]
+    assert hooks == [{"type": "command", "command": "my-own-hook"}]

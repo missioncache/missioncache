@@ -514,7 +514,7 @@ def _report_windows_dashboard_failure() -> None:
 def install_dashboard(ctx: InstallContext) -> None:
     """Install missioncache-dashboard and register it as a background service.
 
-    Also wires the PostToolUse edit-count HTTP hook that the statusline needs.
+    Also removes the edit-count hook an older install wired into settings.json.
 
     On Windows the running dashboard is stopped first: it runs out of the very
     tool directory the upgrade must replace, and Windows cannot delete a
@@ -593,8 +593,10 @@ def install_dashboard(ctx: InstallContext) -> None:
         ui.detail("Skipping service registration (--no-service)")
     elif not _register_dashboard_service(ctx.port):
         ctx.needs_action["dashboard"] = "not running, register it with: missioncache-dashboard install-service"
-    if settings.ensure_edit_count_hook():
-        ui.detail("Wired PostToolUse edit-count HTTP hook")
+    # The statusline no longer shows an edit count, so the hook that fed it
+    # comes out of settings.json on install and on every --update.
+    if settings.remove_edit_count_hook():
+        ui.detail("Removed the edit-count hook (the statusline no longer counts edits)")
     state.record_component(
         "dashboard",
         {

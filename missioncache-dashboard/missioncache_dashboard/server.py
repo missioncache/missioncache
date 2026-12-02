@@ -2850,6 +2850,10 @@ async def hook_heartbeat(body: dict):
 async def hook_edit_count(body: dict):
     """HTTP hook: increment edit count on PostToolUse for Edit/Write/NotebookEdit.
 
+    Nothing reads the count any more: the statusline dropped its Edits cell,
+    and missioncache-install removes this hook on --update. Kept for one more
+    release so an install that has not updated yet gets no error. Remove after.
+
     Writes to both hooks-state DB and legacy file (dual-write for Phase 1).
     """
     tool_name = body.get("tool_name", "")

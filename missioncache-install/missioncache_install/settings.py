@@ -83,30 +83,6 @@ def unset_statusline() -> None:
     save(settings)
 
 
-def ensure_edit_count_hook(url: str = EDIT_COUNT_URL) -> bool:
-    """Wire the PostToolUse Edit|Write|NotebookEdit -> URL HTTP hook.
-
-    Idempotent: returns True if a new entry was added, False if already present.
-    """
-    settings = load()
-    hooks = settings.setdefault("hooks", {})
-    post = hooks.setdefault("PostToolUse", [])
-    for entry in post:
-        if entry.get("matcher") != EDIT_COUNT_MATCHER:
-            continue
-        for h in entry.get("hooks", []):
-            if h.get("type") == "http" and h.get("url") == url:
-                return False  # already wired
-        entry.setdefault("hooks", []).append({"type": "http", "url": url})
-        save(settings)
-        return True
-    post.append(
-        {"matcher": EDIT_COUNT_MATCHER, "hooks": [{"type": "http", "url": url}]}
-    )
-    save(settings)
-    return True
-
-
 def remove_edit_count_hook(url: str = EDIT_COUNT_URL) -> bool:
     """Remove the edit-count hook entry. Returns True if something was removed."""
     settings = load()

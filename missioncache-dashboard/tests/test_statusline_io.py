@@ -649,26 +649,24 @@ class TestUpdateSessionState:
         finally:
             conn.close()
 
-        edit_count, last_prompt_at, action = mod.update_session_state(
+        last_prompt_at, action = mod.update_session_state(
             "sess-1", 42, "↑1/↓2"
         )
 
-        assert edit_count == 7
         assert last_prompt_at == "2025-01-02T14:05:00"
         assert action == "Editing foo.py"
 
     def test_new_session_gets_safe_defaults(self, tmp_path, monkeypatch):
         self._make_db(tmp_path, monkeypatch)
-        edit_count, last_prompt_at, action = mod.update_session_state(
+        last_prompt_at, action = mod.update_session_state(
             "brand-new", 10, "0"
         )
-        assert edit_count == 0
         assert last_prompt_at == ""
         assert action == "Claude Code"
 
     def test_no_session_id_returns_defaults(self, tmp_path, monkeypatch):
         self._make_db(tmp_path, monkeypatch)
-        assert mod.update_session_state("", 0, "0") == (0, "", "Claude Code")
+        assert mod.update_session_state("", 0, "0") == ("", "Claude Code")
 
 
 # ── get_addon_value (cache + run_cmd) ────────────────────────────────────
@@ -983,12 +981,82 @@ class TestUsageApiOffRender:
         assert "Session:" in out and "40%" in out
         assert "Weekly:" in out and "12%" in out
 
+    def test_session_and_weekly_percentages_line_up(self, tmp_path):
+        """Each usage cell puts its percentage at the same offset from the start
+        of its label, so cells stacked under each other line up."""
+        out, _ = self._render(tmp_path, usage_api=False)
+        offsets = {label: out[out.index(label):].index("%") for label in ("Session:", "Weekly:")}
+        assert offsets["Session:"] == offsets["Weekly:"]
+
     @pytest.mark.skipif(sys.platform != "darwin", reason="the sign-in is in the Keychain on macOS only")
     def test_off_never_asks_the_keychain(self, tmp_path):
         _, asked_when_on = self._render(tmp_path, usage_api=True)
         assert asked_when_on, "the stand-in must see the read, or the next line proves nothing"
         _, asked_when_off = self._render(tmp_path, usage_api=False)
         assert not asked_when_off
+
+
+class TestUsageAndContextText:
+    """The usage percentages line up when the lines sit under each other, and
+    the context cell says how big the window is when Claude Code sends it."""
+
+    def test_usage_labels_share_one_width(self):
+        widths = {mod.display_width(mod._usage_label(n, 9)) for n in ("Session", "Weekly", "Opus", "Fable")}
+        assert widths == {9}
+
+    @pytest.mark.parametrize("size, shown", [(200_000, "200K"), (1_000_000, "1M"), (128_000, "128K"), (190_000, "190K"), (850, "850"), (999_500, "1.0M"), (1_500_000, "1.5M")])
+    def test_window_size_reads_the_way_people_say_it(self, size, shown):
+        assert mod._fmt_window(size) == shown
+
+    def _render(self, tmp_path, context_window):
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True, exist_ok=True)
+        (home / ".claude" / "missioncache-dashboard-config.json").write_text(
+            json.dumps({"statusline": {"usage_api": False}}))
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), NO_COLOR="1")
+        stdin = json.dumps({
+            "session_id": "t", "model": {"display_name": "Opus"},
+            "workspace": {"current_dir": os.getcwd()},
+            "cost": {"total_duration_ms": 1000},
+            "context_window": context_window,
+            # A usage row with three cells, so a too-wide column 2 shows.
+            "rate_limits": {
+                "five_hour": {"used_percentage": 40, "resets_at": 1900000000},
+                "seven_day": {"used_percentage": 12, "resets_at": 1900000000},
+            },
+        })
+        code = "import missioncache_dashboard.statusline as s; s.main()"
+        return subprocess.run([sys.executable, "-c", code], input=stdin,
+                              capture_output=True, text=True, env=env).stdout
+
+    def test_context_shows_the_window_size(self, tmp_path):
+        out = self._render(tmp_path, {"used_percentage": 18, "context_window_size": 1_000_000})
+        assert "Context: 18% of 1M" in out
+
+    def test_context_shows_the_tokens_in_use(self, tmp_path):
+        out = self._render(tmp_path, {
+            "used_percentage": 19, "context_window_size": 1_000_000,
+            "current_usage": {"input_tokens": 300, "cache_creation_input_tokens": 9_700,
+                              "cache_read_input_tokens": 180_000, "output_tokens": 0},
+        })
+        assert "Context: 19% (190K/1M)" in out
+
+    def test_a_long_context_cell_does_not_widen_the_other_rows(self, tmp_path):
+        """The Context cell with its compact warning is much wider than any
+        other second cell. It sits last in its row, so it must not set the
+        second column's width for the rows above and below it."""
+        short = self._render(tmp_path, {"used_percentage": 10, "context_window_size": 1_000_000})
+        long = self._render(tmp_path, {"used_percentage": 72, "context_window_size": 1_000_000,
+                                       "current_usage": {"input_tokens": 720_000}})
+        assert "(Compact recommended)" in long
+        width = lambda out: max(mod.display_width(line) for line in out.splitlines()
+                                if "Context:" not in line)
+        assert width(long) == width(short)
+
+    def test_context_without_a_size_makes_none_up(self, tmp_path):
+        out = self._render(tmp_path, {"used_percentage": 18})
+        assert "Context: 18%" in out
+        assert "18% of" not in out
 
 
 class TestOptionsFlag:

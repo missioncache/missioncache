@@ -131,47 +131,6 @@ def test_enable_and_disable_plugin_roundtrip(isolated_home: Path) -> None:
         "disable_plugin should remove the plugin entry entirely"
 
 
-def test_ensure_edit_count_hook_is_idempotent(isolated_home: Path) -> None:
-    """Calling ensure_edit_count_hook twice wires the hook only once."""
-    assert settings.ensure_edit_count_hook() is True, \
-        "First call should report a change"
-    assert settings.ensure_edit_count_hook() is False, \
-        "Second call should be a no-op"
-
-    data = json.loads(settings.SETTINGS_FILE.read_text())
-    matching_hooks = [
-        h for entry in data["hooks"]["PostToolUse"]
-        if entry.get("matcher") == settings.EDIT_COUNT_MATCHER
-        for h in entry["hooks"]
-        if h.get("type") == "http" and h.get("url") == settings.EDIT_COUNT_URL
-    ]
-    assert len(matching_hooks) == 1, \
-        "Hook should appear exactly once after two calls"
-
-
-def test_ensure_edit_count_hook_preserves_existing_matcher(isolated_home: Path) -> None:
-    """If a matcher entry already exists, the URL is appended to its hooks list."""
-    settings.SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    settings.SETTINGS_FILE.write_text(json.dumps({
-        "hooks": {
-            "PostToolUse": [
-                {"matcher": settings.EDIT_COUNT_MATCHER, "hooks": [
-                    {"type": "http", "url": "http://example.com/other"}
-                ]}
-            ]
-        }
-    }))
-
-    assert settings.ensure_edit_count_hook() is True
-
-    data = json.loads(settings.SETTINGS_FILE.read_text())
-    urls = [h["url"] for h in data["hooks"]["PostToolUse"][0]["hooks"]]
-    assert "http://example.com/other" in urls, \
-        "Existing unrelated hook must be preserved"
-    assert settings.EDIT_COUNT_URL in urls, \
-        "Our URL must be added to the existing matcher"
-
-
 def test_remove_edit_count_hook_preserves_others(isolated_home: Path) -> None:
     """Removing edit-count keeps any other HTTP hooks on the same matcher."""
     settings.SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -196,7 +155,11 @@ def test_remove_edit_count_hook_preserves_others(isolated_home: Path) -> None:
 
 def test_remove_edit_count_hook_empty_matcher_removes_entry(isolated_home: Path) -> None:
     """If removing leaves a matcher with no hooks, the whole entry is dropped."""
-    settings.ensure_edit_count_hook()
+    settings.SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    settings.SETTINGS_FILE.write_text(json.dumps({"hooks": {"PostToolUse": [
+        {"matcher": settings.EDIT_COUNT_MATCHER,
+         "hooks": [{"type": "http", "url": settings.EDIT_COUNT_URL}]},
+    ]}}))
     settings.remove_edit_count_hook()
     data = json.loads(settings.SETTINGS_FILE.read_text())
     assert data["hooks"]["PostToolUse"] == [], \
