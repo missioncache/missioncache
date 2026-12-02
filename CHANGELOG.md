@@ -8,6 +8,7 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- After `/missioncache:load` with no name, the session takes the project's name when you pick it, not one prompt later. (plugin, missioncache-db, mcp-missioncache)
 - On Windows, a closed session no longer gets notifications or the lead role after another program takes its process id. (missioncache-db, plugin)
 - The dashboard now refuses requests from other websites, so a page you visit can no longer change a project. (missioncache-dashboard)
 - A new install asks before the statusline uses your Claude sign-in for the Fable weekly limit and extra credits. Existing installs are unchanged. (missioncache-install, missioncache-dashboard)

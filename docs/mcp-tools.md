@@ -681,9 +681,9 @@ Thin wrappers over `missioncache_db.lead_board`. The MissionCache mod calls them
 
 **When to use:** Never by hand. The mod calls it in every session when the session's state changes.
 
-**Parameters:** `state: str` (`working`, `idle`, `needs_you`, `compacting`), then optional `needs_reason`, `prompt`, `now`, `context_pct`, `cost_usd`, `turns_today`, `last_answer`, `last_turn_ms`, and `compacted: bool = False`. The session is the caller's own, resolved from `CLAUDE_CODE_SESSION_ID`.
+**Parameters:** `state: str` (`working`, `idle`, `needs_you`, `compacting`), then optional `needs_reason`, `prompt`, `now`, `context_pct`, `cost_usd`, `turns_today`, `last_answer`, `last_turn_ms`, `compacted: bool = False`, and `applied_title`: the title the mod just gave the session with `/rename`. The session is the caller's own, resolved from `CLAUDE_CODE_SESSION_ID`.
 
-**Returns:** `{"success": True}`. Free text is cleaned of control and format characters and clipped before it is stored, in the local `hooks-state.db` only. A bad state or a cost that is not a finite number is a validation error.
+**Returns:** `{"success": True}`, with `title_recorded` when `applied_title` was sent: true when it is the title the session should carry, so it was recorded as applied. Free text is cleaned of control and format characters and clipped before it is stored, in the local `hooks-state.db` only. A bad state or a cost that is not a finite number is a validation error.
 
 ### `get_lead_board`
 
