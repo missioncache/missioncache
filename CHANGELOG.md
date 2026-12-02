@@ -8,9 +8,13 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-02.1
+
 - On Windows, `--update` no longer breaks a MissionCache tool that a program is running, such as the MCP server Codex uses. It leaves it and says what to close. (missioncache-install)
 - The statusline's usage percentages and reset times line up under each other. (missioncache-dashboard)
 - Context replaces Edits in the statusline and shows tokens in use and the window size, like "19% (190K/1M)". `--update` removes the edit-count hook. (missioncache-dashboard, missioncache-install)
+
+Published package versions: missioncache-dashboard 1.0.34, missioncache-install 1.0.33. Claude Code plugin 1.0.52. missioncache-db, mcp-missioncache and missioncache-auto are unchanged.
 
 ## 2026-12-02
 
