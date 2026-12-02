@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-02
+
 - After `/missioncache:load` with no name, the session takes the project's name when you pick it, not one prompt later. (plugin, missioncache-db, mcp-missioncache)
 - On Windows, a closed session no longer gets notifications or the lead role after another program takes its process id. (missioncache-db, plugin)
 - The dashboard now refuses requests from other websites, so a page you visit can no longer change a project. (missioncache-dashboard)
@@ -18,6 +20,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 - A parallel run no longer deletes work an earlier run left in a worktree or on its branch. It stops and names it. (missioncache-auto)
 - Saving a dashboard setting no longer writes the other settings' defaults into the file, or replaces a settings file it cannot read. (missioncache-dashboard)
 - Uninstalling the statusline leaves a status line command that is not MissionCache's. (missioncache-install)
+
+Published package versions: missioncache-db 1.0.41, mcp-missioncache 1.0.50, missioncache-auto 1.0.9, missioncache-dashboard 1.0.33, missioncache-install 1.0.32. Claude Code plugin 1.0.51.
 
 ## 2026-12-01.3
 
