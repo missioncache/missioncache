@@ -355,6 +355,15 @@ class ParallelRunner:
                     "to worktree-isolated workers - proceeding anyway."
                 )
 
+            # Creating the worktrees replaces what an earlier run left in
+            # them. Checked here, before any state or dashboard record exists.
+            leftovers = WorktreeManager(
+                self.project_root, self.task_name, self.config.max_workers
+            ).leftover_work()
+            if leftovers:
+                self.display.error(leftovers)
+                return 3
+
         # Multiple auto-committing workers in one shared checkout race on
         # `git add -A`/commit and can scramble or lose each other's work.
         # Worktrees are the default guard; if the user opted out on a git repo,

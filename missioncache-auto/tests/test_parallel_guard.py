@@ -29,6 +29,7 @@ def _guard_runner(project_root, **config_kwargs):
     """A ParallelRunner with just the attributes the guard helpers touch."""
     runner = ParallelRunner.__new__(ParallelRunner)
     runner.project_root = project_root
+    runner.task_name = "sample"
     runner.config = Config(**config_kwargs)
     runner.display = MagicMock()
     return runner
@@ -248,3 +249,19 @@ def test_answering_no_at_a_terminal_still_exits_0(tmp_path, monkeypatch):
 def test_yes_flag_reaches_the_config(monkeypatch):
     args = _parse(monkeypatch, ["missioncache-auto", "my-task", "--yes"])
     assert _config_from_args(args).assume_yes is True
+
+
+def test_preflight_refuses_when_an_earlier_run_left_work(tmp_path):
+    """Checked with the other refusals, before the run records any state, so a
+    refused run leaves no half-started execution behind."""
+    from missioncache_auto.worktree import WorktreeManager
+
+    _init_git_repo(tmp_path)
+    wt = WorktreeManager(tmp_path, "sample", num_workers=1).create_worktrees()[0]
+    (wt / "app.py").write_text("uncommitted work\n")
+    runner = _guard_runner(tmp_path, use_worktrees=True, auto_commit=True, max_workers=1)
+
+    assert runner._preflight_refusals(is_git_repo=True) == 3
+
+    assert str(wt) in runner.display.error.call_args[0][0]
+    assert (wt / "app.py").read_text() == "uncommitted work\n"

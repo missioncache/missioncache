@@ -60,17 +60,26 @@ class WorktreeManager:
 
         Returns:
             Mapping of worker_id -> worktree_path
+
+        Raises:
+            RuntimeError: an earlier run left work in a worktree. Checked for
+                every worker before anything is created or removed.
         """
         result: dict[int, Path] = {}
+
+        leftovers = self.leftover_work()
+        if leftovers:
+            raise RuntimeError(leftovers)
 
         for worker_id in range(self.num_workers):
             wt_path = self._worktree_path(worker_id)
             branch = self._branch_name(worker_id)
 
-            # Clean up stale worktree from interrupted run
+            # Left by an interrupted run, and leftover_work found nothing in
+            # it that would be lost. The branch can outlive its folder.
             if wt_path.exists():
                 self._remove_worktree(wt_path)
-                self._delete_branch(branch, force=True)
+            self._delete_branch(branch, force=True)
 
             wt_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -92,6 +101,103 @@ class WorktreeManager:
             result[worker_id] = wt_path
 
         return result
+
+    def leftover_work(self) -> str | None:
+        """What an earlier run left that ``create_worktrees`` would delete, as
+        a message for the user, or None. Looks at every worker and changes
+        nothing, so a caller can refuse before it starts anything."""
+        kept = []
+        for worker_id in range(self.num_workers):
+            wt_path = self._worktree_path(worker_id)
+            branch = self._branch_name(worker_id)
+            what = self._left_behind(wt_path, branch)
+            if what:
+                kept.append((wt_path, branch, what))
+        if not kept:
+            return None
+        lines = ["An earlier run left work that this run would delete:"]
+        lines += [f"  {path} (branch {branch}): {what}" for path, branch, what in kept]
+        lines += [
+            "Keep what you need first: commit it in that folder and merge the branch",
+            "into yours, or copy the files out. Then remove the leftovers and run again:",
+        ]
+        for path, branch, _ in kept:
+            if (path / ".git").exists():
+                lines.append(f"  git worktree remove '{path}'")
+            elif path.exists():
+                lines.append(f"  delete the folder '{path}' yourself, it is not a git worktree any more")
+            if self._tip(f"refs/heads/{branch}", self.project_root):
+                lines.append(f"  git branch -d '{branch}'")
+        lines.append("Git refuses these while work is unsaved. `--force` and `-D` throw the work away.")
+        return "\n".join(lines)
+
+    def _left_behind(self, wt_path: Path, branch: str) -> str | None:
+        """What an earlier run left here that removing the folder and the
+        branch would destroy, or None when both are safe to replace. Anything
+        git cannot check counts as work: the removal uses --force."""
+        is_worktree = (wt_path / ".git").exists()
+        if is_worktree:
+            uncommitted = self._uncommitted(wt_path)
+            if uncommitted is None:
+                return "git could not check it"
+            if uncommitted:
+                return "uncommitted changes"
+        elif wt_path.is_dir() and any(
+            not (entry.is_file() and entry.name.startswith(".env"))
+            for entry in wt_path.iterdir()
+        ):
+            return "files in a folder that is no longer a git worktree"
+
+        refs = [(f"refs/heads/{branch}", self.project_root)]
+        if is_worktree:
+            refs.append(("HEAD", wt_path))  # a detached HEAD is on no branch
+        for ref, cwd in refs:
+            tip = self._tip(ref, cwd)
+            if tip is None:
+                return "git could not check it"
+            if tip and (unsaved := self._on_no_other_branch(tip, branch)) is not False:
+                return "git could not check it" if unsaved is None else "commits that are on no other branch"
+        return None
+
+    def _git(self, *args: str, cwd: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["git", *args], cwd=cwd, capture_output=True,
+            text=True, encoding="utf-8", errors="replace",
+        )
+
+    def _tip(self, ref: str, cwd: Path) -> str | None:
+        """The commit ``ref`` points at, "" when there is no such ref, or None
+        when git cannot say."""
+        result = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", cwd=cwd)
+        if result.returncode == 0:
+            return result.stdout.strip()
+        return "" if result.returncode == 1 else None
+
+    def _on_no_other_branch(self, commit: str, branch: str) -> bool | None:
+        """Whether deleting ``branch`` would leave ``commit`` on no branch.
+        None when git cannot say."""
+        merged = self._git("merge-base", "--is-ancestor", commit, "HEAD", cwd=self.project_root)
+        if merged.returncode == 0:
+            return False
+        if merged.returncode != 1:
+            return None
+        holders = self._git(
+            "for-each-ref", "--format=%(refname:short)", "--contains", commit, "refs/heads/",
+            cwd=self.project_root,
+        )
+        if holders.returncode != 0:
+            return None
+        return not any(name != branch for name in holders.stdout.split())
+
+    def _commits_ahead(self, base: str, branch: str) -> int:
+        """How many commits ``branch`` has that ``base`` does not."""
+        result = subprocess.run(
+            ["git", "log", f"{base}..{branch}", "--oneline"],
+            cwd=self.project_root,
+            capture_output=True,
+            text=True, encoding="utf-8", errors="replace",
+        )
+        return len(result.stdout.strip().splitlines())
 
     def _copy_env_files(self, worktree_path: Path) -> None:
         """Copy .env* files from project root to worktree."""
@@ -135,23 +241,14 @@ class WorktreeManager:
 
     def _merge_branch(self, info: WorktreeInfo, target_branch: str) -> dict:
         """Merge a single worktree branch into the target branch."""
-        # Check if branch has commits ahead
-        diff_result = subprocess.run(
-            ["git", "log", f"{target_branch}..{info.branch}", "--oneline"],
-            cwd=self.project_root,
-            capture_output=True,
-            text=True, encoding="utf-8", errors="replace",
-        )
-
-        if not diff_result.stdout.strip():
+        commit_count = self._commits_ahead(target_branch, info.branch)
+        if not commit_count:
             return {
                 "worker_id": info.worker_id,
                 "branch": info.branch,
                 "status": "no_changes",
                 "message": "No commits to merge",
             }
-
-        commit_count = len(diff_result.stdout.strip().splitlines())
 
         merge_result = subprocess.run(
             [
@@ -216,25 +313,26 @@ class WorktreeManager:
     def _is_worktree_dirty(self, path: Path) -> bool:
         """Whether a worktree has uncommitted changes, ignoring copied .env* files.
 
-        Worktree setup copies the project's .env* files into each worktree and
-        they are intentionally never committed, so they must not count as work
-        that needs preserving.
+        A worktree git cannot check counts as dirty: the caller removes clean
+        ones with --force.
         """
-        result = subprocess.run(
-            [
-                "git",
-                "status",
-                "--porcelain",
-                "--",
-                ":/",
-                ":(exclude,glob).env*",
-                ":(exclude,glob)**/.env*",
-            ],
-            cwd=path,
-            capture_output=True,
-            text=True, encoding="utf-8", errors="replace",
-        )
-        return bool(result.stdout.strip())
+        return self._uncommitted(path) != []
+
+    def _uncommitted(self, path: Path) -> list[str] | None:
+        """``git status`` lines for work in a worktree, or None when git
+        cannot say.
+
+        Worktree setup copies the project's root .env* files into each
+        worktree and they are intentionally never committed, so an untracked
+        one in the root is not work. A tracked .env file that was edited is.
+        """
+        result = self._git("status", "--porcelain", cwd=path)
+        if result.returncode != 0:
+            return None
+        return [
+            line for line in result.stdout.splitlines()
+            if line.strip() and not (line.startswith("?? .env") and "/" not in line[3:])
+        ]
 
     def _remove_worktree(self, path: Path) -> None:
         """Remove a git worktree."""

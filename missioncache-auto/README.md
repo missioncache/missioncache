@@ -68,6 +68,8 @@ On a git repository, parallel runs isolate each worker in its own worktree by de
 
 Worktrees branch from `HEAD`, so parallel runs also refuse (exit code 3) when the main checkout has uncommitted tracked changes - commit or stash them first, or pass `--no-worktree`. Untracked files only warn.
 
+A run also refuses (exit code 3) when an earlier run left work in a worktree or on its branch: uncommitted changes, commits that are on no other branch, or a folder git can no longer check. Save that work, remove the leftovers with the commands the message prints, and run again.
+
 ### Environment Variables
 
 | Variable | Description |
