@@ -4,6 +4,7 @@ description: Scan Claude Code changelog since installed version and suggest work
 argument-hint: "[--since VERSION]"
 allowed-tools: ["Bash", "Glob", "Read", "Write", "Edit", "AskUserQuestion", "Grep"]
 effort: high
+model: sonnet
 ---
 
 # What's New in Claude Code
