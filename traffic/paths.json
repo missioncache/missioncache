@@ -3036,5 +3036,19 @@
       "title": "/commits",
       "uniques": 1
     }
+  ],
+  "2026-12-03": [
+    {
+      "count": 6,
+      "path": "/missioncache/missioncache",
+      "title": "Overview",
+      "uniques": 6
+    },
+    {
+      "count": 4,
+      "path": "/missioncache/missioncache/blob/main/docs/terminal-panels.md",
+      "title": "/blob/main/docs/terminal-panels.md",
+      "uniques": 4
+    }
   ]
 }
