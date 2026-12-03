@@ -214,7 +214,7 @@ MissionCache is not the right answer for every workflow.
 
 - **PRD to task decomposition across many IDEs:** [Taskmaster AI](https://github.com/eyaltoledano/claude-task-master)
 - **Memory that outlives any single project:** [claude-mem](https://github.com/thedotmack/claude-mem) or [MemPalace](https://www.mempalace.tech/)
-- **A fresh context for every task:** [GSD / GSD-2](https://github.com/gsd-build/get-shit-done)
+- **A spec-first process with templates you can change:** [Spec Kit](https://github.com/github/spec-kit), which also works inside a MissionCache project
 - **A methodology that enforces TDD:** [Superpowers](https://github.com/obra/superpowers), which works inside a MissionCache project
 - **Zero-install multi-session orchestration with no state between runs:** [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams)
 
