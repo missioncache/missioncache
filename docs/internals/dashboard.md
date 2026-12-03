@@ -349,7 +349,7 @@ MissionCache hooks can talk to the dashboard via `/api/hooks/*` endpoints. Three
 | POST | `/api/hooks/project` | Set the active project for a session. Kept for scripts and older installs. The MCP server now writes the binding itself. |
 | POST | `/api/hooks/qa-review` | Mark QA review as suggested for a session. |
 | GET | `/api/hooks/term-session/{term_session_id}` | Resolve a terminal-emulator session ID to a Claude session ID. |
-| GET | `/api/hooks/session/{session_id}` | Read session state row (edit count, action, last prompt time, etc.). |
+| GET | `/api/hooks/session/{session_id}` | Read session state row (action, last prompt time, context, etc.). |
 
 All of these write to (or read from) `~/.claude/hooks-state.db`, a separate SQLite file from `tasks.db`. That file holds ephemeral per-session state that has a shorter lifetime than task tracking: `session_state`, `project_state`, `term_sessions`, `validation_state`, `guard_warned`. The statusline reads from it, the hooks write to it, and neither interacts with the main MissionCache task database.
 

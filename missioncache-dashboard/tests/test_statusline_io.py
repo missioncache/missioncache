@@ -611,8 +611,8 @@ class TestGetProjectInfo:
 
 
 class TestUpdateSessionState:
-    """One UPSERT+SELECT on the session_state row now returns edit_count, the
-    last-prompt timestamp, and the iTerm action together, so the render path
+    """One UPSERT+SELECT on the session_state row returns the last-prompt
+    timestamp and the iTerm action together, so the render path
     stops opening extra connections to the same row."""
 
     @staticmethod
@@ -634,7 +634,7 @@ class TestUpdateSessionState:
             conn.close()
         return db_path
 
-    def test_returns_edit_count_last_prompt_and_action(self, tmp_path, monkeypatch):
+    def test_returns_last_prompt_and_action(self, tmp_path, monkeypatch):
         import sqlite3
 
         db_path = self._make_db(tmp_path, monkeypatch)

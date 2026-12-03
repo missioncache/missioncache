@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- The statusline's Context cell is green while there is room, then yellow and orange as it fills, instead of gray. (missioncache-dashboard)
+
 ## 2026-12-02.1
 
 - On Windows, `--update` no longer breaks a MissionCache tool that a program is running, such as the MCP server Codex uses. It leaves it and says what to close. (missioncache-install)

@@ -16,8 +16,8 @@ The statusline is a 6- or 7-line block that renders below every Claude Code prom
 |------|-----------|---------------|
 | 1 | Project | Active MissionCache project name + `[completed/total]` progress bracket, with OSC 8 hyperlink to the dashboard. When the project is a fork, a `⤵ Fork of <parent>` cell follows, OSC 8-linked to the parent's dashboard modal; a cyan `● parent updated HH:MM` note appears when the parent (shared) context changed since this session last synced (driven by the shared-seen marker). The time is the change's local wall clock (`Jul 14 14:32`-style when not from today, matching the Last Action cell) - absolute, because the statusline only re-renders on conversation events. It clears when the session re-reads the parent (load, save-to-parent, or a direct parent digest read). Also shows "Last Action" time for the session. Empty if no MissionCache project. |
 | 2 | Dir | Current working directory, git branch + clean/dirty indicator, worktree annotation if applicable. |
-| 3 | Time | Elapsed session time, current date/time, edit count for the session. |
-| 4 | Metrics | Model name, tokens used, context window percentage with warning colors. Shows "Fast mode activated" if Claude Code fast mode is on. |
+| 3 | Session | Elapsed session time, and the context window: percentage, then the tokens in use and the window size (`19% (190K/1M)`), green below 65%, yellow from 65%, orange from 80%. |
+| 4 | Metrics | Model name and effort. Shows "Fast mode activated" if Claude Code fast mode is on. |
 | 5 | K8s/Ver | Kubernetes context (if `kubectl` is installed), Claude Code version + age + "reviewed" color coding via `/whats-new`, Claude service health status with clickable link to status.claude.com. |
 | 6 | Usage | Subscription type (Max/Pro/API/Bedrock/etc.), session usage percentage, weekly usage percentage, a per-model weekly limit when the API reports one (its label comes from the API, so it reads `<model>: N%`), extra credits spent. |
 | 7 | Codex | Codex plan type, session and weekly usage percentages. **Only shown if the Codex CLI is installed** (`~/.codex/auth.json` exists) and the `statusline.codex` setting is on. |

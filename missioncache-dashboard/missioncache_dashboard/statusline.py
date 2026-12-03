@@ -98,7 +98,8 @@ COLORS = {
     "k8s": f"{ESC}[38;2;150;120;180m",
     "model": f"{ESC}[38;2;180;130;200m",
     "tokens": f"{ESC}[38;2;100;200;200m",
-    "ctx": f"{ESC}[38;2;160;170;190m",
+    # Green while there is room, then yellow (ctx_warn) and orange (ctx_urgent).
+    "ctx": f"{ESC}[38;2;80;200;120m",
     "ctx_warn": f"{ESC}[38;2;220;180;50m",
     "ctx_urgent": f"{ESC}[38;2;255;109;0m",
     # Fork-family accent (matches the dashboard fork tree's cyan) - the
