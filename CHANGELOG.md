@@ -9,6 +9,10 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 ## Unreleased
 
 - The statusline's Context cell is green while there is room, then yellow and orange as it fills, instead of gray. (missioncache-dashboard)
+- A running session no longer reads as closed when the dashboard runs in another time zone or language than the terminal. (missioncache-db, plugin)
+- The installer warns when more than one missioncache-statusline is on your PATH, and names the one Claude Code runs. (missioncache-install)
+- Opening the dashboard straight on Settings, or reloading there, no longer leaves it stuck behind "Loading dashboard...". (missioncache-dashboard)
+- The Windows terminal panels log stays small: it is rotated at startup once past 1 MB and prints each kind of error's traceback once. (missioncache-dashboard)
 
 ## 2026-12-02.1
 
