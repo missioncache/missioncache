@@ -1,7 +1,7 @@
 [project]
 name = "missioncache-auto"
-version = "1.0.9"
-description = "MissionCache Auto - Autonomous AI Development Tool for MissionCache Projects"
+version = "1.0.10"
+description = "No longer maintained. MissionCache Auto - Autonomous AI Development Tool for MissionCache Projects"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [
@@ -9,7 +9,7 @@ authors = [
 ]
 keywords = ["ai", "development", "automation", "claude", "missioncache"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 7 - Inactive",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
@@ -22,7 +22,8 @@ classifiers = [
 ]
 
 dependencies = [
-    "missioncache-db>=1.0.22",
+    # Capped below the release that removed the run records this tool writes.
+    "missioncache-db>=1.0.22,<1.0.42",
 ]
 
 [project.scripts]

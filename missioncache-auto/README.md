@@ -1,5 +1,7 @@
 # MissionCache Auto
 
+> **No longer maintained.** This is the last release and it gets no more updates. For autonomous runs, use Claude Code's `/loop` or `/goal`.
+
 Autonomous AI development tool for completing programming tasks iteratively.
 
 ## Installation

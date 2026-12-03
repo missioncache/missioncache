@@ -328,8 +328,15 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+DEPRECATION_NOTICE = (
+    "missioncache-auto is no longer maintained and gets no more updates. "
+    "For autonomous runs, use Claude Code's /loop or /goal."
+)
+
+
 def main() -> int:
     """Main entry point for missioncache-auto CLI."""
+    print(DEPRECATION_NOTICE, file=sys.stderr)
     args = parse_args()
 
     # Handle commands using match statement (Python 3.10+)
