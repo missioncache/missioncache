@@ -8648,6 +8648,12 @@
             viewId === 'lead' ? ldOpen() : ldClose();
             viewId === 'sessions' ? rsOpen() : rsClose();
             document.body.classList.toggle('lead-mode', viewId === 'lead');
+            // Only these three views dismiss the first-load overlay. Any other
+            // view opened first (a reload on #settings, a link to #lead) would
+            // leave "Loading dashboard..." over the page for good.
+            if (LoadingManager.isInitialLoad && !['attention', 'projects', 'activity'].includes(viewId)) {
+                LoadingManager.hide();
+            }
             if (viewId === 'attention') {
                 // Always refetch on entry - action items change from other
                 // sessions and the MCP tools; a stale view misleads.
