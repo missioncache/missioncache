@@ -581,3 +581,31 @@ assert sys.stderr is not sys.__stderr__, "stderr was not rebound onto the new fd
         before = sys.stdout
         cli._redirect_output_to_log()
         assert sys.stdout is before
+
+
+def test_a_large_log_is_moved_aside_when_the_process_starts(tmp_path):
+    """A log that is only ever appended to is moved to <name>.1 once it is
+    past the limit, and a small one is left where it is."""
+    log = tmp_path / "run.log"
+    log.write_text("x" * (cli.LOG_ROTATE_BYTES + 1))
+    (tmp_path / "run.log.1").write_text("older")
+    cli._rotate_log(log)
+    assert not log.exists()
+    assert (tmp_path / "run.log.1").stat().st_size == cli.LOG_ROTATE_BYTES + 1
+
+    log.write_text("small")
+    cli._rotate_log(log)
+    assert log.read_text() == "small"
+
+
+def test_a_log_that_cannot_be_moved_is_left_alone(tmp_path, monkeypatch):
+    """On Windows the rename fails while an older process holds the file.
+    That must not stop the process from starting."""
+    log = tmp_path / "run.log"
+    log.write_text("x" * (cli.LOG_ROTATE_BYTES + 1))
+    def held_open(*args):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(cli.os, "replace", held_open)
+    cli._rotate_log(log)
+    assert log.exists()

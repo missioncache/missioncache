@@ -594,6 +594,22 @@ def _hide_own_console_window() -> None:
         pass
 
 
+#: A log past this size is moved to <name>.1 when the process starts.
+LOG_ROTATE_BYTES = 1_000_000
+
+
+def _rotate_log(log: Path) -> None:
+    """Move a log past LOG_ROTATE_BYTES to ``<name>.1``, replacing the older
+    one, so a log that is only ever appended to stays small. Best-effort: on
+    Windows the rename fails while an older process still has the file open,
+    and the log then simply grows for this run."""
+    try:
+        if log.stat().st_size > LOG_ROTATE_BYTES:
+            os.replace(log, log.with_name(log.name + ".1"))
+    except OSError:
+        pass
+
+
 def _redirect_output_to_log(path: Path | None = None) -> None:
     """Point this process's stdout/stderr at the Windows autostart log file,
     or at ``path``.
@@ -611,6 +627,7 @@ def _redirect_output_to_log(path: Path | None = None) -> None:
     log = path or windows_log_path()
     try:
         log.parent.mkdir(parents=True, exist_ok=True)
+        _rotate_log(log)
         # Flush first: after the dup2 below, whatever is still sitting in the
         # console buffers can no longer reach the handle it was filled for.
         for stream in (sys.stdout, sys.stderr):

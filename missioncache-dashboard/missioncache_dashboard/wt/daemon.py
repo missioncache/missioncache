@@ -273,17 +273,24 @@ async def poll_once(p: Panels, t: WindowsTerminal, titles: TranscriptTitles,
 
 
 class ErrorLog:
-    """Logs a failure that repeats every round once, with the time and its
-    traceback, and once more when it stops. run.log is never rotated."""
+    """Logs a failure that repeats every round once, with the time, and once
+    more when it stops. The traceback is printed only the first time a kind
+    of failure is seen in this run: a read that fails and recovers over and
+    over would otherwise add a full traceback each time. run.log is rotated
+    when the daemon starts."""
 
     def __init__(self) -> None:
         self.failing: dict[str, tuple[str, int]] = {}  # what -> (error, rounds)
+        self.traced: set[tuple[str, str]] = set()  # (what, exception type)
 
     def report(self, what: str, e: BaseException) -> None:
         error, rounds = self.failing.get(what, ("", 0))
         if repr(e) != error:
             print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {what} failed: {e!r}", flush=True)
-            traceback.print_exception(e)
+            kind = (what, type(e).__name__)
+            if kind not in self.traced:
+                self.traced.add(kind)
+                traceback.print_exception(e)
             rounds = 0
         self.failing[what] = (repr(e), rounds + 1)
 

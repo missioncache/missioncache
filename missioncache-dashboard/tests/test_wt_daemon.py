@@ -292,6 +292,21 @@ def test_a_failure_every_round_is_logged_once(capsys):
     assert out.out.count("works again after 3 failed rounds") == 1
 
 
+def test_a_failure_that_keeps_recovering_logs_its_traceback_once(capsys):
+    """A tab read that fails, works, and fails again must not add a full
+    traceback on every failure: that is how run.log reached 5MB."""
+    errors = daemon.ErrorLog()
+    for _ in range(4):
+        try:
+            raise TimeoutError()  # raised, so it carries a traceback
+        except TimeoutError as e:
+            errors.report("reading the tabs", e)
+        errors.clear("reading the tabs")
+    out = capsys.readouterr()
+    assert out.out.count("reading the tabs failed") == 4
+    assert out.err.count("Traceback") == 1
+
+
 def _request(panels: server.Panels, method: str, path: str) -> tuple[str, bytes]:
     async def go():
         listener = await asyncio.start_server(lambda r, w: None, "127.0.0.1", 0)
