@@ -34,10 +34,6 @@ _COMPONENT_DESCRIPTIONS: dict[str, tuple[str, str]] = {
         "Local web UI at http://localhost:8787 with task tracking and analytics. "
         "Runs as a background service.",
     ),
-    "missioncache_auto": (
-        "missioncache-auto CLI",
-        "Autonomous task execution across multiple workers.",
-    ),
     "statusline": (
         "Statusline",
         "Enhanced Claude Code statusline with project, git, and token info. "
@@ -215,7 +211,10 @@ def run_uninstall_wizard() -> list[str] | None:
     tracked = state.installed_components()
     # Drop unknown keys (schema-evolution defense) and warn about them.
     valid = [c for c in tracked if c in installers.ALL_COMPONENTS]
-    unknown = [c for c in tracked if c not in installers.ALL_COMPONENTS]
+    unknown = [
+        c for c in tracked
+        if c not in installers.ALL_COMPONENTS and c != installers.RETIRED_AUTO_KEY
+    ]
     if unknown:
         ui.warn(
             f"State file references unknown components: {', '.join(unknown)}.\n"

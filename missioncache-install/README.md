@@ -16,7 +16,6 @@ The interactive wizard asks which components to install. Default is all:
 |----------------|------------------------------------------------------------------------|
 | Plugin         | Registers the MissionCache plugin with Claude Code (slash commands, MCP, hooks) |
 | Dashboard      | Installs `missioncache-dashboard` pip package + launchd/systemd service on port 8787 |
-| missioncache-auto CLI | Installs `missioncache-auto` for autonomous task execution            |
 | Statusline     | Wires `~/.claude/settings.json` to run `missioncache-statusline` on every prompt |
 | Rules          | Copies rule files into `~/.claude/rules/`                             |
 | User commands  | Copies `/whats-new` and `/optimize-prompt` into `~/.claude/commands/` |
@@ -44,7 +43,7 @@ uvx missioncache-install --local
 
 ## Windows
 
-Windows service registration is not yet supported. The installer will register the plugin, pip-install missioncache-auto, and print manual instructions for running the dashboard.
+Windows service registration is not yet supported. The installer will register the plugin and print manual instructions for running the dashboard.
 
 ## Uninstall
 

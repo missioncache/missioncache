@@ -1,9 +1,8 @@
 """Per-tool slash command installers for non-Claude AI coding tools.
 
-Ships MissionCache's canonical slash commands (load, save, new, done, prompts,
-mode, fork, rename) into Codex, OpenCode, and VSCode Copilot Chat alongside the
-existing Claude plugin. Phase 11.1 shipped the first six; fork and rename
-followed once they carried per-tool markup. The MCP server is registered by mcp_clients.py; this
+Ships MissionCache's canonical slash commands (load, save, new, done, fork,
+rename, brief) into Codex, OpenCode, and VSCode Copilot Chat alongside the
+existing Claude plugin. The MCP server is registered by mcp_clients.py; this
 module handles only the slash command surface.
 
 Seven transformations apply to every non-Claude variant. All but the filename
@@ -18,7 +17,7 @@ prefix are applied by `_render_for_non_claude`:
    the other three tools register MissionCache as a top-level MCP server (tools
    surface as missioncache__*).
 4. Cross-references between commands are rewritten from `/missioncache:<name>` to
-   `/missioncache-<name>` so that "Run /missioncache:prompts my-project" prose in command
+   `/missioncache-<name>` so that "Run /missioncache:save my-project" prose in command
    bodies points at a slash command that actually exists in the target tool.
 5. `<!-- claude-code-only -->` ... `<!-- /claude-code-only -->` regions are
    dropped - session-id resolution and statusline/binding steps that are
@@ -79,7 +78,7 @@ if TYPE_CHECKING:
 # `relay` sends from the lead through SendMessage, so it stays with them.
 # `brief` ships: every one of its steps carries a stated fallback.
 CANONICAL_COMMANDS: tuple[str, ...] = (
-    "load", "save", "new", "done", "prompts", "mode", "fork", "rename", "brief",
+    "load", "save", "new", "done", "fork", "rename", "brief",
 )
 CLAUDE_ONLY_COMMANDS: tuple[str, ...] = ("lead", "unlead", "relay")
 
@@ -97,7 +96,7 @@ CODEX_CONFIG_TOML = Path.home() / ".codex" / "config.toml"
 # installer-tooling changes. Codex caches the plugin by this version, so any
 # change to the rendered command content MUST bump it or updated installs
 # keep serving the old cached copy.
-CODEX_PLUGIN_VERSION = "1.4.0"
+CODEX_PLUGIN_VERSION = "1.5.0"
 
 # Substitution regex for the MCP tool prefix. Anchored at a word boundary so
 # the rewrite only matches the full `mcp__plugin_missioncache_pm__` literal and not
@@ -105,9 +104,9 @@ CODEX_PLUGIN_VERSION = "1.4.0"
 _MCP_PREFIX_RE = re.compile(r"\bmcp__plugin_missioncache_pm__")
 
 # Cross-reference rewrite. Source command files reference each other by
-# Claude-namespaced slug ("/missioncache:prompts my-project"); in flat-namespace
+# Claude-namespaced slug ("/missioncache:save my-project"); in flat-namespace
 # tools (Codex / OpenCode / VSCode) the corresponding slash command is
-# `/missioncache-prompts`. The capture restricts to lowercase a-z so we don't
+# `/missioncache-save`. The capture restricts to lowercase a-z so we don't
 # rewrite unrelated `:` separators (timestamps, ratios, etc.).
 _MISSIONCACHE_SLASH_REF_RE = re.compile(r"/missioncache:([a-z]+)")
 
@@ -254,8 +253,12 @@ def _write_command_files(
     ctx: "InstallContext",
     dest_dir: Path,
     suffix: str,
+    component: str,
 ) -> list[str]:
     """Render every canonical command into `dest_dir` with the given filename suffix.
+
+    Then removes the files of commands dropped from CANONICAL_COMMANDS, so
+    none stays behind as a slash command naming tools the server no longer has.
 
     Returns the list of paths actually written (omits any source whose
     `_read_canonical_command` raised FileNotFoundError - we warn but continue
@@ -272,7 +275,41 @@ def _write_command_files(
         out_path = dest_dir / f"missioncache-{name}{suffix}"
         out_path.write_text(_render_for_non_claude(content), encoding="utf-8")
         written.append(str(out_path))
+    _prune_stale_command_files(component, dest_dir, suffix)
     return written
+
+
+def _prune_stale_command_files(component: str, dest_dir: Path, suffix: str) -> None:
+    """Delete the files a previous install of `component` wrote for commands
+    that are no longer in CANONICAL_COMMANDS.
+
+    Only a recorded file that sits in `dest_dir` and carries our
+    `missioncache-<name><suffix>` name is touched, so a hand-edited or stale
+    state file cannot point the delete anywhere else. The comparison is by
+    command name, never by this run's writes: a command whose source failed
+    to read this time keeps its installed file. Names compare case-blind,
+    since macOS and Windows file systems do.
+    """
+    recorded = state.load().get("components", {}).get(component, {}).get("files", [])
+    if not isinstance(recorded, list):
+        return
+    current = {f"missioncache-{name}{suffix}".lower() for name in CANONICAL_COMMANDS}
+    for entry in recorded:
+        if not isinstance(entry, str):
+            continue
+        path = Path(entry)
+        name = path.name.lower()
+        if (
+            path.parent != dest_dir
+            or not name.startswith("missioncache-")
+            or not name.endswith(suffix.lower())
+            or name in current
+        ):
+            continue
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as e:
+            ui.warn(f"Could not remove the old command file {path}: {e}")
 
 
 def _emit_command_install_outcome(
@@ -314,7 +351,7 @@ def _render_for_non_claude(content: str) -> str:
     1. Strip the `argument-hint: ...` frontmatter line if present.
     2. Rewrite `mcp__plugin_missioncache_pm__` -> `mcp__missioncache__` everywhere.
     3. Rewrite `/missioncache:<name>` -> `/missioncache-<name>` so cross-references between
-       commands ("Run /missioncache:prompts ...") point at the slash command name
+       commands ("Run /missioncache:save ...") point at the slash command name
        that actually exists in the target tool.
     4. Drop `<!-- claude-code-only -->` ... `<!-- /claude-code-only -->`
        regions (session-id resolution, statusline/binding steps).
@@ -363,7 +400,7 @@ def _render_for_non_claude(content: str) -> str:
 # ---------------------------------------------------------------------------
 
 def install_opencode_commands(ctx: "InstallContext") -> None:
-    """Install MissionCache's six slash commands as /missioncache-<name> in OpenCode."""
+    """Install MissionCache's slash commands as /missioncache-<name> in OpenCode."""
     ui.step("11", "OpenCode slash commands")
     if not mcp_clients._opencode_detected():
         ui.warn(
@@ -374,7 +411,7 @@ def install_opencode_commands(ctx: "InstallContext") -> None:
     if not _mcp_ready_for("opencode", ctx):
         return
     OPENCODE_COMMANDS_DIR.mkdir(parents=True, exist_ok=True)
-    written = _write_command_files(ctx, OPENCODE_COMMANDS_DIR, suffix=".md")
+    written = _write_command_files(ctx, OPENCODE_COMMANDS_DIR, ".md", "opencode_commands")
     state.record_component("opencode_commands", {"files": written})
     _emit_command_install_outcome(
         tool="OpenCode",
@@ -424,7 +461,7 @@ def install_vscode_commands(ctx: "InstallContext") -> None:
         return
 
     VSCODE_PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
-    written = _write_command_files(ctx, VSCODE_PROMPTS_DIR, suffix=".prompt.md")
+    written = _write_command_files(ctx, VSCODE_PROMPTS_DIR, ".prompt.md", "vscode_commands")
 
     settings_status = _register_vscode_prompts_location()
     state.record_component(
@@ -720,6 +757,13 @@ def _build_codex_marketplace(ctx: "InstallContext") -> int:
         ],
     }
     registry_path.write_text(json.dumps(marketplace, indent=2) + "\n", encoding="utf-8")
+
+    # The skills tree is MissionCache's own, so a skill for a command that was
+    # dropped from CANONICAL_COMMANDS can go without consulting install state.
+    current = {f"missioncache-{name}" for name in CANONICAL_COMMANDS}
+    for stale in skills_dir.glob("missioncache-*"):
+        if stale.is_dir() and not stale.is_symlink() and stale.name not in current:
+            shutil.rmtree(stale)
 
     written = 0
     for name in CANONICAL_COMMANDS:

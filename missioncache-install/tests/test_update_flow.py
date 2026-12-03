@@ -469,3 +469,217 @@ def test_plugin_refresh_failure_is_recorded_for_retry(
     assert failed == ["plugin"]
     assert state.failed_components() == ["plugin"]
     assert "plugin" not in state.load().get("components", {})
+
+
+# ---------------------------------------------------------------------------
+# missioncache-auto retirement. Spec: decision of 2026-12-03 - an update
+# removes a tracked missioncache-auto install and says so in one line, a
+# maintainer's editable install from a clone is left in place. Review of
+# 2026-12-03: only --update and an uninstall that covers it act, a failed
+# uninstall is reported and retried, and a copy state never recorded as
+# installed is left alone.
+# ---------------------------------------------------------------------------
+
+def _record_uninstalls(monkeypatch: pytest.MonkeyPatch, *, ok: bool = True) -> list[str]:
+    removed: list[str] = []
+
+    def fake(package: str) -> bool:
+        removed.append(package)
+        return ok
+
+    monkeypatch.setattr(installers, "_pipx_uninstall", fake)
+    return removed
+
+
+def _seed_state(components: dict, failed: list[str] | None = None) -> None:
+    for name, info in components.items():
+        state.record_component(name, info)
+    if failed:
+        state.update_failures(attempted=[], failed=failed)
+
+
+def test_retire_removes_a_tracked_pypi_install_and_says_so(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    removed = _record_uninstalls(monkeypatch)
+    _seed_state(
+        {"missioncache_auto": {"mode": "pypi"}, "dashboard": {"mode": "pypi"}},
+        failed=["missioncache_auto", "vscode"],
+    )
+
+    assert installers.retire_missioncache_auto() is True
+
+    assert removed == ["missioncache-auto"]
+    assert state.installed_components() == ["dashboard"]
+    assert state.failed_components() == ["vscode"]
+    assert "was removed" in capsys.readouterr().out
+
+
+def test_retire_keeps_the_record_when_the_uninstall_fails(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _record_uninstalls(monkeypatch, ok=False)
+    _seed_state({"missioncache_auto": {"mode": "pypi"}})
+
+    assert installers.retire_missioncache_auto() is False
+
+    assert state.installed_components() == ["missioncache_auto"]
+    out = capsys.readouterr().out
+    assert "was removed" not in out
+    assert "tries again" in out
+
+
+def test_retire_renames_the_pre_rename_key_before_acting(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    removed = _record_uninstalls(monkeypatch)
+    _seed_state({"orbit_auto": {"mode": "pypi"}})
+
+    installers.retire_missioncache_auto()
+
+    assert removed == ["missioncache-auto"]
+    assert state.installed_components() == []
+
+
+def test_retire_leaves_a_maintainer_editable_install_in_place(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    removed = _record_uninstalls(monkeypatch)
+    _seed_state({"missioncache_auto": {"mode": "local"}})
+
+    installers.retire_missioncache_auto()
+
+    assert removed == []
+    assert state.installed_components() == []
+    assert "pip uninstall missioncache-auto" in capsys.readouterr().out
+
+
+def test_retire_never_uninstalls_when_only_a_failed_attempt_was_recorded(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy installed after the failed attempt is the user's own."""
+    removed = _record_uninstalls(monkeypatch)
+    _seed_state({}, failed=["missioncache_auto", "vscode"])
+
+    assert installers.retire_missioncache_auto() is True
+
+    assert removed == []
+    assert state.failed_components() == ["vscode"]
+
+
+def test_retire_does_nothing_when_state_never_tracked_it(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    removed = _record_uninstalls(monkeypatch)
+    _seed_state({"dashboard": {"mode": "pypi"}})
+
+    installers.retire_missioncache_auto()
+
+    assert removed == []
+    assert state.installed_components() == ["dashboard"]
+
+
+def test_update_from_an_install_that_had_auto_updates_the_rest(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from missioncache_install.__main__ import main
+
+    removed = _record_uninstalls(monkeypatch)
+    calls = _fake_installers(monkeypatch)
+    _seed_state({"missioncache_auto": {"mode": "pypi"}, "dashboard": {"mode": "pypi"}})
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--update"])
+
+    assert main() == 0
+    assert removed == ["missioncache-auto"]
+    assert calls == ["dashboard"]
+    assert "missioncache_auto" not in state.installed_components()
+
+
+def test_update_exits_nonzero_when_auto_could_not_be_removed(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from missioncache_install.__main__ import main
+
+    _record_uninstalls(monkeypatch, ok=False)
+    calls = _fake_installers(monkeypatch)
+    _seed_state({"missioncache_auto": {"mode": "pypi"}, "dashboard": {"mode": "pypi"}})
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--update"])
+
+    assert main() == 1
+    assert calls == ["dashboard"]
+
+
+def test_an_install_run_leaves_a_tracked_auto_alone(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from missioncache_install.__main__ import main
+
+    removed = _record_uninstalls(monkeypatch)
+    _fake_installers(monkeypatch)
+    _seed_state({"missioncache_auto": {"mode": "pypi"}})
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--dashboard", "--yes"])
+
+    main()
+
+    assert removed == []
+    assert "missioncache_auto" in state.installed_components()
+
+
+def test_uninstall_list_naming_auto_removes_it_and_the_rest(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from missioncache_install.__main__ import main
+
+    removed = _record_uninstalls(monkeypatch)
+    uninstalled: list[list[str]] = []
+    monkeypatch.setattr(installers, "uninstall_components", lambda comps, ctx: uninstalled.append(comps))
+    _seed_state({"missioncache_auto": {"mode": "pypi"}, "dashboard": {"mode": "pypi"}})
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--uninstall", "dashboard,missioncache-auto"])
+
+    assert main() == 0
+    assert removed == ["missioncache-auto"]
+    assert uninstalled == [["dashboard"]]
+
+
+def test_uninstall_of_another_component_leaves_auto_alone(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from missioncache_install.__main__ import main
+
+    removed = _record_uninstalls(monkeypatch)
+    monkeypatch.setattr(installers, "uninstall_components", lambda comps, ctx: None)
+    _seed_state({"missioncache_auto": {"mode": "pypi"}, "dashboard": {"mode": "pypi"}})
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--uninstall", "dashboard"])
+
+    main()
+
+    assert removed == []
+
+
+def test_uninstall_all_removes_auto_too(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from missioncache_install.__main__ import main
+
+    removed = _record_uninstalls(monkeypatch)
+    monkeypatch.setattr(installers, "uninstall_components", lambda comps, ctx: None)
+    _seed_state({"missioncache_auto": {"mode": "pypi"}, "dashboard": {"mode": "pypi"}})
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--uninstall", "--all"])
+
+    assert main() == 0
+    assert removed == ["missioncache-auto"]
+
+
+def test_the_retired_flag_alone_does_not_start_the_wizard_or_record_a_mode(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from missioncache_install import __main__ as cli
+
+    started: list[object] = []
+    monkeypatch.setattr(cli.wizard, "run", started.append)
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--missioncache-auto"])
+
+    assert cli.main() == 0
+    assert started == []
+    assert not state.STATE_FILE.exists()
+    assert "do nothing" in capsys.readouterr().out

@@ -733,7 +733,7 @@ def test_uv_install_refreshes_the_index(monkeypatch: pytest.MonkeyPatch) -> None
 # pipx dist-name literals - rename tripwires
 # ---------------------------------------------------------------------------
 #
-# install_dashboard / install_missioncache_auto / install_missioncache_db call
+# install_dashboard / install_missioncache_db call
 # _pipx_install(<dist-name>) in pypi mode. The dist-name literal is the
 # string that goes to PyPI; a botched mechanical rename here (e.g.
 # "missioncache-dashboard" silently rewritten to "missioncache-dashboard" before
@@ -758,7 +758,7 @@ def _windows_tool_install(monkeypatch: pytest.MonkeyPatch, running):
     return probed, ran
 
 
-@pytest.mark.parametrize("package", ["mcp-missioncache", "missioncache-auto", "missioncache-db"])
+@pytest.mark.parametrize("package", ["mcp-missioncache", "missioncache-dashboard", "missioncache-db"])
 def test_a_tool_a_program_is_running_is_left_alone_on_windows(
     monkeypatch: pytest.MonkeyPatch, package: str
 ) -> None:
@@ -782,22 +782,22 @@ def test_a_tool_a_program_is_running_is_left_alone_on_windows(
 
 def test_a_tool_nobody_runs_is_installed_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     _, ran = _windows_tool_install(monkeypatch, [])
-    installers._pipx_install("missioncache-auto")
-    assert ran and ran[0][:4] == ["uv", "tool", "install", "missioncache-auto"]
+    installers._pipx_install("missioncache-db")
+    assert ran and ran[0][:4] == ["uv", "tool", "install", "missioncache-db"]
 
 
 def test_a_failed_process_check_does_not_stop_the_install(monkeypatch: pytest.MonkeyPatch) -> None:
     """"Could not check" is no proof that something runs, so the install goes
     ahead as it did before the check existed."""
     _, ran = _windows_tool_install(monkeypatch, None)
-    installers._pipx_install("missioncache-auto")
-    assert ran and ran[0][:4] == ["uv", "tool", "install", "missioncache-auto"]
+    installers._pipx_install("missioncache-db")
+    assert ran and ran[0][:4] == ["uv", "tool", "install", "missioncache-db"]
 
 
 def test_the_process_check_runs_only_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     probed, ran = _windows_tool_install(monkeypatch, [(1, "python.exe")])
     monkeypatch.setattr(installers.sys, "platform", "darwin")
-    installers._pipx_install("missioncache-auto")
+    installers._pipx_install("missioncache-db")
     assert probed == []
     assert ran
 
@@ -806,7 +806,6 @@ def test_the_process_check_runs_only_on_windows(monkeypatch: pytest.MonkeyPatch)
     "installer_name, expected_dist",
     [
         ("install_dashboard", "missioncache-dashboard"),
-        ("install_missioncache_auto", "missioncache-auto"),
         ("install_missioncache_db", "missioncache-db"),
     ],
 )
@@ -861,24 +860,6 @@ def test_install_dashboard_records_state_with_pypi_dist_path(
     assert components["dashboard"]["mode"] == "pypi"
 
 
-def test_install_missioncache_auto_records_state_under_missioncache_auto_key(
-    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """install_missioncache_auto records under the `missioncache_auto` state key (rename tripwire)."""
-    captured: list[str] = []
-    monkeypatch.setattr(
-        installers, "_pipx_install", lambda pkg: captured.append(pkg)
-    )
-    monkeypatch.setattr(installers.shutil, "which", lambda _name: None)
-
-    installers.install_missioncache_auto(_make_ctx(mode="pypi"))
-
-    assert captured == ["missioncache-auto"]
-    components = state.load().get("components", {})
-    assert "missioncache_auto" in components, \
-        "install_missioncache_auto must record state under the literal key 'missioncache_auto'"
-
-
 def test_install_missioncache_db_records_state_under_missioncache_db_key(
     isolated_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -901,7 +882,6 @@ def test_install_missioncache_db_records_state_under_missioncache_db_key(
     "installer_name, expected_dist",
     [
         ("uninstall_dashboard", "missioncache-dashboard"),
-        ("uninstall_missioncache_auto", "missioncache-auto"),
         ("uninstall_missioncache_db", "missioncache-db"),
     ],
 )

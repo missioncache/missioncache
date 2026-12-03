@@ -85,7 +85,6 @@ def build_parser() -> argparse.ArgumentParser:
     for flag, dest in (
         ("--plugin", "plugin"),
         ("--dashboard", "dashboard"),
-        ("--missioncache-auto", "missioncache_auto"),
         ("--statusline", "statusline"),
         ("--rules", "rules"),
         ("--user-commands", "user_commands"),
@@ -116,7 +115,6 @@ def build_parser() -> argparse.ArgumentParser:
     for flag, dest in (
         ("--no-plugin", "no_plugin"),
         ("--no-dashboard", "no_dashboard"),
-        ("--no-missioncache-auto", "no_missioncache_auto"),
         ("--no-statusline", "no_statusline"),
         ("--no-rules", "no_rules"),
         ("--no-user-commands", "no_user_commands"),
@@ -129,6 +127,10 @@ def build_parser() -> argparse.ArgumentParser:
         ("--no-vscode-commands", "no_vscode_commands"),
     ):
         opt_out.add_argument(flag, dest=dest, action="store_true")
+    # missioncache-auto was removed. Its flags still parse, so a saved script
+    # gets a warning instead of an argparse error.
+    for flag in ("--missioncache-auto", "--no-missioncache-auto"):
+        p.add_argument(flag, dest="retired_auto_flag", action="store_true", help=argparse.SUPPRESS)
 
     p.add_argument(
         "--local", action="store_true",
@@ -237,7 +239,12 @@ def _filter_known_state(tracked: list[str]) -> list[str]:
     the orphan instead of a silent no-op or KeyError downstream.
     """
     valid = [c for c in tracked if c in installers.ALL_COMPONENTS]
-    unknown = [c for c in tracked if c not in installers.ALL_COMPONENTS]
+    # The retired component is known, just no longer installable: --update and
+    # an uninstall that names it handle it, so it gets no warning here.
+    unknown = [
+        c for c in tracked
+        if c not in installers.ALL_COMPONENTS and c != installers.RETIRED_AUTO_KEY
+    ]
     if unknown:
         ui.warn(
             f"State file references unknown components: {', '.join(unknown)}.\n"
@@ -276,6 +283,7 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
         raise AssertionError("unreachable")  # ui.fail exits
 
     if bypass_wizard:
+        retired = installers.retire_missioncache_auto()
         # Parts whose install failed are removed too: they may have left files,
         # and removing everything ends every pending retry.
         tracked = _filter_known_state(state.installed_components() + state.failed_components())
@@ -287,9 +295,9 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
                 "remove components by hand or restore the state file at "
                 f"{state.STATE_FILE}."
             )
-            return 0
+            return 0 if retired else 1
         installers.uninstall_components(tracked, ctx)
-        return 0
+        return 0 if retired else 1
 
     if isinstance(uninstall_arg, str):
         # Empty-string from unset shell var (`--uninstall "$EMPTY"`) lands
@@ -324,6 +332,15 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
                 "interactive wizard."
             )
             raise AssertionError("unreachable")  # ui.fail exits
+
+        # The retired component is no longer in ALL_COMPONENTS, but a script
+        # may still name it. Remove it here instead of failing the whole list.
+        retired = True
+        if installers.RETIRED_AUTO_KEY in requested:
+            requested.remove(installers.RETIRED_AUTO_KEY)
+            retired = installers.retire_missioncache_auto()
+            if not requested:
+                return 0 if retired else 1
 
         unknown = [c for c in requested if c not in installers.ALL_COMPONENTS]
         if unknown:
@@ -364,7 +381,7 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
             raise AssertionError("unreachable")  # ui.fail exits
 
         installers.uninstall_components(expanded, ctx)
-        return 0
+        return 0 if retired else 1
 
     # Bare `--uninstall` -> interactive wizard.
     components = wizard.run_uninstall_wizard()
@@ -403,6 +420,12 @@ def main() -> int:
         assume_yes=args.yes,
     )
 
+    if args.retired_auto_flag:
+        ui.warn(
+            "missioncache-auto is no longer part of MissionCache, so "
+            "--missioncache-auto and --no-missioncache-auto do nothing. "
+            + installers.AUTONOMOUS_RUNS_HINT
+        )
     if args.uninstall is not None:
         # Do NOT record mode here - uninstall re-derives mode from the CWD,
         # which is not the install-time mode. Overwriting the recorded mode
@@ -411,15 +434,21 @@ def main() -> int:
 
     if args.update:
         # A failed component is a failed update, as it is for an install, so
-        # a script or CI step checking the exit code can see it.
-        return 1 if installers.update_all(ctx) else 0
+        # a script or CI step checking the exit code can see it. The retired
+        # component goes first, so update_all never meets it in state.
+        retired = installers.retire_missioncache_auto()
+        return 1 if installers.update_all(ctx) or not retired else 0
+
+    explicit = _explicit_components(args)
+    excluded = _excluded_components(args)
+    if args.retired_auto_flag and not (args.all or explicit):
+        # The retired flag was the whole selection. Starting the interactive
+        # wizard instead would stall a script that used to pass it.
+        return 0
 
     # Install verbs record the install-time mode so a later --update/--uninstall
     # run (which resolves mode from the CWD) can recover how we installed.
     state.set_mode(mode)
-
-    explicit = _explicit_components(args)
-    excluded = _excluded_components(args)
 
     if args.all or explicit:
         if args.all:

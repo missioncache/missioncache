@@ -58,7 +58,6 @@ _warn_stderr_console = Console(stderr=True)
 _COMPONENT_LABELS: dict[str, str] = {
     "plugin": "Core plugin",
     "dashboard": "Dashboard",
-    "missioncache_auto": "missioncache-auto CLI",
     "statusline": "Statusline",
     "rules": "Rules",
     "user_commands": "User commands",

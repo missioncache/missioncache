@@ -122,11 +122,13 @@ def test_yes_flag_short_and_long() -> None:
     assert build_parser().parse_args(["-y"]).yes is True
 
 
-def test_missioncache_auto_uses_dash_in_cli_but_underscore_internally() -> None:
-    """--missioncache-auto maps to the `missioncache_auto` component name internally."""
-    args = build_parser().parse_args(["--missioncache-auto"])
-    assert args.missioncache_auto is True
-    assert _explicit_components(args) == ["missioncache_auto"]
+def test_the_retired_auto_flags_still_parse_but_select_nothing() -> None:
+    """missioncache-auto was removed. A saved script passing its flags must
+    not hit an argparse error, and the flags must not select a component."""
+    for flag in ("--missioncache-auto", "--no-missioncache-auto"):
+        args = build_parser().parse_args([flag])
+        assert args.retired_auto_flag is True
+        assert _explicit_components(args) == []
 
 
 def test_user_commands_flag_naming() -> None:

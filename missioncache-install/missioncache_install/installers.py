@@ -265,7 +265,7 @@ def _write_local_marketplace_json(path: Path) -> None:
     entry = {
         "name": "missioncache",
         "source": "./plugins/missioncache",
-        "description": "Project management with time tracking and autonomous execution",
+        "description": "Project management with time tracking",
         "category": "productivity",
     }
     if path.exists():
@@ -649,29 +649,59 @@ def uninstall_dashboard(ctx: InstallContext) -> None:
 
 
 # ---------------------------------------------------------------------------
-# missioncache-auto CLI
+# missioncache-auto CLI (retired)
 # ---------------------------------------------------------------------------
 
-def install_missioncache_auto(ctx: InstallContext) -> None:
-    """Install the missioncache-auto CLI via pipx (or editable in local mode)."""
-    ui.step("3", "missioncache-auto CLI")
-    if ctx.mode == "local":
-        _pip_install_editable(_require_repo(ctx) / "missioncache-auto")
-    else:
-        _pipx_install("missioncache-auto")
-    if shutil.which("missioncache-auto"):
-        ui.detail(f"missioncache-auto available at {shutil.which('missioncache-auto')}")
-    else:
-        ui.warn("missioncache-auto not on PATH - restart your shell")
-    state.record_component("missioncache_auto", {"mode": ctx.mode})
-    ui.success("missioncache-auto installed")
+AUTONOMOUS_RUNS_HINT = "For autonomous runs, use Claude Code's /loop or /goal."
+RETIRED_AUTO_KEY = "missioncache_auto"
 
 
-def uninstall_missioncache_auto(ctx: InstallContext) -> None:
-    if _recorded_mode("missioncache_auto", ctx) != "local":
-        _pipx_uninstall("missioncache-auto")
-    state.remove_component("missioncache_auto")
-    ui.detail("missioncache-auto uninstalled")
+def retire_missioncache_auto() -> bool:
+    """Remove a missioncache-auto install that state still tracks.
+
+    Runs on --update and on an uninstall that covers it. The tool is no longer
+    part of MissionCache: left alone, a tracked install would stay on PATH
+    unupdated. Only a recorded install is uninstalled, since a copy the user
+    installed by hand is theirs. A maintainer (local) install is an editable
+    one from their clone, so it is reported rather than removed. The
+    pre-rename key is already renamed to this one by state.load().
+
+    Returns False when the uninstall failed. State then keeps the record, so
+    the next run tries again.
+    """
+    st = state.load()
+    info = st.get("components", {}).get(RETIRED_AUTO_KEY)
+    failed = st.get("failed_components", [])
+    if info is None and RETIRED_AUTO_KEY not in failed:
+        return True
+    # With only a failed attempt recorded (info is None), nothing of ours is on
+    # PATH and a copy installed since then belongs to the user: just forget it.
+    if isinstance(info, dict) and info.get("mode") == "local":
+        ui.detail(
+            "missioncache-auto is no longer part of MissionCache. Your editable "
+            "install was left in place: `pip uninstall missioncache-auto` removes it."
+        )
+    elif info is None:
+        pass
+    elif _pipx_uninstall("missioncache-auto"):
+        ui.detail(
+            "missioncache-auto is no longer part of MissionCache and was removed. "
+            + AUTONOMOUS_RUNS_HINT
+        )
+    else:
+        ui.warn(
+            "missioncache-auto is no longer part of MissionCache, but removing it "
+            "failed. The next --update tries again."
+        )
+        return False
+    st.get("components", {}).pop(RETIRED_AUTO_KEY, None)
+    remaining = [c for c in failed if c != RETIRED_AUTO_KEY]
+    if remaining:
+        st["failed_components"] = remaining
+    else:
+        st.pop("failed_components", None)
+    state.save(st)
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -1340,8 +1370,12 @@ def _pipx_install(package: str) -> None:
     subprocess_utils.run_streaming(cmd)
 
 
-def _pipx_uninstall(package: str) -> None:
-    """Uninstall a pipx/uv-managed package. Silent no-op if not installed."""
+def _pipx_uninstall(package: str) -> bool:
+    """Uninstall a pipx/uv-managed package. Silent no-op if not installed.
+
+    Returns False when it could not uninstall: no pipx or uv, or the command
+    failed for another reason than the package being absent.
+    """
     if shutil.which("pipx"):
         cmd = ["pipx", "uninstall", package]
     elif _has_pipx_module():
@@ -1350,7 +1384,7 @@ def _pipx_uninstall(package: str) -> None:
         cmd = ["uv", "tool", "uninstall", package]
     else:
         ui.warn(f"Cannot uninstall {package}: neither pipx nor uv available.")
-        return
+        return False
     try:
         subprocess_utils.run(cmd)
         ui.detail(f"Uninstalled {package}")
@@ -1360,6 +1394,8 @@ def _pipx_uninstall(package: str) -> None:
             ui.detail(f"{package} was not installed")
         else:
             ui.warn(f"{package} uninstall failed: {e.stderr.strip()}")
+            return False
+    return True
 
 
 def _has_pipx_module() -> bool:
@@ -1439,12 +1475,10 @@ def _service_kind(skip: bool) -> str:
 # ---------------------------------------------------------------------------
 
 # Order matters: plugin first (creates ~/.claude/ structure expected by hooks),
-# dashboard before statusline (statusline entry point ships with dashboard pkg),
-# missioncache-auto is standalone.
+# dashboard before statusline (statusline entry point ships with dashboard pkg).
 ALL_COMPONENTS: tuple[str, ...] = (
     "plugin",
     "dashboard",
-    "missioncache_auto",
     "statusline",
     "rules",
     "user_commands",
@@ -1462,7 +1496,6 @@ ALL_COMPONENTS: tuple[str, ...] = (
 _INSTALLERS = {
     "plugin": install_plugin,
     "dashboard": install_dashboard,
-    "missioncache_auto": install_missioncache_auto,
     "statusline": install_statusline,
     "rules": install_rules,
     "user_commands": install_user_commands,
@@ -1480,7 +1513,6 @@ _INSTALLERS = {
 _UNINSTALLERS = {
     "plugin": uninstall_plugin,
     "dashboard": uninstall_dashboard,
-    "missioncache_auto": uninstall_missioncache_auto,
     "statusline": uninstall_statusline,
     "rules": uninstall_rules,
     "user_commands": uninstall_user_commands,
@@ -1580,8 +1612,12 @@ def update_all(ctx: InstallContext) -> list[str]:
     way an install does. Nothing to update is not a failure.
     """
     st = state.load()
-    tracked = list(st.get("components", {}).keys())
-    failed_prev = [c for c in state.failed_components() if c not in tracked]
+    # A retired component left in state (its uninstall failed) has no
+    # installer. retire_missioncache_auto owns it and has already reported it.
+    tracked = [c for c in st.get("components", {}) if c != RETIRED_AUTO_KEY]
+    failed_prev = [
+        c for c in state.failed_components() if c not in tracked and c != RETIRED_AUTO_KEY
+    ]
     targets = tracked + failed_prev
     if not targets:
         ui.warn("Nothing to update - no prior install detected in state file.")
@@ -1651,7 +1687,6 @@ _UNTRACKED_PROBES = {
         for k in _probe_settings().get("enabledPlugins", {})
     ),
     "dashboard": lambda: shutil.which("missioncache-dashboard") is not None,
-    "missioncache_auto": lambda: shutil.which("missioncache-auto") is not None,
     "missioncache_db": lambda: shutil.which("missioncache-db") is not None,
     "statusline": lambda: (
         isinstance(_probe_settings().get("statusLine"), dict)

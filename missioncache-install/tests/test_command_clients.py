@@ -1056,17 +1056,17 @@ def test_install_codex_commands_skips_state_record_on_marketplace_failure(
 
 
 def test_render_rewrites_orbit_slash_cross_references() -> None:
-    """Body cross-refs like /missioncache:prompts must rewrite to /missioncache-prompts."""
+    """Body cross-refs like /missioncache:brief must rewrite to /missioncache-brief."""
     src = (
         "---\n"
         'description: "x"\n'
         "---\n"
-        "After this finishes, run `/missioncache:prompts <project>` to generate prompts.\n"
+        "After this finishes, run `/missioncache:brief` for the day's plan.\n"
         "See also `/missioncache:save` and `/missioncache:done`.\n"
     )
     rendered = command_clients._render_for_non_claude(src)
-    assert "/missioncache:prompts" not in rendered
-    assert "/missioncache-prompts" in rendered
+    assert "/missioncache:brief" not in rendered
+    assert "/missioncache-brief" in rendered
     assert "/missioncache-save" in rendered
     assert "/missioncache-done" in rendered
 
@@ -1319,3 +1319,113 @@ def test_codex_install_and_uninstall_use_same_marketplace_name(
         f"uninstall removes {removes[-1][4]!r} but install registered "
         f"{registered_name!r} - install/uninstall marketplace names diverged"
     )
+
+
+# ---------------------------------------------------------------------------
+# Commands dropped from CANONICAL_COMMANDS do not outlive an update
+# ---------------------------------------------------------------------------
+
+def test_opencode_update_removes_a_command_the_last_install_wrote(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bundled_commands: Path,
+) -> None:
+    """A user who installed when /missioncache-prompts existed keeps a dead
+    command unless the next install removes it. The current commands the same
+    record lists stay, and so does a file the installer never recorded, even
+    one named like ours."""
+    _set_opencode_detected(monkeypatch, True)
+    commands = command_clients.OPENCODE_COMMANDS_DIR
+    commands.mkdir(parents=True)
+    stale = commands / "missioncache-prompts.md"
+    stale.write_text("old")
+    current = commands / "missioncache-load.md"
+    current.write_text("old load")
+    own = commands / "missioncache-notes.md"
+    own.write_text("mine")
+    state.record_component("opencode_commands", {"files": [str(stale), str(current)]})
+
+    command_clients.install_opencode_commands(_make_ctx())
+
+    assert not stale.exists()
+    assert current.exists()
+    assert own.exists()
+
+
+def test_prune_touches_only_our_files_inside_the_commands_dir(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bundled_commands: Path,
+    tmp_path: Path,
+) -> None:
+    """A hand-edited or stale state file cannot point the delete elsewhere."""
+    _set_opencode_detected(monkeypatch, True)
+    commands = command_clients.OPENCODE_COMMANDS_DIR
+    commands.mkdir(parents=True)
+    outside = tmp_path / "missioncache-prompts.md"
+    outside.write_text("not in the commands dir")
+    foreign = commands / "notes.md"
+    foreign.write_text("not our name")
+    state.record_component("opencode_commands", {"files": [str(outside), str(foreign)]})
+
+    command_clients.install_opencode_commands(_make_ctx())
+
+    assert outside.exists()
+    assert foreign.exists()
+
+
+def test_prune_keeps_a_command_whose_source_failed_to_read(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bundled_commands: Path,
+) -> None:
+    """A missing bundled source is a partial install, not a dropped command."""
+    _set_opencode_detected(monkeypatch, True)
+    commands = command_clients.OPENCODE_COMMANDS_DIR
+    commands.mkdir(parents=True)
+    installed = commands / "missioncache-load.md"
+    installed.write_text("working copy")
+    state.record_component("opencode_commands", {"files": [str(installed)]})
+    (fake_bundled_commands / "load.md").unlink()
+
+    command_clients.install_opencode_commands(_make_ctx())
+
+    assert installed.read_text() == "working copy"
+
+
+def test_vscode_update_removes_a_command_the_last_install_wrote(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bundled_commands: Path,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    _set_vscode_detected(monkeypatch, True)
+    command_clients.VSCODE_PROMPTS_DIR.mkdir(parents=True)
+    stale = command_clients.VSCODE_PROMPTS_DIR / "missioncache-mode.prompt.md"
+    stale.write_text("old")
+    state.record_component("vscode_commands", {"files": [str(stale)]})
+
+    command_clients.install_vscode_commands(_make_ctx())
+
+    assert not stale.exists()
+
+
+def test_codex_update_removes_a_skill_for_a_dropped_command(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bundled_commands: Path,
+) -> None:
+    _set_codex_present(monkeypatch, True)
+    monkeypatch.setattr(
+        command_clients.subprocess_utils, "run", lambda cmd, **kw: _proc()
+    )
+    skills = command_clients.CODEX_MARKETPLACE_DIR / "plugins" / "missioncache" / "skills"
+    (skills / "missioncache-prompts").mkdir(parents=True)
+    (skills / "missioncache-prompts" / "SKILL.md").write_text("old")
+    (skills / "other-skill").mkdir()
+
+    command_clients.install_codex_commands(_make_ctx())
+
+    assert not (skills / "missioncache-prompts").exists()
+    assert (skills / "missioncache-load" / "SKILL.md").exists()
+    assert (skills / "other-skill").exists()
