@@ -150,8 +150,7 @@ logger = logging.getLogger(__name__)
 #   1. A second copy of the root or of tasks.db is never a local constant.
 #      Read the attribute at the use site - `import missioncache_db` then
 #      `missioncache_db.MISSIONCACHE_ROOT`. See mcp_missioncache/helpers.py for
-#      the shape, and missioncache-auto/tests/test_task_paths_init.py for the
-#      rule enforced as a test.
+#      the shape.
 #   2. A path that EXTENDS the root into an artifact one module owns
 #      (tasks.duckdb, update-check.json) may stay a module constant, provided
 #      its right-hand side derives from these names.
@@ -1348,8 +1347,20 @@ class FilesystemCollisionError(RenameError):
     """The target MissionCache directory already exists on disk."""
 
 
+# Names left from the removed missioncache-auto. The dashboard and MCP server
+# releases before this one import them at startup and accept any newer db, so
+# dropping them would stop those releases from starting. Nothing here raises or
+# builds them. Remove them in the release that drops the legacy auto tables.
 class AutoRunActiveError(RenameError):
-    """A missioncache-auto run is currently in progress on this task."""
+    """Legacy name. Never raised."""
+
+
+class AutoExecution:
+    """Legacy name. Never built."""
+
+
+class AutoExecutionLog:
+    """Legacy name. Never built."""
 
 
 class DeleteError(ValueError):
@@ -1406,8 +1417,7 @@ def check_legacy_paths() -> None:
     Two legacy tiers are detected: the ancient ~/.claude/ layout and the ~/.orbit/
     layout (superseded by ~/.missioncache/ in the MissionCache rename, Task 71).
 
-    Public API: missioncache-auto calls this directly (missioncache-db>=1.0.5) to warn
-    about unmigrated data without constructing a TaskDB."""
+    Public API: callable without constructing a TaskDB."""
     # An explicit, non-empty MISSIONCACHE_ROOT override targets a deliberately
     # chosen root (cross-machine import into a fresh dir, tests). The
     # legacy-migration prompt is about moving old data into the DEFAULT
@@ -1756,7 +1766,8 @@ BEGIN
     UPDATE tasks SET archived_at = datetime('now', 'localtime') WHERE id = NEW.id;
 END;
 
--- Auto execution runs (missioncache-auto)
+-- Legacy: runs of the removed missioncache-auto. Nothing writes here any more.
+-- Kept so older readers that still query it keep working. Drop in a later release.
 CREATE TABLE IF NOT EXISTS auto_executions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -1860,7 +1871,8 @@ CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
 CREATE INDEX IF NOT EXISTS idx_events_project ON events(project, created_at);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id);
 
--- Parallel agent execution plans (consumed by the MCP planning tools)
+-- Legacy: plans of the removed MCP planning tools. Nothing writes here any more.
+-- Kept so older readers keep working. Drop in a later release.
 CREATE TABLE IF NOT EXISTS plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -2092,64 +2104,6 @@ class Session:
             end_time=row["end_time"],
             duration_seconds=row["duration_seconds"],
             heartbeat_count=row["heartbeat_count"],
-        )
-
-
-@dataclass
-class AutoExecution:
-    """A missioncache-auto execution run."""
-
-    id: int
-    task_id: int
-    started_at: str
-    completed_at: Optional[str]
-    status: str  # 'running', 'completed', 'failed', 'cancelled'
-    mode: str  # 'sequential', 'parallel'
-    worker_count: Optional[int]
-    total_subtasks: int
-    completed_subtasks: int
-    failed_subtasks: int
-    error_message: Optional[str]
-
-    @classmethod
-    def from_row(cls, row: sqlite3.Row) -> "AutoExecution":
-        return cls(
-            id=row["id"],
-            task_id=row["task_id"],
-            started_at=row["started_at"],
-            completed_at=row["completed_at"],
-            status=row["status"],
-            mode=row["mode"],
-            worker_count=row["worker_count"],
-            total_subtasks=row["total_subtasks"],
-            completed_subtasks=row["completed_subtasks"],
-            failed_subtasks=row["failed_subtasks"],
-            error_message=row["error_message"],
-        )
-
-
-@dataclass
-class AutoExecutionLog:
-    """A log entry from a missioncache-auto execution."""
-
-    id: int
-    execution_id: int
-    timestamp: str
-    worker_id: Optional[int]
-    subtask_id: Optional[str]
-    level: str  # 'debug', 'info', 'warn', 'error', 'success'
-    message: str
-
-    @classmethod
-    def from_row(cls, row: sqlite3.Row) -> "AutoExecutionLog":
-        return cls(
-            id=row["id"],
-            execution_id=row["execution_id"],
-            timestamp=row["timestamp"],
-            worker_id=row["worker_id"],
-            subtask_id=row["subtask_id"],
-            level=row["level"],
-            message=row["message"],
         )
 
 
@@ -3474,7 +3428,7 @@ class TaskDB:
         UPDATE fails after FS work succeeded, every recorded mutation is
         reversed in LIFO order before the original exception propagates.
         Reversal failures are logged via the module logger and surfaced
-        in the response ``warnings`` list. The pre-flight auto-run guard
+        in the response ``warnings`` list. The pre-flight collision check
         is re-checked inside the write transaction to tighten the TOCTOU
         window between the user-facing check and the UPDATE.
 
@@ -3491,7 +3445,6 @@ class TaskDB:
                 subtask, or unexpected full_path shape.
             NameCollisionError: another task in the same repo has that name.
             FilesystemCollisionError: target MissionCache directory already exists.
-            AutoRunActiveError: a missioncache-auto run is currently running.
         """
         raw_input = new_name
         new_name = new_name.strip().lower()
@@ -3538,7 +3491,7 @@ class TaskDB:
         prefix = prefix_parts[0]
         new_full_path = f"{prefix}/{new_name}"
 
-        # Pre-flight checks (DB collision + auto-run guard). Friendly
+        # Pre-flight check (DB collision). Friendly
         # fast-fail before we touch the filesystem. Re-checked inside
         # the write transaction below to tighten the TOCTOU window.
         with self.connection() as conn:
@@ -3552,17 +3505,6 @@ class TaskDB:
                 raise NameCollisionError(
                     f"A project named '{new_name}' already exists. "
                     f"Pick a different name."
-                )
-
-            running = conn.execute(
-                "SELECT id FROM auto_executions "
-                "WHERE task_id = ? AND status = 'running' LIMIT 1",
-                (task_id,),
-            ).fetchone()
-            if running:
-                raise AutoRunActiveError(
-                    "Cannot rename while missioncache-auto is running on this project. "
-                    "Stop the run and try again."
                 )
 
         # Filesystem collision pre-check.
@@ -3651,24 +3593,11 @@ class TaskDB:
                     else:
                         h1_skipped.append(f.name)
 
-        # DB update - re-check the auto-run guard inside the same
-        # connection used for the UPDATE so a concurrent missioncache-auto INSERT
-        # between the pre-flight check and the UPDATE is caught. Narrow
-        # except sqlite3.Error so unrelated bugs (KeyError, attribute
-        # mistakes, MissionCacheMigrationRequired) don't silently trigger a
-        # misdirected FS rollback.
+        # DB update. Narrow except sqlite3.Error so unrelated bugs (KeyError,
+        # attribute mistakes, MissionCacheMigrationRequired) don't silently
+        # trigger a misdirected FS rollback.
         try:
             with self.connection() as conn:
-                running = conn.execute(
-                    "SELECT id FROM auto_executions "
-                    "WHERE task_id = ? AND status = 'running' LIMIT 1",
-                    (task_id,),
-                ).fetchone()
-                if running:
-                    raise AutoRunActiveError(
-                        "Cannot rename while missioncache-auto is running on this project. "
-                        "Stop the run and try again."
-                    )
                 conn.execute(
                     "UPDATE tasks SET name = ?, full_path = ? WHERE id = ?",
                     (new_name, new_full_path, task_id),
@@ -3696,7 +3625,7 @@ class TaskDB:
                             (new_child_path, child["id"]),
                         )
                 conn.commit()
-        except (sqlite3.Error, AutoRunActiveError):
+        except sqlite3.Error:
             # Reverse every recorded FS mutation in LIFO order: H1
             # contents -> inner file renames -> outer directory rename.
             # Each step is independently logged so partial-rollback
@@ -3816,8 +3745,7 @@ class TaskDB:
         """Delete a project: remove its DB row, and optionally its files.
 
         By default only the database record is removed. FK cascades take
-        care of heartbeats, sessions, task_updates, auto_executions and
-        their logs (the schema declares ON DELETE CASCADE and
+        care of heartbeats, sessions and task_updates (the schema declares ON DELETE CASCADE and
         PRAGMA foreign_keys is ON). The on-disk MissionCache directory is
         left in place unless ``delete_files=True``.
 
@@ -3838,7 +3766,6 @@ class TaskDB:
         Raises:
             ValueError: no task with that id.
             SubtasksExistError: the project has subtasks.
-            AutoRunActiveError: a missioncache-auto run is in progress.
         """
         task = self.get_task(task_id)
         if not task:
@@ -3847,12 +3774,12 @@ class TaskDB:
         warnings: List[str] = []
 
         # Guard subtasks (the parent_id FK only NULLs on delete, which
-        # would orphan them) and an active auto-run, then delete the row;
+        # would orphan them), then delete the row;
         # child rows cascade via FK. The guards run in the same connection
         # as the DELETE, which narrows but does not close the TOCTOU window:
-        # sqlite3 opens a DEFERRED transaction, so the guard SELECTs take no
-        # write lock and a concurrent process could commit a new subtask or
-        # a running auto-run between the SELECT and the DELETE. Acceptable on
+        # sqlite3 opens a DEFERRED transaction, so the guard SELECT takes no
+        # write lock and a concurrent process could commit a new subtask
+        # between the SELECT and the DELETE. Acceptable on
         # a single-user tool; a BEGIN IMMEDIATE would be needed to fully close it.
         with self.connection() as conn:
             children = conn.execute(
@@ -3877,16 +3804,6 @@ class TaskDB:
                 raise SubtasksExistError(
                     f"'{task.name}' has {len(children)} subtask(s). "
                     f"Delete or reassign them before deleting the project."
-                )
-            running = conn.execute(
-                "SELECT id FROM auto_executions "
-                "WHERE task_id = ? AND status = 'running' LIMIT 1",
-                (task_id,),
-            ).fetchone()
-            if running:
-                raise AutoRunActiveError(
-                    "Cannot delete while missioncache-auto is running on this project. "
-                    "Stop the run and try again."
                 )
             conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
             conn.commit()
@@ -5190,460 +5107,6 @@ class TaskDB:
             return cursor.rowcount
 
     # =========================================================================
-    # Auto Execution Management
-    # =========================================================================
-
-    def create_auto_execution(
-        self,
-        task_id: int,
-        mode: str = "parallel",
-        worker_count: Optional[int] = None,
-        total_subtasks: int = 0,
-    ) -> int:
-        """Create a new auto execution run.
-
-        Returns the execution ID.
-        """
-        with self.connection() as conn:
-            cursor = conn.execute(
-                """INSERT INTO auto_executions
-                   (task_id, mode, worker_count, total_subtasks)
-                   VALUES (?, ?, ?, ?)""",
-                (task_id, mode, worker_count, total_subtasks),
-            )
-            conn.commit()
-            return cursor.lastrowid
-
-    def get_auto_execution(self, execution_id: int) -> Optional[AutoExecution]:
-        """Get an auto execution by ID."""
-        with self.connection() as conn:
-            cursor = conn.execute(
-                "SELECT * FROM auto_executions WHERE id = ?",
-                (execution_id,),
-            )
-            row = cursor.fetchone()
-            return AutoExecution.from_row(row) if row else None
-
-    def get_auto_executions_for_task(
-        self, task_id: int, limit: int = 10
-    ) -> List[AutoExecution]:
-        """Get recent auto executions for a task."""
-        with self.connection() as conn:
-            cursor = conn.execute(
-                """SELECT * FROM auto_executions
-                   WHERE task_id = ?
-                   ORDER BY started_at DESC
-                   LIMIT ?""",
-                (task_id, limit),
-            )
-            return [AutoExecution.from_row(row) for row in cursor.fetchall()]
-
-    def get_running_auto_executions(self) -> List[AutoExecution]:
-        """Get all currently running auto executions."""
-        with self.connection() as conn:
-            cursor = conn.execute(
-                "SELECT * FROM auto_executions WHERE status = 'running' ORDER BY started_at DESC"
-            )
-            return [AutoExecution.from_row(row) for row in cursor.fetchall()]
-
-    def update_auto_execution(
-        self,
-        execution_id: int,
-        status: Optional[str] = None,
-        completed_subtasks: Optional[int] = None,
-        failed_subtasks: Optional[int] = None,
-        error_message: Optional[str] = None,
-    ) -> bool:
-        """Update an auto execution's status/progress."""
-        updates = []
-        values = []
-
-        if status is not None:
-            updates.append("status = ?")
-            values.append(status)
-            if status in ("completed", "failed", "cancelled"):
-                updates.append("completed_at = datetime('now', 'localtime')")
-
-        if completed_subtasks is not None:
-            updates.append("completed_subtasks = ?")
-            values.append(completed_subtasks)
-
-        if failed_subtasks is not None:
-            updates.append("failed_subtasks = ?")
-            values.append(failed_subtasks)
-
-        if error_message is not None:
-            updates.append("error_message = ?")
-            values.append(error_message)
-
-        if not updates:
-            return False
-
-        values.append(execution_id)
-
-        with self.connection() as conn:
-            cursor = conn.execute(
-                f"UPDATE auto_executions SET {', '.join(updates)} WHERE id = ?",
-                values,
-            )
-            conn.commit()
-            return cursor.rowcount > 0
-
-    def add_auto_execution_log(
-        self,
-        execution_id: int,
-        message: str,
-        level: str = "info",
-        worker_id: Optional[int] = None,
-        subtask_id: Optional[str] = None,
-    ) -> int:
-        """Add a log entry to an auto execution.
-
-        Returns the log entry ID.
-        """
-        with self.connection() as conn:
-            cursor = conn.execute(
-                """INSERT INTO auto_execution_logs
-                   (execution_id, message, level, worker_id, subtask_id)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (execution_id, message, level, worker_id, subtask_id),
-            )
-            conn.commit()
-            return cursor.lastrowid
-
-    def get_auto_execution_logs(
-        self,
-        execution_id: int,
-        since_id: Optional[int] = None,
-        limit: int = 1000,
-        level: Optional[str] = None,
-        worker_id: Optional[int] = None,
-        subtask_id: Optional[str] = None,
-    ) -> List[AutoExecutionLog]:
-        """Get log entries for an auto execution.
-
-        Args:
-            execution_id: The execution to get logs for
-            since_id: Only return logs with ID > this value (for streaming)
-            limit: Maximum number of logs to return
-            level: Filter by log level
-            worker_id: Filter by worker
-            subtask_id: Filter by subtask
-
-        Returns list of log entries ordered by timestamp.
-        """
-        conditions = ["execution_id = ?"]
-        values: List[Any] = [execution_id]
-
-        if since_id is not None:
-            conditions.append("id > ?")
-            values.append(since_id)
-
-        if level is not None:
-            conditions.append("level = ?")
-            values.append(level)
-
-        if worker_id is not None:
-            conditions.append("worker_id = ?")
-            values.append(worker_id)
-
-        if subtask_id is not None:
-            conditions.append("subtask_id = ?")
-            values.append(subtask_id)
-
-        values.append(limit)
-
-        with self.connection() as conn:
-            cursor = conn.execute(
-                f"""SELECT * FROM auto_execution_logs
-                    WHERE {" AND ".join(conditions)}
-                    ORDER BY timestamp ASC, id ASC
-                    LIMIT ?""",
-                values,
-            )
-            return [AutoExecutionLog.from_row(row) for row in cursor.fetchall()]
-
-    def delete_auto_execution_logs(
-        self, execution_id: int, older_than_days: int = 7
-    ) -> int:
-        """Delete old log entries for cleanup.
-
-        Returns count of deleted entries.
-        """
-        with self.connection() as conn:
-            cursor = conn.execute(
-                """DELETE FROM auto_execution_logs
-                   WHERE execution_id = ?
-                   AND julianday('now') - julianday(timestamp) > ?""",
-                (execution_id, older_than_days),
-            )
-            conn.commit()
-            return cursor.rowcount
-
-    def cleanup_old_auto_executions(
-        self,
-        keep_per_task: int = 10,
-        older_than_days: int = 30,
-    ) -> dict:
-        """Clean up old auto executions and their logs.
-
-        This method implements a retention policy:
-        1. Keep at most `keep_per_task` executions per task
-        2. Delete executions older than `older_than_days` days
-        3. Cascade deletes logs via foreign key constraint
-
-        Returns dict with counts of deleted executions and logs.
-        """
-        with self.connection() as conn:
-            # First, find executions to delete based on age
-            old_executions = conn.execute(
-                """SELECT id FROM auto_executions
-                   WHERE julianday('now') - julianday(started_at) > ?
-                   AND status != 'running'""",
-                (older_than_days,),
-            ).fetchall()
-            old_ids = {row[0] for row in old_executions}
-
-            # Find executions to delete based on per-task limit
-            # Keep the most recent N per task
-            excess_executions = conn.execute(
-                """SELECT id FROM auto_executions
-                   WHERE id NOT IN (
-                       SELECT id FROM (
-                           SELECT id, task_id,
-                                  ROW_NUMBER() OVER (
-                                      PARTITION BY task_id
-                                      ORDER BY started_at DESC
-                                  ) as rn
-                           FROM auto_executions
-                       ) WHERE rn <= ?
-                   )
-                   AND status != 'running'""",
-                (keep_per_task,),
-            ).fetchall()
-            excess_ids = {row[0] for row in excess_executions}
-
-            # Combine IDs to delete
-            ids_to_delete = old_ids | excess_ids
-            if not ids_to_delete:
-                return {"executions_deleted": 0, "logs_deleted": 0}
-
-            # Count logs that will be deleted
-            placeholders = ",".join("?" * len(ids_to_delete))
-            logs_count = conn.execute(
-                f"SELECT COUNT(*) FROM auto_execution_logs WHERE execution_id IN ({placeholders})",
-                list(ids_to_delete),
-            ).fetchone()[0]
-
-            # Delete executions (logs cascade due to foreign key)
-            conn.execute(
-                f"DELETE FROM auto_executions WHERE id IN ({placeholders})",
-                list(ids_to_delete),
-            )
-            conn.commit()
-
-            return {
-                "executions_deleted": len(ids_to_delete),
-                "logs_deleted": logs_count,
-            }
-
-    # =========================================================================
-    # Planning (parallel agent execution plans)
-    # =========================================================================
-
-    def create_plan(
-        self,
-        name: str,
-        task_id: Optional[int] = None,
-        metadata: Optional[dict] = None,
-    ) -> int:
-        """Create an execution plan and return its ID. Status starts at 'draft'."""
-        metadata_json = json.dumps(metadata) if metadata else None
-        with self.connection() as conn:
-            cursor = conn.execute(
-                """INSERT INTO plans (name, task_id, status, metadata)
-                   VALUES (?, ?, 'draft', ?)""",
-                (name, task_id, metadata_json),
-            )
-            conn.commit()
-            return cursor.lastrowid
-
-    def get_plan(self, plan_id: int) -> Optional[dict]:
-        """Get a plan as a dict (metadata JSON-decoded), or None."""
-        with self.connection() as conn:
-            row = conn.execute(
-                "SELECT * FROM plans WHERE id = ?", (plan_id,)
-            ).fetchone()
-        if not row:
-            return None
-        plan = dict(row)
-        plan["metadata"] = json.loads(plan["metadata"]) if plan["metadata"] else None
-        return plan
-
-    def update_plan(
-        self,
-        plan_id: int,
-        name: Optional[str] = None,
-        status: Optional[str] = None,
-        metadata: Optional[dict] = None,
-    ) -> Optional[dict]:
-        """Update a plan and return it.
-
-        Transitioning to 'running' stamps started_at; transitioning to
-        'completed' or 'failed' stamps completed_at.
-        """
-        updates = []
-        params: list = []
-        if name is not None:
-            updates.append("name = ?")
-            params.append(name)
-        if status is not None:
-            updates.append("status = ?")
-            params.append(status)
-            if status == "running":
-                updates.append("started_at = datetime('now', 'localtime')")
-            elif status in ("completed", "failed"):
-                updates.append("completed_at = datetime('now', 'localtime')")
-        if metadata is not None:
-            updates.append("metadata = ?")
-            params.append(json.dumps(metadata))
-        if not updates:
-            return self.get_plan(plan_id)
-        params.append(plan_id)
-        with self.connection() as conn:
-            conn.execute(
-                f"UPDATE plans SET {', '.join(updates)} WHERE id = ?",
-                tuple(params),
-            )
-            conn.commit()
-        return self.get_plan(plan_id)
-
-    def update_plan_status(self, plan_id: int, status: str) -> Optional[dict]:
-        """Set a plan's status (timestamps stamped per update_plan)."""
-        return self.update_plan(plan_id, status=status)
-
-    def add_agent_execution(
-        self,
-        plan_id: int,
-        agent_id: str,
-        agent_name: Optional[str] = None,
-        prompt: Optional[str] = None,
-        max_attempts: int = 3,
-        metadata: Optional[dict] = None,
-    ) -> int:
-        """Register an agent execution in a plan. Status starts at 'pending'."""
-        metadata_json = json.dumps(metadata) if metadata else None
-        with self.connection() as conn:
-            cursor = conn.execute(
-                """INSERT INTO agent_executions
-                   (plan_id, agent_id, agent_name, status, prompt, max_attempts, metadata)
-                   VALUES (?, ?, ?, 'pending', ?, ?, ?)""",
-                (plan_id, agent_id, agent_name, prompt, max_attempts, metadata_json),
-            )
-            conn.commit()
-            return cursor.lastrowid
-
-    def get_plan_agents(self, plan_id: int) -> List[dict]:
-        """Get all agent executions for a plan, ordered by agent_id."""
-        with self.connection() as conn:
-            rows = conn.execute(
-                "SELECT * FROM agent_executions WHERE plan_id = ? ORDER BY agent_id",
-                (plan_id,),
-            ).fetchall()
-        agents = []
-        for row in rows:
-            agent = dict(row)
-            agent["metadata"] = (
-                json.loads(agent["metadata"]) if agent["metadata"] else None
-            )
-            agents.append(agent)
-        return agents
-
-    def update_agent_execution(
-        self,
-        plan_id: int,
-        agent_id: str,
-        status: Optional[str] = None,
-        output: Optional[dict] = None,
-        error: Optional[str] = None,
-    ) -> Optional[dict]:
-        """Update an agent execution, addressed by (plan_id, agent_id).
-
-        Transitioning to 'running' stamps started_at and counts an attempt;
-        transitioning to 'completed' or 'failed' stamps completed_at.
-        `output` is stored JSON-encoded in the result column.
-        """
-        updates = []
-        params: list = []
-        if status is not None:
-            updates.append("status = ?")
-            params.append(status)
-            if status == "running":
-                updates.append("started_at = datetime('now', 'localtime')")
-                updates.append("attempt_count = attempt_count + 1")
-            elif status in ("completed", "failed"):
-                updates.append("completed_at = datetime('now', 'localtime')")
-        if output is not None:
-            updates.append("result = ?")
-            params.append(json.dumps(output))
-        if error is not None:
-            updates.append("error_message = ?")
-            params.append(error)
-        with self.connection() as conn:
-            if updates:
-                params.extend([plan_id, agent_id])
-                cursor = conn.execute(
-                    f"""UPDATE agent_executions SET {', '.join(updates)}
-                        WHERE plan_id = ? AND agent_id = ?""",
-                    tuple(params),
-                )
-                conn.commit()
-                if cursor.rowcount == 0:
-                    return None
-            row = conn.execute(
-                "SELECT * FROM agent_executions WHERE plan_id = ? AND agent_id = ?",
-                (plan_id, agent_id),
-            ).fetchone()
-        if not row:
-            return None
-        agent = dict(row)
-        agent["metadata"] = json.loads(agent["metadata"]) if agent["metadata"] else None
-        return agent
-
-    def add_agent_dependency(self, plan_id: int, agent_id: str, depends_on: str) -> int:
-        """Add a dependency edge (agent_id depends on depends_on). Idempotent.
-
-        Returns the edge's row ID (existing ID when the edge is already there).
-        Raises ValueError on a self-dependency.
-        """
-        if agent_id == depends_on:
-            raise ValueError(f"Agent '{agent_id}' cannot depend on itself")
-        with self.connection() as conn:
-            conn.execute(
-                """INSERT OR IGNORE INTO agent_dependencies (plan_id, agent_id, depends_on)
-                   VALUES (?, ?, ?)""",
-                (plan_id, agent_id, depends_on),
-            )
-            conn.commit()
-            row = conn.execute(
-                """SELECT id FROM agent_dependencies
-                   WHERE plan_id = ? AND agent_id = ? AND depends_on = ?""",
-                (plan_id, agent_id, depends_on),
-            ).fetchone()
-            return row["id"]
-
-    def get_agent_dependencies(self, plan_id: int, agent_id: str) -> List[str]:
-        """Get the agent_ids this agent depends on, sorted."""
-        with self.connection() as conn:
-            rows = conn.execute(
-                """SELECT depends_on FROM agent_dependencies
-                   WHERE plan_id = ? AND agent_id = ?
-                   ORDER BY depends_on""",
-                (plan_id, agent_id),
-            ).fetchall()
-        return [row["depends_on"] for row in rows]
-
-    # =========================================================================
     # Editor extension state (consumed by the MissionCache VSCode / Grok Build extension)
     # =========================================================================
 
@@ -6643,7 +6106,6 @@ def main():
             except (
                 NameCollisionError,
                 FilesystemCollisionError,
-                AutoRunActiveError,
                 ValueError,
             ) as e:
                 print(json.dumps({"error": str(e)}))

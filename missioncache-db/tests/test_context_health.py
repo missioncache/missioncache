@@ -609,13 +609,12 @@ class TestFreshWaitingRowNotFlagged:
 
 class TestTemplateInvariants:
     """The Waiting-on note + table header are a cross-file contract between
-    context_health and all three template copies - guard against drift."""
+    context_health and both template copies - guard against drift."""
 
     REPO_ROOT = Path(__file__).resolve().parents[2]
     TEMPLATES = [
         REPO_ROOT / "mcp-server" / "src" / "mcp_missioncache" / "templates" / "context.md",
         REPO_ROOT / "templates" / "context.md",
-        REPO_ROOT / "missioncache-auto" / "missioncache_auto" / "templates" / "__init__.py",
     ]
 
     @pytest.mark.parametrize("template", TEMPLATES, ids=lambda p: p.parent.name)

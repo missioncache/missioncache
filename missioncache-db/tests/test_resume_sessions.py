@@ -32,7 +32,7 @@ Tomer, recorded in the missioncache-release context):
   time.
 * Reconcile closes a row only if no hook saw it while it was deciding.
 * The lead's row is hidden from the lists, not deleted.
-* Sessions MissionCache Auto starts are not recorded.
+* Sessions a missioncache-auto run starts are not recorded.
 * The name order is: a /rename, the MissionCache title, Claude Code's
   generated title (ai-title in the transcript), its derived name, the folder.
 * SessionStart owns the directory and the pid. Later hooks do not move them.

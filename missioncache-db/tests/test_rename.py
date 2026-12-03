@@ -19,7 +19,6 @@ import pytest
 
 import missioncache_db
 from missioncache_db import (
-    AutoRunActiveError,
     FilesystemCollisionError,
     NameCollisionError,
     TaskDB,
@@ -298,11 +297,13 @@ class TestRenameCollisions:
             db.rename_task(tid, "orphan-dir")
 
 
-# ── active missioncache-auto guard ───────────────────────────────────────────────
+# ── leftover runs of the retired missioncache-auto ─────────────────────────
 
 
-class TestRenameAutoGuard:
-    def test_running_auto_execution_blocks_rename(self, env):
+class TestRenameIgnoresLeftoverAutoRuns:
+    def test_a_run_left_marked_running_does_not_block_rename(self, env):
+        """missioncache-auto is gone, so nothing can still be running. A row an
+        old crashed run left as 'running' must not lock the project."""
         db, orbit_root, _ = env
         tid, _ = _seed_active_project(db, orbit_root, "active-auto")
         with db.connection() as conn:
@@ -313,21 +314,6 @@ class TestRenameAutoGuard:
             )
             conn.commit()
 
-        with pytest.raises(AutoRunActiveError, match="missioncache-auto is running"):
-            db.rename_task(tid, "new-name")
-
-    def test_completed_auto_execution_does_not_block(self, env):
-        db, orbit_root, _ = env
-        tid, _ = _seed_active_project(db, orbit_root, "ok-auto")
-        with db.connection() as conn:
-            conn.execute(
-                "INSERT INTO auto_executions (task_id, status, started_at) "
-                "VALUES (?, 'completed', datetime('now'))",
-                (tid,),
-            )
-            conn.commit()
-
-        # No exception
         result = db.rename_task(tid, "renamed-after-auto")
         assert result["changed"] is True
 

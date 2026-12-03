@@ -5,7 +5,7 @@ import shutil
 import pytest
 
 import missioncache_db
-from missioncache_db import AutoRunActiveError, SubtasksExistError
+from missioncache_db import SubtasksExistError
 
 
 def _make(db, name):
@@ -131,8 +131,10 @@ def test_delete_files_rmtree_failure_warns(task_db, tmp_path, monkeypatch):
     assert task_db.get_task(t.id) is None
 
 
-def test_delete_blocked_by_running_auto_run(task_db):
-    t = _make(task_db, "autorun")
+def test_a_run_left_marked_running_does_not_block_delete(task_db):
+    """missioncache-auto is gone, so a 'running' row is a leftover and the
+    project can still be deleted, its old run rows with it."""
+    t = _make(task_db, "autodone")
     with task_db.connection() as conn:
         conn.execute(
             "INSERT INTO auto_executions (task_id, status, started_at) "
@@ -140,23 +142,14 @@ def test_delete_blocked_by_running_auto_run(task_db):
             (t.id,),
         )
         conn.commit()
-    with pytest.raises(AutoRunActiveError, match="missioncache-auto is running"):
-        task_db.delete_task(t.id)
-    assert task_db.get_task(t.id) is not None  # row intact
-
-
-def test_delete_not_blocked_by_completed_auto_run(task_db):
-    t = _make(task_db, "autodone")
-    with task_db.connection() as conn:
-        conn.execute(
-            "INSERT INTO auto_executions (task_id, status, started_at) "
-            "VALUES (?, 'completed', datetime('now'))",
-            (t.id,),
-        )
-        conn.commit()
     res = task_db.delete_task(t.id)
     assert res["deleted"] is True
     assert task_db.get_task(t.id) is None
+    with task_db.connection() as conn:
+        left = conn.execute(
+            "SELECT COUNT(*) FROM auto_executions WHERE task_id = ?", (t.id,)
+        ).fetchone()[0]
+    assert left == 0
 
 
 def test_delete_happy_path_returns_name_and_full_path(task_db):

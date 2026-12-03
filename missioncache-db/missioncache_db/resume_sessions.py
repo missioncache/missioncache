@@ -294,8 +294,9 @@ def hook_record(
     SessionEnd, close it, in one transaction. Never raises: a missed write is
     redone by the next prompt, or by ``reconcile`` on the next read.
 
-    Sessions MissionCache Auto starts are not listed: each iteration is a
-    headless run nobody comes back to.
+    Sessions the retired missioncache-auto starts are not listed: each
+    iteration is a headless run nobody comes back to. Its last release is
+    still installable, so the check stays.
     """
     if os.environ.get("MISSIONCACHE_AUTO_MODE"):
         return
