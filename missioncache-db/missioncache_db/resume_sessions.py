@@ -389,13 +389,26 @@ def close_session(
 def _gone_at(row: sqlite3.Row, now: datetime) -> Optional[str]:
     """When an open row's session ended without saying so, or None while
     it may still run."""
-    from missioncache_db import pid_alive
+    from missioncache_db import pid_alive, proc, session_pid_path
 
-    alive = pid_alive(row["pid"], row["pid_start"])
-    if alive is False:
+    # The row copies only startTime, which reads differently in another time
+    # zone or language. The session's own record also has startToken; it is
+    # used only while that record still describes the same process as the row.
+    record = _read_json(session_pid_path(row["session_id"])) or {}
+    same = record.get("pid") == row["pid"] and record.get("startTime") == row["pid_start"]
+    token = record.get("startToken") if same else None
+    alive = pid_alive(row["pid"], row["pid_start"], token)
+    own = claude_session_record(row["pid"]) if alive is not None else None
+    names_this_session = bool(own) and own.get("sessionId") == row["session_id"]
+    if alive is False and not (
+        token is None and names_this_session and proc.process_alive(row["pid"])
+    ):
+        # Without a start token, a mismatch may only be a reader in another
+        # time zone or language. A session started before startToken existed
+        # stays open while its process runs and Claude's own record for the
+        # pid still names it.
         return now.strftime(_STAMP)
     if alive is True:
-        own = claude_session_record(row["pid"])
         if own and isinstance(own.get("sessionId"), str):
             # Same process, another session: /clear or /resume.
             return now.strftime(_STAMP) if own["sessionId"] != row["session_id"] else None

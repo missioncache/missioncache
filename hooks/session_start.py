@@ -252,6 +252,10 @@ def write_session_pid(session_id: str) -> None:
             # come from the same backend session_is_alive compares with, or
             # every live session reads as pid-recycled.
             "startTime": proc.process_start_token(pid),
+            # The same, read in UTC and the C locale, so a reader in another
+            # environment compares equal. startTime stays for readers from
+            # before this field.
+            "startToken": proc.stable_start_token(pid),
             "updatedAt": datetime.now().astimezone().isoformat(),
         },
     )

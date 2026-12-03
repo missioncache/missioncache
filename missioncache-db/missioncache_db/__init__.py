@@ -460,20 +460,28 @@ def session_is_alive(session_id: str) -> Optional[bool]:
         return None
     if not isinstance(data, dict):
         return None
-    return pid_alive(data.get("pid"), data.get("startTime"))
+    return pid_alive(data.get("pid"), data.get("startTime"), data.get("startToken"))
 
 
-def pid_alive(pid: object, start_token: object = None) -> Optional[bool]:
+def pid_alive(pid: object, start_token: object = None, stable_token: object = None) -> Optional[bool]:
     """Whether ``pid`` still runs the process that was recorded, with the
     same True / False / None meaning as ``session_is_alive``. A recorded
-    start token that no longer matches means the pid was recycled."""
+    start token that no longer matches means the pid was recycled.
+
+    ``stable_token`` is ``proc.stable_start_token`` as recorded, and is
+    compared instead of ``start_token`` when present. Records written
+    before it existed carry only ``start_token``."""
     if not isinstance(pid, int) or pid <= 1:
         return None
     alive = proc.process_alive(pid)
     if alive is not True:
         return alive
+    if stable_token:
+        start_token, read_start = stable_token, proc.stable_start_token
+    else:
+        read_start = proc.process_start_token
     if start_token:
-        current_start = proc.process_start_token(pid)
+        current_start = read_start(pid)
         if current_start is None:
             # Unreadable: noise where the read is best-effort, unknown where
             # it is not. Never False, a failed read is no proof of a recycle.

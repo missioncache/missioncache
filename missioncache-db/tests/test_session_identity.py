@@ -71,12 +71,13 @@ def _bind_live(home, rows):
         _seed_pid(home, session_id, os.getpid())
 
 
-def _seed_pid(home, session_id, pid, start_time=None):
+def _seed_pid(home, session_id, pid, start_time=None, start_token=None):
     path = m.session_pid_path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"sessionId": session_id, "pid": pid, "startTime": start_time})
-    )
+    record = {"sessionId": session_id, "pid": pid, "startTime": start_time}
+    if start_token is not None:
+        record["startToken"] = start_token
+    path.write_text(json.dumps(record))
 
 
 _REAPED = []  # keeps the Windows process handle open so the pid cannot recycle
@@ -118,6 +119,46 @@ class TestSessionIsAlive:
         process now owns the number, so the session is gone."""
         _seed_pid(home, "reused-sid", os.getpid(), start_time="Thu Jan  1 00:00:00 1970")
         assert m.session_is_alive("reused-sid") is False
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="ps lstart is POSIX")
+    def test_a_reader_in_another_time_zone_still_sees_the_session_alive(self, home, monkeypatch):
+        """The hook writes the record in the terminal's TZ, the dashboard may
+        read it in another. With startToken the session stays alive, and the
+        old startTime alone would have read it as recycled."""
+        from missioncache_db import proc as _proc
+
+        pid = os.getpid()
+        tokyo = _proc._ps_field(pid, "lstart", {**os.environ, "TZ": "Asia/Tokyo"})
+        _seed_pid(home, "tz-sid", pid, start_time=tokyo, start_token=_proc.stable_start_token(pid))
+        monkeypatch.setenv("TZ", "America/New_York")
+        assert _proc.process_start_token(pid) != tokyo  # the reader's own read differs
+        assert m.session_is_alive("tz-sid") is True
+        assert m.pid_alive(pid, tokyo) is False  # what an old record gets, as before
+
+    def test_a_record_from_before_start_token_is_compared_as_before(self, home):
+        from missioncache_db import proc as _proc
+
+        _seed_pid(home, "old-sid", os.getpid(), start_time=_proc.process_start_token(os.getpid()))
+        assert m.session_is_alive("old-sid") is True
+
+    def test_a_recycled_pid_is_dead_by_start_token_too(self, home):
+        """A matching startTime must not rescue a startToken that differs."""
+        from missioncache_db import proc as _proc
+
+        _seed_pid(home, "recycled-sid", os.getpid(), start_time=_proc.process_start_token(os.getpid()),
+                  start_token="Thu Jan  1 00:00:00 1970")
+        assert m.session_is_alive("recycled-sid") is False
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="ps lstart is POSIX")
+    def test_the_start_token_ignores_the_readers_time_zone_and_locale(self, monkeypatch):
+        from missioncache_db import proc as _proc
+
+        monkeypatch.setenv("TZ", "Asia/Tokyo")
+        monkeypatch.setenv("LC_ALL", "he_IL.UTF-8")
+        first = _proc.stable_start_token(os.getpid())
+        monkeypatch.setenv("TZ", "UTC")
+        monkeypatch.delenv("LC_ALL")
+        assert first is not None and _proc.stable_start_token(os.getpid()) == first
 
     def test_unknown_for_a_path_traversing_id(self, home):
         """An id that would escape the state dir must not read the file it

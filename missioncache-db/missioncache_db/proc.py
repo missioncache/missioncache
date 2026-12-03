@@ -66,12 +66,12 @@ START_TOKEN_READ_IS_BEST_EFFORT = not _IS_WINDOWS
 # ─── POSIX backend ────────────────────────────────────────────────────────
 
 
-def _ps_field(pid: int, fmt: str) -> Optional[str]:
+def _ps_field(pid: int, fmt: str, env: Optional[dict[str, str]] = None) -> Optional[str]:
     """Return a single ``ps -o <fmt>=`` field for ``pid``, or None.
 
     Best-effort and portable across macOS and Linux (no ``/proc`` dependency,
     which macOS lacks). Returns None when the process is gone, ps is missing,
-    or the call errors out.
+    or the call errors out. ``env`` replaces the environment ps runs in.
     """
     try:
         out = subprocess.run(
@@ -79,6 +79,7 @@ def _ps_field(pid: int, fmt: str) -> Optional[str]:
             capture_output=True,
             text=True, encoding="utf-8", errors="replace",
             timeout=2,
+            env=env,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -269,6 +270,20 @@ def process_start_token(pid: int) -> Optional[str]:
         # SYNCHRONIZE bug class hides, so leave a greppable trace.
         logger.debug("proc backend failed for pid %s", pid, exc_info=True)
         return None
+
+
+def stable_start_token(pid: int) -> Optional[str]:
+    """Like ``process_start_token``, but the same whatever the reader's time
+    zone and locale. ``ps lstart`` prints the start in the caller's TZ and
+    language, so a reader in another environment than the writer (the
+    launchd dashboard against a Hebrew terminal) would see a running session
+    as recycled. This reads it in UTC and the C locale. On Windows the
+    FILETIME token is already the same everywhere."""
+    if _IS_WINDOWS:
+        return process_start_token(pid)
+    if not isinstance(pid, int) or pid <= 1:
+        return None
+    return _ps_field(pid, "lstart", {**os.environ, "LC_ALL": "C", "TZ": "UTC0"})
 
 
 def parent_pid(pid: int) -> Optional[int]:

@@ -70,10 +70,12 @@ def env(tmp_path, monkeypatch):
     alive = {}  # pid -> (alive, start token)
     monkeypatch.setattr(m.proc, "process_alive", lambda pid: alive.get(pid, (False, None))[0])
     monkeypatch.setattr(m.proc, "process_start_token", lambda pid: alive.get(pid, (None, None))[1])
+    stable = {}  # pid -> start token as read in UTC and the C locale
+    monkeypatch.setattr(m.proc, "stable_start_token", lambda pid: stable.get(pid))
     monkeypatch.setattr(m, "lead_session_id", lambda: None)
     monkeypatch.setattr(rs, "WINDOWS", False)  # the POSIX command, on every runner
     conn = rs.hook_connect()
-    yield {"home": tmp_path, "alive": alive, "conn": conn}
+    yield {"home": tmp_path, "alive": alive, "stable": stable, "conn": conn}
     conn.close()
 
 
@@ -83,10 +85,13 @@ def _transcript(home, sid):
     return str(path)
 
 
-def _pid(home, sid, pid, start="T0"):
+def _pid(home, sid, pid, start="T0", token=None):
     path = m.session_pid_path(sid)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"sessionId": sid, "pid": pid, "startTime": start}))
+    record = {"sessionId": sid, "pid": pid, "startTime": start}
+    if token is not None:
+        record["startToken"] = token
+    path.write_text(json.dumps(record))
 
 
 def _claude_record(home, pid, sid, name=None, source="derived"):
@@ -170,6 +175,50 @@ def test_dead_pid_closes_the_session_on_read(env):
     before = datetime.now().replace(microsecond=0)
     [row] = rs.list_sessions(env["conn"], "closed")
     assert datetime.strptime(row["closed_at"], "%Y-%m-%d %H:%M:%S") >= before
+
+
+def test_a_reader_in_another_time_zone_keeps_the_session_open(env):
+    """The hook wrote startTime in the terminal's TZ. The dashboard reads it
+    in another, so its own read differs, but startToken still matches."""
+    _pid(env["home"], SID_A, 4242, start="T-terminal", token="S0")
+    env["alive"][4242] = (True, "T-terminal")
+    env["stable"][4242] = "S0"
+    _seen(env, SID_A)
+    env["alive"][4242] = (True, "T-dashboard")
+    assert rs.list_sessions(env["conn"]) == []
+
+
+def test_a_token_from_a_newer_record_is_not_used_for_an_older_row(env):
+    """The record now describes another process than the row. Its token says
+    nothing about the row's process, so the old comparison decides."""
+    _pid(env["home"], SID_A, 4242, start="T0")
+    env["alive"][4242] = (True, "T0")
+    _seen(env, SID_A)
+    _pid(env["home"], SID_A, 4242, start="T1", token="S1")
+    env["alive"][4242] = (True, "T1")
+    env["stable"][4242] = "S1"
+    assert _ids(rs.list_sessions(env["conn"], "closed")) == [SID_A]
+
+
+def test_a_session_from_before_the_start_token_stays_open_in_another_time_zone(env):
+    """The session started before startToken existed, so only the old
+    comparison is left, and it differs in another time zone. Claude's own
+    record for the running pid still names the session, so it stays open."""
+    _pid(env["home"], SID_A, 4242, start="T-terminal")
+    env["alive"][4242] = (True, "T-terminal")
+    _seen(env, SID_A)
+    _claude_record(env["home"], 4242, SID_A)
+    env["alive"][4242] = (True, "T-dashboard")
+    assert rs.list_sessions(env["conn"], "closed") == []
+
+
+def test_a_stale_claude_record_does_not_keep_a_dead_session_open(env):
+    _pid(env["home"], SID_A, 4242, start="T0")
+    env["alive"][4242] = (True, "T0")
+    _seen(env, SID_A)
+    _claude_record(env["home"], 4242, SID_A)
+    env["alive"][4242] = (False, None)
+    assert _ids(rs.list_sessions(env["conn"], "closed")) == [SID_A]
 
 
 def test_reused_pid_closes_the_session(env):
