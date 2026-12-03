@@ -10,7 +10,6 @@ test = ["pytest>=7.0", "pytest-cov>=4.0"]
 testpaths = [
     "mcp-server/tests",
     "missioncache-db/tests",
-    "missioncache-auto/tests",
     "missioncache-dashboard/tests",
     "hooks/tests",
 ]

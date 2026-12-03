@@ -5,7 +5,7 @@ contact_links:
     about: Report security issues privately via GitHub Security Advisories, not public issues. See SECURITY.md for details.
   - name: Documentation
     url: https://github.com/missioncache/missioncache/tree/main/docs
-    about: Architecture, dashboard, MissionCache Auto, MCP tools, hooks, and statusline reference docs.
+    about: Architecture, dashboard, MCP tools, hooks, and statusline reference docs.
   - name: Contributing
     url: https://github.com/missioncache/missioncache/blob/main/CONTRIBUTING.md
     about: Development setup, testing, and pull request standards.

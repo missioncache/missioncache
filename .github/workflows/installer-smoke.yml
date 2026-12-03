@@ -26,7 +26,6 @@ on:
       - "missioncache-install/**"
       - "missioncache-db/**"
       - "missioncache-dashboard/**"
-      - "missioncache-auto/**"
       - "mcp-server/**"
       - ".github/workflows/installer-smoke.yml"
       - ".github/scripts/**"
@@ -36,7 +35,6 @@ on:
       - "missioncache-install/**"
       - "missioncache-db/**"
       - "missioncache-dashboard/**"
-      - "missioncache-auto/**"
       - "mcp-server/**"
       - ".github/workflows/installer-smoke.yml"
       - ".github/scripts/**"
@@ -65,7 +63,7 @@ jobs:
       - name: Build wheels from the tree
         run: |
           mkdir -p "$GITHUB_WORKSPACE/local-wheels"
-          for pkg in missioncache-db mcp-server missioncache-install missioncache-auto missioncache-dashboard; do
+          for pkg in missioncache-db mcp-server missioncache-install missioncache-dashboard; do
             (cd "$pkg" && uv build --quiet)
             cp "$pkg"/dist/*.whl "$GITHUB_WORKSPACE/local-wheels/"
           done
@@ -107,6 +105,30 @@ jobs:
           missioncache-db 2>&1 | grep -q "Task Database Manager"
           echo "running: $(curl -s http://localhost:8787/api/version)"
           echo "tree:    $(grep '^version' "$GITHUB_WORKSPACE/missioncache-dashboard/pyproject.toml")"
+
+      - name: An update retires a recorded missioncache-auto install
+        env:
+          PIP_FIND_LINKS: ${{ github.workspace }}/local-wheels
+          UV_FIND_LINKS: ${{ github.workspace }}/local-wheels
+        run: |
+          set -e
+          cd "$HOME"
+          STATE="$HOME/.claude/missioncache-install.state.json"
+          python3 - "$STATE" <<'PY'
+          import json, sys
+          p = sys.argv[1]
+          st = json.load(open(p))
+          st["components"]["missioncache_auto"] = {"mode": "pypi"}
+          json.dump(st, open(p, "w"))
+          PY
+          missioncache-install --update
+          python3 - "$STATE" <<'PY'
+          import json, sys
+          comps = json.load(open(sys.argv[1]))["components"]
+          assert "missioncache_auto" not in comps, comps
+          assert "dashboard" in comps, comps
+          print("retired; still tracked:", sorted(comps))
+          PY
 
       - name: Update re-run is clean
         env:
@@ -163,7 +185,7 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           pipx install uv
           mkdir -p "$GITHUB_WORKSPACE/local-wheels"
-          for pkg in missioncache-db mcp-server missioncache-install missioncache-auto missioncache-dashboard; do
+          for pkg in missioncache-db mcp-server missioncache-install missioncache-dashboard; do
             (cd "$pkg" && uv build --quiet)
             cp "$pkg"/dist/*.whl "$GITHUB_WORKSPACE/local-wheels/"
           done
@@ -255,10 +277,10 @@ jobs:
       - name: Create a test venv with every package built from the tree
         run: |
           uv venv .venv
-          # Install all five packages from the local tree (matching versions,
+          # Install all four packages from the local tree (matching versions,
           # no PyPI resolution) plus the test + dashboard runtime deps.
           uv pip install --python .venv\Scripts\python.exe `
-            ./missioncache-db ./mcp-server ./missioncache-auto `
+            ./missioncache-db ./mcp-server `
             ./missioncache-dashboard ./missioncache-install `
             pytest pytest-asyncio httpx fastapi uvicorn duckdb
 
@@ -270,7 +292,6 @@ jobs:
           # one go, not one failure per push.
           .venv\Scripts\python -m pytest -q -p no:cacheprovider --maxfail=50 `
             missioncache-db/tests `
-            missioncache-auto/tests `
             missioncache-dashboard/tests `
             missioncache-install/tests `
             mcp-server/tests `
@@ -306,7 +327,7 @@ jobs:
           # From the repo the installer would auto-detect maintainer mode, so
           # run it from a scratch dir. Point pipx/uv at local wheels.
           uv build --wheel --out-dir "$env:GITHUB_WORKSPACE\local-wheels" ./missioncache-db
-          foreach ($p in "mcp-server","missioncache-auto","missioncache-dashboard","missioncache-install") {
+          foreach ($p in "mcp-server","missioncache-dashboard","missioncache-install") {
             uv build --wheel --out-dir "$env:GITHUB_WORKSPACE\local-wheels" ./$p
           }
           $env:PIP_FIND_LINKS = "$env:GITHUB_WORKSPACE\local-wheels"

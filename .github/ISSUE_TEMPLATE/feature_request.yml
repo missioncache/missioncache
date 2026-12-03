@@ -42,12 +42,11 @@ body:
       options:
         - Plugin core (commands, hooks, MCP tools)
         - Dashboard
-        - MissionCache Auto
         - Statusline
         - MissionCache DB
         - Docs
         - Other / not sure
-      default: 6
+      default: 5
     validations:
       required: false
 

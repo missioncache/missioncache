@@ -46,7 +46,6 @@ DOCS = [
     ("architecture", "Architecture"),
     ("dashboard", "Dashboard"),
     ("forks", "Forks"),
-    ("missioncache-auto", "MissionCache Auto"),
     ("mcp-tools", "MCP Tools"),
     ("cli", "CLI Reference"),
     ("statusline", "Statusline"),
@@ -65,7 +64,6 @@ LANDING_IMAGES = {
     "{{IMG_PROJECTS}}":   ("img/demo_projects.jpg", "image/jpeg"),
     "{{IMG_ATTENTION}}":  ("img/demo_attention.jpg", "image/jpeg"),
     "{{IMG_ACTIVITY}}":   ("img/demo_activity.jpg", "image/jpeg"),
-    "{{IMG_AUTO}}":       ("img/demo_auto.jpg", "image/jpeg"),
     "{{IMG_STATUSLINE}}":       ("img/statusline_full.jpg", "image/jpeg"),
 }
 
