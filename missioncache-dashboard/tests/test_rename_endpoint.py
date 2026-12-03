@@ -148,23 +148,6 @@ def test_collision_returns_409_already_exists(sandboxed):
     assert exc.value.detail["code"] == "ALREADY_EXISTS"
 
 
-def test_running_auto_returns_409_invalid_state(sandboxed):
-    tmp, orbit_root, _fake = sandboxed
-    tid = _seed_active(orbit_root, "with-auto", tmp / "repo")
-    db = missioncache_db.TaskDB(db_path=missioncache_db.DB_PATH)
-    with db.connection() as conn:
-        conn.execute(
-            "INSERT INTO auto_executions (task_id, status, started_at) "
-            "VALUES (?, 'running', datetime('now'))",
-            (tid,),
-        )
-        conn.commit()
-    with pytest.raises(HTTPException) as exc:
-        _call(tid, {"new_name": "post-auto"})
-    assert exc.value.status_code == 409
-    assert exc.value.detail["code"] == "INVALID_STATE"
-
-
 # ── XSS-safety (server-side parameterization smoke test) ─────────────────
 
 

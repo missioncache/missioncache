@@ -306,19 +306,6 @@
             color: #333350;
         }
 
-        /* Light theme: Mode badges */
-        [data-theme="light"] .mode-badge-auto {
-            background: rgba(16, 185, 129, 0.1);
-        }
-
-        [data-theme="light"] .mode-badge-inter {
-            background: rgba(59, 130, 246, 0.1);
-        }
-
-        [data-theme="light"] .mode-badge-hybrid {
-            background: rgba(139, 92, 246, 0.1);
-        }
-
         /* Activity tab - History section needs light backgrounds in light mode.
            The dark-mode values live in .trend-box / .heatmap-section / etc. and
            are hardcoded rgba tuples (not CSS vars), so each needs an explicit
@@ -2094,33 +2081,6 @@
             white-space: nowrap;
         }
 
-        /* Mode badges */
-        .mode-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 3px;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 10px;
-            font-weight: 500;
-            margin-left: 6px;
-        }
-
-        .mode-badge-auto {
-            background: rgba(16, 185, 129, 0.15);
-            color: #10b981;
-        }
-
-        .mode-badge-inter {
-            background: rgba(59, 130, 246, 0.15);
-            color: #3b82f6;
-        }
-
-        .mode-badge-hybrid {
-            background: rgba(139, 92, 246, 0.15);
-            color: #8b5cf6;
-        }
-
         .completed-task {
             color: var(--accent-green);
             margin-right: 4px;
@@ -2428,37 +2388,6 @@
             border-top-color: var(--accent-purple);
             border-radius: 50%;
             animation: spin 0.8s linear infinite;
-        }
-
-        /* View-level loading overlay */
-        .view-loading {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(17, 17, 17, 0.9);
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            z-index: 100;
-            border-radius: 8px;
-        }
-
-        .view-loading-spinner {
-            width: 40px;
-            height: 40px;
-            border: 3px solid var(--border);
-            border-top-color: var(--accent-purple);
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-            margin-bottom: 16px;
-        }
-
-        .view-loading-text {
-            color: var(--text-secondary);
-            font-size: 14px;
         }
 
         .view { position: relative; }
@@ -2989,20 +2918,6 @@
         .doc-topics .topic-tag:hover {
             transform: none;
             box-shadow: none;
-        }
-
-        .no-results {
-            text-align: center;
-            padding: 60px 24px;
-            color: var(--text-muted);
-            font-size: 14px;
-            grid-column: 1 / -1;
-        }
-
-        .no-results-icon {
-            font-size: 48px;
-            margin-bottom: 16px;
-            opacity: 0.5;
         }
 
         /* Document Card Edit Button */
@@ -4151,17 +4066,6 @@
             gap: 10px;
         }
 
-        .structure-open-auto {
-            font-size: 13px;
-            color: var(--accent-cyan);
-            text-decoration: none;
-            white-space: nowrap;
-        }
-
-        .structure-open-auto:hover {
-            text-decoration: underline;
-        }
-
         .structure-graph-section {
             background: var(--bg-secondary);
             border-radius: 8px;
@@ -4262,19 +4166,9 @@
         .structure-table th:nth-child(1),
         .structure-table td:nth-child(1),
         .structure-table th:nth-child(3),
-        .structure-table td:nth-child(3),
-        .structure-table th:nth-child(4),
-        .structure-table td:nth-child(4),
-        .structure-table th:nth-child(5),
-        .structure-table td:nth-child(5) {
+        .structure-table td:nth-child(3) {
             width: 1%;
             white-space: nowrap;
-        }
-
-        .structure-table td.structure-prompt-cell {
-            font-family: var(--font-mono);
-            font-size: 12px;
-            color: var(--text-muted);
         }
 
         .structure-table tr:hover {
@@ -4283,19 +4177,6 @@
 
         .structure-table tr.completed-task td {
             color: var(--text-muted);
-        }
-
-        .structure-command {
-            margin-top: 16px;
-            padding: 12px;
-            background: var(--bg-secondary);
-            border-radius: 6px;
-        }
-
-        .structure-command code {
-            font-family: var(--font-mono);
-            font-size: 13px;
-            color: var(--accent-green);
         }
 
         /* Blocked task styles */
@@ -4317,29 +4198,10 @@
             font-size: 12px;
         }
 
-        .blocking-summary {
-            margin-top: 12px;
-            padding: 12px;
-            background: var(--bg-tertiary);
-            border-radius: 6px;
-            border-left: 3px solid var(--accent-yellow);
-        }
-
-        .blocking-summary-item {
-            display: flex;
-            align-items: center;
-            gap: 8px;
+        /* Open and unblocked: muted, so it does not read as Done */
+        .pending-status {
             color: var(--text-secondary);
-            font-size: 13px;
-        }
-
-        .blocking-summary-item + .blocking-summary-item {
-            margin-top: 8px;
-        }
-
-        .blocking-summary-count {
-            font-weight: 600;
-            color: var(--text-primary);
+            font-size: 12px;
         }
 
         /* Settings view */
@@ -5484,101 +5346,8 @@
         .pm-mini-btn:disabled { opacity: 0.5; cursor: default; }
 
         /* ============================================
-           Auto View Styles
+           Dependency graph (Structure tab)
            ============================================ */
-
-        .auto-projects {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-            gap: 16px;
-            margin-bottom: 24px;
-        }
-
-        .auto-project-card {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 16px;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-
-        .auto-project-card:hover {
-            background: var(--bg-card-hover);
-            border-color: var(--accent-green);
-            transform: translateY(-2px);
-        }
-
-        .auto-project-card.selected {
-            border-color: var(--accent-green);
-            box-shadow: 0 0 20px var(--glow-green);
-        }
-
-        .auto-project-name {
-            font-size: 16px;
-            font-weight: 600;
-            margin-bottom: 8px;
-            color: var(--text-primary);
-        }
-
-        .auto-project-repo {
-            font-size: 12px;
-            color: var(--text-muted);
-            margin-bottom: 12px;
-        }
-
-        .auto-project-progress {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .auto-progress-bar {
-            flex: 1;
-            height: 6px;
-            background: var(--bg-secondary);
-            border-radius: 3px;
-            overflow: hidden;
-        }
-
-        .auto-progress-fill {
-            height: 100%;
-            background: var(--gradient-green-cyan);
-            border-radius: 3px;
-            transition: width 0.3s ease;
-        }
-
-        .auto-progress-text {
-            font-size: 12px;
-            color: var(--text-secondary);
-            min-width: 60px;
-            text-align: right;
-        }
-
-        .auto-graph-container {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 20px;
-        }
-
-        .auto-graph-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 16px;
-        }
-
-        .auto-graph-header h3 {
-            font-size: 18px;
-            font-weight: 600;
-            color: var(--text-primary);
-        }
-
-        .auto-graph-legend {
-            display: flex;
-            gap: 16px;
-        }
 
         .legend-item {
             display: flex;
@@ -5604,21 +5373,6 @@
 
         .legend-dot.wait {
             background: var(--accent-orange);
-        }
-
-        .auto-graph-viewport {
-            max-height: 550px;
-            overflow: auto;
-            border-radius: 8px;
-            background: var(--bg-secondary);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        #autoGraphSvg {
-            display: block;
-            margin: auto;
         }
 
         /* D3 Graph Node Styles */
@@ -5654,22 +5408,11 @@
             transform: scale(1.1);
         }
 
-        .node.highlighted circle {
-            stroke-width: 4px;
-            filter: drop-shadow(0 0 8px currentColor);
-        }
-
         .link {
             fill: none;
             stroke: var(--border);
             stroke-width: 2px;
             opacity: 0.6;
-        }
-
-        .link.highlighted {
-            stroke: var(--accent-cyan);
-            stroke-width: 3px;
-            opacity: 1;
         }
 
         /* Node tooltip */
@@ -5695,234 +5438,6 @@
         .node-tooltip-status {
             color: var(--text-secondary);
         }
-
-        /* Auto Output Viewer */
-        .auto-output-container {
-            margin-top: 24px;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            display: none;
-        }
-
-        .auto-output-container.active {
-            display: block;
-        }
-
-        .auto-output-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 16px 20px;
-            border-bottom: 1px solid var(--border);
-        }
-
-        .auto-output-title {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .auto-output-title h3 {
-            margin: 0;
-            font-size: 16px;
-        }
-
-        .auto-output-status {
-            padding: 4px 10px;
-            border-radius: 12px;
-            font-size: 11px;
-            font-weight: 600;
-            text-transform: uppercase;
-        }
-
-        .auto-output-status.running {
-            background: rgba(59, 130, 246, 0.2);
-            color: var(--accent-blue);
-        }
-
-        .auto-output-status.completed {
-            background: rgba(52, 211, 153, 0.2);
-            color: var(--accent-green);
-        }
-
-        .auto-output-status.failed {
-            background: rgba(239, 68, 68, 0.2);
-            color: var(--accent-red);
-        }
-
-        .auto-output-controls {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-        }
-
-        .auto-output-filter {
-            padding: 6px 12px;
-            background: var(--bg-secondary);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            color: var(--text-primary);
-            font-size: 12px;
-            cursor: pointer;
-        }
-
-        .auto-output-filter:focus {
-            outline: none;
-            border-color: var(--accent-cyan);
-        }
-
-        .auto-output-search {
-            padding: 6px 12px;
-            background: var(--bg-secondary);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            color: var(--text-primary);
-            font-size: 12px;
-            width: 200px;
-        }
-
-        .auto-output-search::placeholder {
-            color: var(--text-tertiary);
-        }
-
-        .auto-output-body {
-            max-height: 400px;
-            overflow-y: auto;
-            font-family: 'SF Mono', Monaco, monospace;
-            font-size: 12px;
-        }
-
-        .auto-output-empty {
-            padding: 40px;
-            text-align: center;
-            color: var(--text-secondary);
-        }
-
-        .auto-log-entry {
-            display: flex;
-            padding: 8px 16px;
-            border-bottom: 1px solid var(--border-light);
-            gap: 12px;
-            align-items: flex-start;
-        }
-
-        .auto-log-entry:hover {
-            background: var(--bg-secondary);
-        }
-
-        .auto-log-time {
-            color: var(--text-tertiary);
-            white-space: nowrap;
-            font-size: 11px;
-            min-width: 80px;
-        }
-
-        .auto-log-worker {
-            padding: 2px 6px;
-            background: var(--bg-tertiary);
-            border-radius: 4px;
-            font-size: 10px;
-            color: var(--text-secondary);
-            min-width: 50px;
-            text-align: center;
-        }
-
-        .auto-log-level {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            margin-top: 4px;
-            flex-shrink: 0;
-        }
-
-        .auto-log-level.debug { background: var(--text-tertiary); }
-        .auto-log-level.info { background: var(--accent-blue); }
-        .auto-log-level.warn { background: var(--accent-yellow); }
-        .auto-log-level.error { background: var(--accent-red); }
-        .auto-log-level.success { background: var(--accent-green); }
-
-        .auto-log-message {
-            flex: 1;
-            color: var(--text-primary);
-            word-break: break-word;
-            line-height: 1.5;
-        }
-
-        .auto-log-subtask {
-            padding: 2px 6px;
-            background: rgba(139, 92, 246, 0.2);
-            color: var(--accent-purple);
-            border-radius: 4px;
-            font-size: 10px;
-        }
-
-        .auto-output-footer {
-            padding: 12px 16px;
-            border-top: 1px solid var(--border);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 12px;
-            color: var(--text-secondary);
-        }
-
-        .auto-output-close {
-            padding: 6px 12px;
-            background: transparent;
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            color: var(--text-secondary);
-            font-size: 12px;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .auto-output-close:hover {
-            background: var(--bg-secondary);
-            border-color: var(--border-hover);
-        }
-
-        .auto-executions-list {
-            display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
-            margin-bottom: 16px;
-        }
-
-        .auto-execution-chip {
-            padding: 6px 12px;
-            background: var(--bg-secondary);
-            border: 1px solid var(--border);
-            border-radius: 20px;
-            font-size: 12px;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .auto-execution-chip:hover {
-            border-color: var(--border-hover);
-        }
-
-        .auto-execution-chip.active {
-            background: var(--accent-cyan);
-            color: var(--bg-primary);
-            border-color: var(--accent-cyan);
-        }
-
-        .auto-execution-chip .exec-status {
-            display: inline-block;
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            margin-right: 6px;
-        }
-
-        .auto-execution-chip .exec-status.running { background: var(--accent-blue); }
-        .auto-execution-chip .exec-status.completed { background: var(--accent-green); }
-        .auto-execution-chip .exec-status.failed { background: var(--accent-red); }
-
-    
 
         /* ==========================================================
            ATTENTION VIEW ("the board")
@@ -6713,13 +6228,6 @@
                     </svg>
                     Activity
                 </a>
-                <a class="nav-item" data-view="auto" href="#auto">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="3"></circle>
-                        <path d="M12 1v6M12 17v6M4.22 4.22l4.24 4.24M15.54 15.54l4.24 4.24M1 12h6M17 12h6M4.22 19.78l4.24-4.24M15.54 8.46l4.24-4.24"></path>
-                    </svg>
-                    Auto
-                </a>
                 <a class="nav-item" data-view="settings" href="#settings">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="12" cy="12" r="3"/>
@@ -7071,77 +6579,6 @@
 
                 </div>
             </div><!-- End Activity View -->
-
-            <!-- Auto View -->
-            <div class="view" id="autoView">
-                <div class="container">
-                    <!-- Auto Header -->
-                    <div class="page-header">
-                        <h2>MissionCache Auto</h2>
-                        <p class="page-subtitle">The task dependency graph for every active project, and live execution tracking when you run one with missioncache-auto.</p>
-                    </div>
-
-                    <!-- Project Cards -->
-                    <div class="auto-projects" id="autoProjects">
-                        <div class="no-results">
-                            <div class="no-results-icon">⚡</div>
-                            Loading projects...
-                        </div>
-                    </div>
-
-                    <!-- Selected Project Graph -->
-                    <div class="auto-graph-container" id="autoGraphContainer" style="display: none;">
-                        <div class="auto-graph-header">
-                            <h3 id="autoGraphTitle">Project Graph</h3>
-                            <div class="auto-graph-legend">
-                                <span class="legend-item"><span class="legend-dot completed"></span> Completed</span>
-                                <span class="legend-item"><span class="legend-dot pending"></span> Pending</span>
-                                <span class="legend-item"><span class="legend-dot wait"></span> Wait</span>
-                            </div>
-                        </div>
-                        <div class="auto-graph-viewport">
-                            <svg id="autoGraphSvg"></svg>
-                        </div>
-                    </div>
-
-                    <!-- Execution Output Viewer -->
-                    <div class="auto-output-container" id="autoOutputContainer">
-                        <div class="auto-output-header">
-                            <div class="auto-output-title">
-                                <h3>Execution Output</h3>
-                                <span class="auto-output-status" id="autoOutputStatus">-</span>
-                            </div>
-                            <div class="auto-output-controls">
-                                <select class="auto-output-filter" id="autoOutputLevelFilter">
-                                    <option value="">All Levels</option>
-                                    <option value="debug">Debug</option>
-                                    <option value="info">Info</option>
-                                    <option value="warn">Warning</option>
-                                    <option value="error">Error</option>
-                                    <option value="success">Success</option>
-                                </select>
-                                <select class="auto-output-filter" id="autoOutputWorkerFilter">
-                                    <option value="">All Workers</option>
-                                </select>
-                                <input type="text" class="auto-output-search" id="autoOutputSearch" placeholder="Search logs...">
-                            </div>
-                        </div>
-                        <div class="auto-executions-list" id="autoExecutionsList">
-                            <!-- Execution chips will be rendered here -->
-                        </div>
-                        <div class="auto-output-body" id="autoOutputBody">
-                            <div class="auto-output-empty">
-                                <div class="no-results-icon">📋</div>
-                                Select a project to view execution output
-                            </div>
-                        </div>
-                        <div class="auto-output-footer">
-                            <span id="autoOutputCount">0 log entries</span>
-                            <button class="auto-output-close" onclick="closeAutoOutput()">Close</button>
-                        </div>
-                    </div>
-                </div>
-            </div><!-- End Auto View -->
 
             <!-- Settings View -->
             <div class="view" id="settingsView">
@@ -7841,27 +7278,6 @@
             if (loader) loader.remove();
         }
 
-        function showViewLoading(viewId, message = 'Loading...') {
-            const view = document.getElementById(viewId);
-            if (!view) return;
-            const existing = view.querySelector('.view-loading');
-            if (existing) return;
-            const loader = document.createElement('div');
-            loader.className = 'view-loading';
-            loader.innerHTML = `
-                <div class="view-loading-spinner"></div>
-                <div class="view-loading-text">${message}</div>
-            `;
-            view.appendChild(loader);
-        }
-
-        function hideViewLoading(viewId) {
-            const view = document.getElementById(viewId);
-            if (!view) return;
-            const loader = view.querySelector('.view-loading');
-            if (loader) loader.remove();
-        }
-
         // =============================================================================
         // Navigation
         // =============================================================================
@@ -7892,6 +7308,12 @@
                 window.location.hash = 'attention';
                 return;
             }
+            // The Auto view went with missioncache-auto. Old bookmarks land on Projects.
+            if (rawHash === 'auto' || rawHash.startsWith('auto?')) {
+                // replace, so Back does not return to the dead #auto entry
+                window.location.replace('#projects');
+                return;
+            }
 
             // Parse query params from hash (e.g., #projects?task=name&tab=tasks)
             let hash = rawHash;
@@ -7918,10 +7340,6 @@
                 switchSettingsTab(hashParams.tab);
             }
 
-            if (hash === 'auto' && hashParams.project) {
-                openAutoProject(hashParams.project);
-            }
-
             // Legacy deep link (#projects?task=<name>&tab=<t>) from before the
             // project page replaced the modal - redirect so old links still land.
             if (hashParams.task) {
@@ -7930,22 +7348,6 @@
                     : '';
                 window.location.hash = '#project/' + encodeURIComponent(hashParams.task) + ptab;
             }
-        }
-
-        async function openAutoProject(projectName) {
-            if (!autoDataLoaded) {
-                try { await fetchAutoData(); } catch (e) { return; }
-            }
-            selectAutoProject(projectName);
-            const graph = document.getElementById('autoGraphContainer');
-            if (graph && graph.style.display !== 'none') {
-                graph.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-        }
-
-        function openStructureInAuto() {
-            const name = document.getElementById('projectPageName').textContent;
-            window.location.hash = '#auto?project=' + encodeURIComponent(name);
         }
 
         // Leave the project page after its project stops existing there
@@ -8682,12 +8084,6 @@
             if (viewId === 'activity' && !dataLoaded.activity) {
                 if (LoadingManager.isInitialLoad) LoadingManager.reset('activity');
                 loadActivityData().then(ok => ok ? updateLastRefresh() : markRefreshStale());
-            }
-            if (viewId === 'auto' && !autoDataLoaded) {
-                showViewLoading('autoView', 'Loading auto projects...');
-                fetchAutoData()
-                    .catch(e => console.error('Auto load error:', e))
-                    .finally(() => hideViewLoading('autoView'));
             }
             if (viewId === 'settings') {
                 loadSettingsData();
@@ -11966,7 +11362,6 @@ function renderAttention(data) {
             const remaining = task.remaining_summary || (progress === 0 ? 'Not started' : `${progress}% complete`);
             const progressColor = getProgressColor(progress);
             const taskIcon = getTaskIconHTML(task);
-            const modeBadge = getModeBadge(task.project_mode);
             const repoBadge = task.repo_name ? `<span class="repo-badge">${escapeHtml(task.repo_name)}</span>` : '';
 
             let trClass = 'clickable-row';
@@ -12019,7 +11414,7 @@ function renderAttention(data) {
                         ${wrapWithCopyIcon(task.name, task.name)}
                         ${nameBadge}${pmBadge}${riskDot}${hiddenNote}
                     </div>
-                    <div class="task-meta">${repoBadge}${modeBadge}${jiraLink ? ` ${jiraLink}` : ''}${metaBadge ? ` ${metaBadge}` : ''}</div>
+                    <div class="task-meta">${repoBadge}${jiraLink ? ` ${jiraLink}` : ''}${metaBadge ? ` ${metaBadge}` : ''}</div>
                 </div>
             `;
 
@@ -12072,19 +11467,6 @@ function renderAttention(data) {
             if (progress >= 50) return 'blue';
             if (progress > 0) return 'yellow';
             return 'gray';
-        }
-
-        function getModeBadge(mode) {
-            if (!mode || mode === 'interactive') {
-                return '';  // Don't show badge for default interactive mode
-            }
-            if (mode === 'autonomous') {
-                return '<span class="mode-badge mode-badge-auto">🤖 Auto</span>';
-            }
-            if (mode === 'hybrid') {
-                return '<span class="mode-badge mode-badge-hybrid">🔀 Hybrid</span>';
-            }
-            return '';
         }
 
         function renderCompletedTasks(tasks) {
@@ -13256,13 +12638,6 @@ function renderAttention(data) {
                     return;
                 }
 
-                // Render classification badge
-                const classificationBadge = data.project_mode === 'hybrid'
-                    ? '<span class="mode-badge mode-badge-hybrid">🔀 Hybrid</span>'
-                    : data.project_mode === 'autonomous'
-                        ? '<span class="mode-badge mode-badge-auto">🤖 Autonomous</span>'
-                        : '<span class="mode-badge mode-badge-inter">🗣️ Interactive</span>';
-
                 // Build set of blocking task IDs (tasks that block others)
                 const blockingTaskIds = new Set(
                     data.task_modes
@@ -13272,22 +12647,14 @@ function renderAttention(data) {
 
                 // Render task rows with blocking information
                 const taskRows = data.task_modes.map(tm => {
-                    const modeIcon = tm.mode === 'auto' ? '🤖' : '🗣️';
-                    const promptInfo = tm.mode === 'auto'
-                        ? (tm.has_prompt ? `task-${tm.task_id.replace('.', '-').padStart(2, '0')}-prompt.md` : '<span style="color: var(--accent-yellow);">needs prompt</span>')
-                        : '-';
-
                     // Determine status display
                     let statusDisplay;
                     if (tm.completed) {
                         statusDisplay = '<span class="ready-status">✅ Done</span>';
                     } else if (tm.is_blocked) {
-                        const blockerNote = tm.blocker_mode === 'inter' ? ' (interactive)' : '';
-                        statusDisplay = `<span class="blocked-status">🚫 Blocked by #${tm.blocked_by}${blockerNote}</span>`;
-                    } else if (tm.mode === 'auto') {
-                        statusDisplay = '<span class="ready-status">🔄 Ready</span>';
+                        statusDisplay = `<span class="blocked-status">🚫 Blocked by #${tm.blocked_by}</span>`;
                     } else {
-                        statusDisplay = '<span style="color: var(--text-muted);">⏳ Pending</span>';
+                        statusDisplay = '<span class="pending-status">⏳ Ready</span>';
                     }
 
                     // Determine row classes
@@ -13300,44 +12667,10 @@ function renderAttention(data) {
                         <tr class="${rowClasses.join(' ')}">
                             <td>${tm.task_id}</td>
                             <td>${escapeHtml(tm.title)}</td>
-                            <td>${modeIcon} ${tm.mode === 'auto' ? 'Auto' : 'Inter'}</td>
                             <td>${statusDisplay}</td>
-                            <td class="structure-prompt-cell">${promptInfo}</td>
                         </tr>
                     `;
                 }).join('');
-
-                // Calculate summary
-                const autoRemaining = data.auto_remaining || 0;
-                const interRemaining = data.inter_remaining || 0;
-                const runnableCount = data.runnable_count || 0;
-                const blockedByInterCount = data.blocked_by_inter_count || 0;
-
-                // Find the first interactive blocker for the summary
-                const firstInterBlocker = data.task_modes.find(tm =>
-                    !tm.completed && tm.mode !== 'auto' &&
-                    data.task_modes.some(other => other.blocked_by === tm.task_id && other.blocker_mode === 'inter')
-                );
-
-                // Build blocking summary section
-                let blockingSummaryHtml = '';
-                if (data.project_mode !== 'interactive' && (runnableCount > 0 || blockedByInterCount > 0)) {
-                    const blockerRef = firstInterBlocker ? ` (waiting for #${firstInterBlocker.task_id})` : '';
-                    blockingSummaryHtml = `
-                        <div class="blocking-summary">
-                            <div class="blocking-summary-item">
-                                <span class="blocking-summary-count">${runnableCount}</span>
-                                <span>tasks ready to run</span>
-                            </div>
-                            ${blockedByInterCount > 0 ? `
-                            <div class="blocking-summary-item">
-                                <span class="blocking-summary-count" style="color: var(--accent-yellow);">${blockedByInterCount}</span>
-                                <span>tasks blocked by interactive${blockerRef}</span>
-                            </div>
-                            ` : ''}
-                        </div>
-                    `;
-                }
 
                 // Build graph data from task_modes
                 const graphNodes = data.task_modes.map(tm => ({
@@ -13354,15 +12687,10 @@ function renderAttention(data) {
                 container.innerHTML = `
                     <div class="task-structure-container">
                         <div class="structure-header">
-                            <h3>Project Structure ${classificationBadge}</h3>
-                            <a class="structure-open-auto" href="#" onclick="openStructureInAuto(); return false;" title="Open this project's graph on the Auto page">Open in Auto &rarr;</a>
+                            <h3>Project Structure</h3>
                         </div>
                         <div class="structure-summary">
                             <span>${data.completed_count}/${data.total_count} tasks complete</span>
-                            ${data.project_mode === 'hybrid' ? `
-                                <span>• ${data.auto_count} auto (${autoRemaining} remaining)</span>
-                                <span>• ${data.inter_count} interactive (${interRemaining} remaining)</span>
-                            ` : ''}
                             ${data.unnumbered_count ? `
                                 <span class="structure-unnumbered" title="Items without a leading number have no identity to hang a dependency on, so the table and the graph leave them out.">• ${data.unnumbered_count} unnumbered, not listed</span>
                             ` : ''}
@@ -13389,21 +12717,13 @@ function renderAttention(data) {
                                 <tr>
                                     <th>#</th>
                                     <th>Task</th>
-                                    <th>Mode</th>
                                     <th>Status</th>
-                                    <th>Prompt</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 ${taskRows}
                             </tbody>
                         </table>
-                        ${blockingSummaryHtml}
-                        ${data.project_mode !== 'interactive' && runnableCount > 0 ? `
-                            <div class="structure-command">
-                                <code>missioncache-auto ${escapeHtml(data.task_name)} -w ${Math.min(runnableCount, 8)}</code>
-                            </div>
-                        ` : ''}
                     </div>
                 `;
 
@@ -13420,10 +12740,10 @@ function renderAttention(data) {
 
         // =============================================================================
         // Shared DAG layout: deterministic horizontal layered layout.
-        // Used by both the MissionCache Auto tab graph and the Projects Structure modal.
+        // Used by the project Structure tab.
         // =============================================================================
         function renderLayeredDAG(svgSelector, graphData, options = {}) {
-            const { enableHighlight = false, minHeight = 300 } = options;
+            const { minHeight = 300 } = options;
 
             const layerSpacing = 100;
             const nodeSpacing = 60;
@@ -13498,7 +12818,7 @@ function renderAttention(data) {
                 .attr('d', 'M 0,-4 L 8,0 L 0,4')
                 .attr('fill', 'rgba(90, 90, 112, 0.7)');
 
-            const linkSelection = svg.append('g')
+            svg.append('g')
                 .selectAll('path')
                 .data(validLinks)
                 .join('path')
@@ -13535,10 +12855,8 @@ function renderAttention(data) {
                 .text(d => d.id);
 
             nodeSelection.on('mouseover', function(event, d) {
-                if (enableHighlight) highlightNode(d, nodes, validLinks, linkSelection, nodeSelection);
                 showNodeTooltip(event, d);
             }).on('mouseout', function() {
-                if (enableHighlight) unhighlightAll(linkSelection, nodeSelection);
                 hideNodeTooltip();
             }).on('mousemove', function(event) {
                 moveNodeTooltip(event);
@@ -13668,18 +12986,6 @@ function renderAttention(data) {
             if (!e.target.matches?.('.clickable-row, .task-item.clickable')) return;
             e.preventDefault();
             e.target.click();
-        });
-
-        // Delegated selection for MissionCache Auto project cards. Like the row
-        // handler above, the inline onclick was removed to close an XSS hole (the
-        // project name was interpolated into the handler string); the name now
-        // travels in an escaped data-* attribute read here. escapeHtml guards the
-        // attribute and the browser decodes the entities, so dataset.projectName
-        // is the original name for selectAutoProject's p.name === projectName match.
-        document.addEventListener('click', (e) => {
-            const card = e.target.closest?.('.auto-project-card');
-            if (!card) return;
-            selectAutoProject(card.dataset.projectName || '');
         });
 
         // =============================================================================
@@ -14059,102 +13365,8 @@ function renderAttention(data) {
         }
 
         // =============================================================================
-        // MissionCache Auto Functions
+        // Dependency graph tooltips (Structure tab)
         // =============================================================================
-        let autoDataLoaded = false;
-        let autoProjects = [];
-        let selectedAutoProject = null;
-
-        async function fetchAutoData() {
-            try {
-                const response = await fetch(API_BASE + '/api/auto/projects');
-                const data = await response.json();
-                autoProjects = data.projects || [];
-                autoDataLoaded = true;
-                renderAutoProjects();
-            } catch (error) {
-                console.error('Failed to fetch auto projects:', error);
-                document.getElementById('autoProjects').innerHTML = `
-                    <div class="no-results">
-                        <div class="no-results-icon">⚠️</div>
-                        Failed to load projects
-                    </div>
-                `;
-            }
-        }
-
-        function renderAutoProjects() {
-            const container = document.getElementById('autoProjects');
-            if (!autoProjects.length) {
-                container.innerHTML = `
-                    <div class="no-results">
-                        <div class="no-results-icon">📭</div>
-                        No active MissionCache projects found
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = autoProjects.map(project => `
-                <div class="auto-project-card ${selectedAutoProject === project.name ? 'selected' : ''}"
-                     data-project-name="${escapeHtml(project.name)}">
-                    <div class="auto-project-name">${escapeHtml(project.name)}</div>
-                    <div class="auto-project-repo">${escapeHtml(project.repo_name || '')}</div>
-                    <div class="auto-project-progress">
-                        <div class="auto-progress-bar">
-                            <div class="auto-progress-fill" style="width: ${project.progress.percent}%"></div>
-                        </div>
-                        <span class="auto-progress-text">${project.progress.completed}/${project.progress.total}</span>
-                    </div>
-                </div>
-            `).join('');
-        }
-
-        function selectAutoProject(projectName) {
-            selectedAutoProject = projectName;
-            renderAutoProjects();
-
-            const project = autoProjects.find(p => p.name === projectName);
-            if (project) {
-                document.getElementById('autoGraphContainer').style.display = 'block';
-                document.getElementById('autoGraphTitle').textContent = project.name;
-                renderAutoGraph(project.graph);
-            }
-        }
-
-        function renderAutoGraph(graphData) {
-            renderLayeredDAG('#autoGraphSvg', graphData, {
-                enableHighlight: true,
-                minHeight: 400,
-            });
-        }
-
-        function highlightNode(d, nodes, links, linkSelection, nodeSelection) {
-            // Find all connected nodes (dependencies and dependents)
-            const connectedIds = new Set([d.id]);
-            links.forEach(l => {
-                const sourceId = typeof l.source === 'object' ? l.source.id : l.source;
-                const targetId = typeof l.target === 'object' ? l.target.id : l.target;
-                if (sourceId === d.id) connectedIds.add(targetId);
-                if (targetId === d.id) connectedIds.add(sourceId);
-            });
-
-            // Highlight connected links
-            linkSelection.classed('highlighted', l => {
-                const sourceId = typeof l.source === 'object' ? l.source.id : l.source;
-                const targetId = typeof l.target === 'object' ? l.target.id : l.target;
-                return sourceId === d.id || targetId === d.id;
-            });
-
-            // Highlight connected nodes
-            nodeSelection.classed('highlighted', n => connectedIds.has(n.id));
-        }
-
-        function unhighlightAll(linkSelection, nodeSelection) {
-            linkSelection.classed('highlighted', false);
-            nodeSelection.classed('highlighted', false);
-        }
-
         function showNodeTooltip(event, d) {
             let tooltip = document.querySelector('.node-tooltip');
             if (!tooltip) {
@@ -14184,260 +13396,9 @@ function renderAttention(data) {
             if (tooltip) tooltip.style.display = 'none';
         }
 
-        // =============================================================================
-        // Auto Output Viewer Functions
-        // =============================================================================
-        let autoExecutions = [];
-        let selectedAutoExecution = null;
-        let autoOutputLogs = [];
-        let autoOutputEventSource = null;
-        let autoOutputSearchQuery = '';
-
-        async function fetchAutoExecutions(taskId) {
-            try {
-                const url = taskId
-                    ? `${API_BASE}/api/auto/executions/${taskId}`
-                    : `${API_BASE}/api/auto/executions?limit=10`;
-                const response = await fetch(url);
-                const data = await response.json();
-                autoExecutions = data.executions || [];
-                renderAutoExecutionsList();
-
-                // Auto-select the most recent execution
-                if (autoExecutions.length > 0) {
-                    selectAutoExecution(autoExecutions[0].id);
-                }
-            } catch (error) {
-                console.error('Failed to fetch auto executions:', error);
-                autoExecutions = [];
-                renderAutoExecutionsList();
-            }
-        }
-
-        function renderAutoExecutionsList() {
-            const container = document.getElementById('autoExecutionsList');
-            if (!autoExecutions.length) {
-                container.innerHTML = '<span style="color: var(--text-tertiary)">No executions found</span>';
-                return;
-            }
-
-            container.innerHTML = autoExecutions.map(exec => {
-                const time = new Date(exec.started_at).toLocaleTimeString('en-US', {
-                    hour: '2-digit',
-                    minute: '2-digit'
-                });
-                return `
-                    <button class="auto-execution-chip ${selectedAutoExecution === exec.id ? 'active' : ''}"
-                            onclick="selectAutoExecution(${exec.id})">
-                        <span class="exec-status ${exec.status}"></span>
-                        ${escapeHtml(exec.task_name || '#' + exec.id)} (${time})
-                    </button>
-                `;
-            }).join('');
-        }
-
-        async function selectAutoExecution(executionId) {
-            selectedAutoExecution = executionId;
-            renderAutoExecutionsList();
-
-            // Stop any existing SSE connection
-            if (autoOutputEventSource) {
-                autoOutputEventSource.close();
-                autoOutputEventSource = null;
-            }
-
-            // Show the output container
-            document.getElementById('autoOutputContainer').classList.add('active');
-
-            // Fetch initial logs
-            await fetchAutoOutputLogs(executionId);
-
-            // Find execution to check if it's running
-            const exec = autoExecutions.find(e => e.id === executionId);
-            if (exec) {
-                updateAutoOutputStatus(exec);
-
-                // If running, start SSE streaming
-                if (exec.status === 'running') {
-                    startAutoOutputStream(executionId);
-                }
-            }
-        }
-
-        async function fetchAutoOutputLogs(executionId) {
-            try {
-                const level = document.getElementById('autoOutputLevelFilter').value;
-                const worker = document.getElementById('autoOutputWorkerFilter').value;
-
-                let url = `${API_BASE}/api/auto/output/${executionId}?limit=1000`;
-                if (level) url += `&level=${level}`;
-                if (worker) url += `&worker_id=${worker}`;
-
-                const response = await fetch(url);
-                const data = await response.json();
-
-                autoOutputLogs = data.logs || [];
-                updateAutoOutputStatus(data.execution);
-                renderAutoOutputLogs();
-                updateWorkerFilter();
-            } catch (error) {
-                console.error('Failed to fetch auto output:', error);
-                document.getElementById('autoOutputBody').innerHTML = `
-                    <div class="auto-output-empty">
-                        <div class="no-results-icon">⚠️</div>
-                        Failed to load execution output
-                    </div>
-                `;
-            }
-        }
-
-        function updateAutoOutputStatus(execution) {
-            const statusEl = document.getElementById('autoOutputStatus');
-            statusEl.className = `auto-output-status ${execution.status}`;
-            statusEl.textContent = execution.status;
-        }
-
-        function updateWorkerFilter() {
-            const select = document.getElementById('autoOutputWorkerFilter');
-            const workers = [...new Set(autoOutputLogs.map(l => l.worker_id).filter(w => w !== null))];
-
-            select.innerHTML = '<option value="">All Workers</option>' +
-                workers.sort((a, b) => a - b).map(w => `<option value="${w}">Worker ${w}</option>`).join('');
-        }
-
-        function renderAutoOutputLogs() {
-            const container = document.getElementById('autoOutputBody');
-            const search = document.getElementById('autoOutputSearch').value.toLowerCase();
-
-            let filteredLogs = autoOutputLogs;
-            if (search) {
-                filteredLogs = autoOutputLogs.filter(l =>
-                    l.message.toLowerCase().includes(search) ||
-                    (l.subtask_id && l.subtask_id.toLowerCase().includes(search))
-                );
-            }
-
-            if (!filteredLogs.length) {
-                container.innerHTML = `
-                    <div class="auto-output-empty">
-                        <div class="no-results-icon">📋</div>
-                        ${autoOutputLogs.length ? 'No logs match your filters' : 'No log entries yet'}
-                    </div>
-                `;
-                document.getElementById('autoOutputCount').textContent = '0 log entries';
-                return;
-            }
-
-            container.innerHTML = filteredLogs.map(log => {
-                const time = new Date(log.timestamp).toLocaleTimeString('en-US', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    second: '2-digit'
-                });
-                return `
-                    <div class="auto-log-entry">
-                        <span class="auto-log-time">${time}</span>
-                        ${log.worker_id !== null ? `<span class="auto-log-worker">W${log.worker_id}</span>` : ''}
-                        <span class="auto-log-level ${log.level}"></span>
-                        ${log.subtask_id ? `<span class="auto-log-subtask">${escapeHtml(log.subtask_id)}</span>` : ''}
-                        <span class="auto-log-message">${escapeHtml(log.message)}</span>
-                    </div>
-                `;
-            }).join('');
-
-            document.getElementById('autoOutputCount').textContent = `${filteredLogs.length} log entries`;
-
-            // Auto-scroll to bottom
-            container.scrollTop = container.scrollHeight;
-        }
-
-        function startAutoOutputStream(executionId) {
-            const level = document.getElementById('autoOutputLevelFilter').value;
-            const worker = document.getElementById('autoOutputWorkerFilter').value;
-
-            let url = `${API_BASE}/api/auto/output/${executionId}/stream`;
-            const params = [];
-            if (level) params.push(`level=${level}`);
-            if (worker) params.push(`worker_id=${worker}`);
-            if (params.length) url += '?' + params.join('&');
-
-            autoOutputEventSource = new EventSource(url);
-
-            autoOutputEventSource.addEventListener('log', (event) => {
-                const log = JSON.parse(event.data);
-                autoOutputLogs.push(log);
-                renderAutoOutputLogs();
-            });
-
-            autoOutputEventSource.addEventListener('status', (event) => {
-                const status = JSON.parse(event.data);
-                updateAutoOutputStatus(status);
-
-                // Update execution in list
-                const exec = autoExecutions.find(e => e.id === status.execution_id);
-                if (exec) {
-                    exec.status = status.status;
-                    exec.completed_subtasks = status.completed_subtasks;
-                    exec.failed_subtasks = status.failed_subtasks;
-                    renderAutoExecutionsList();
-                }
-
-                // Stop streaming if execution is done
-                if (['completed', 'failed', 'cancelled'].includes(status.status)) {
-                    autoOutputEventSource.close();
-                    autoOutputEventSource = null;
-                }
-            });
-
-            autoOutputEventSource.onerror = () => {
-                console.log('SSE connection closed');
-                autoOutputEventSource.close();
-                autoOutputEventSource = null;
-            };
-        }
-
-        function closeAutoOutput() {
-            if (autoOutputEventSource) {
-                autoOutputEventSource.close();
-                autoOutputEventSource = null;
-            }
-            document.getElementById('autoOutputContainer').classList.remove('active');
-            selectedAutoExecution = null;
-            autoOutputLogs = [];
-        }
-
-        // Initialize output viewer event listeners
-        function initAutoOutputViewer() {
-            document.getElementById('autoOutputLevelFilter').addEventListener('change', () => {
-                if (selectedAutoExecution) fetchAutoOutputLogs(selectedAutoExecution);
-            });
-
-            document.getElementById('autoOutputWorkerFilter').addEventListener('change', () => {
-                if (selectedAutoExecution) fetchAutoOutputLogs(selectedAutoExecution);
-            });
-
-            document.getElementById('autoOutputSearch').addEventListener('input', () => {
-                renderAutoOutputLogs();
-            });
-        }
-
-        // Update selectAutoProject to also load executions
-        const originalSelectAutoProject = selectAutoProject;
-        selectAutoProject = function(projectName) {
-            originalSelectAutoProject(projectName);
-
-            // Find the task ID for this project and load executions
-            const project = autoProjects.find(p => p.name === projectName);
-            if (project) {
-                // For now, load all executions - we could filter by project path later
-                fetchAutoExecutions();
-            }
-        };
-
         // Start
         document.addEventListener('DOMContentLoaded', () => {
             init();
-            initAutoOutputViewer();
         });
     </script>
 </body>

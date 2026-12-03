@@ -4,8 +4,6 @@ MissionCache Dashboard - Task & Analytics Dashboard
 
 A FastAPI server that provides:
 1. Task APIs - Task tracking, time analytics (DuckDB)
-2. Plans APIs - Parallel execution monitoring
-3. Auto APIs - missioncache-auto execution tracking
 
 Port: 8787 (override with MISSIONCACHE_DASHBOARD_PORT env var)
 """
@@ -55,20 +53,15 @@ from missioncache_dashboard.lib.analytics_db import (
     merge_hourly_activity,
     ClaudeSessionCache,
     group_untracked_by_cwd,
-    parse_tasks_md,
-    import_tasks_md,
 )
 
 # Plain module import so the data-root and DB-path constants are dereferenced at
 # call time (see _mc_root below), not snapshotted here.
 import missioncache_db
 
-# Import SQLite MissionCacheDB for the SQLite-only tables (auto executions and the PM layer)
+# Import SQLite MissionCacheDB for the SQLite-only tables (the PM layer)
 from missioncache_db import (
     CATEGORIES,
-    AutoExecution,
-    AutoExecutionLog,
-    AutoRunActiveError,
     FilesystemCollisionError,
     HOOKS_STATE_DB_PATH,
     NameCollisionError,
@@ -87,8 +80,7 @@ from missioncache_db.portability import (
 def get_sqlite_db() -> TaskDB:
     """Get a MissionCacheDB instance for the SQLite-only surfaces.
 
-    Auto-execution tables and the whole PM layer live only in SQLite, so both
-    read and write through here rather than the DuckDB analytics mirror.
+    The whole PM layer lives only in SQLite, so it reads and writes through here rather than the DuckDB analytics mirror.
     """
     return TaskDB()
 
@@ -764,12 +756,14 @@ def get_loc_for_date(date: str | None = None) -> dict:
 
 
 def parse_task_modes_from_content(content: str) -> list[dict[str, Any]]:
-    """Parse per-task mode markers from tasks.md content.
+    """Parse the numbered checklist items of tasks.md content.
 
-    Parses markers like `[auto]`, `[inter]`, `[auto:depends=1,3]`
+    Older projects carry markers like `[auto]`, `[inter]` or
+    `[auto:depends=1,3]` from the retired missioncache-auto. The marker is
+    cut from the title, and its depends= list still feeds the graph.
 
     Returns:
-        List of dicts with task_id, title, mode, completed, dependencies
+        List of dicts with task_id, title, completed, dependencies
     """
     results = []
 
@@ -790,15 +784,12 @@ def parse_task_modes_from_content(content: str) -> list[dict[str, Any]]:
 
         completed = checkbox.lower() == "x"
 
-        # Parse mode marker from the rest of the line
-        mode = None
         dependencies: list[str] = []
         title = rest
 
         # Look for mode marker at end: `[auto]` or `[inter]` or `[auto:depends=1,3]`
         mode_pattern = re.search(r"`\[(auto|inter)(?::depends=([^\]]+))?\]`\s*$", rest)
         if mode_pattern:
-            mode = mode_pattern.group(1)
             if mode_pattern.group(2):
                 deps_str = mode_pattern.group(2)
                 dependencies = [d.strip() for d in deps_str.split(",") if d.strip()]
@@ -808,7 +799,6 @@ def parse_task_modes_from_content(content: str) -> list[dict[str, Any]]:
             {
                 "task_id": task_id,
                 "title": title,
-                "mode": mode,
                 "completed": completed,
                 "dependencies": dependencies,
             }
@@ -817,31 +807,23 @@ def parse_task_modes_from_content(content: str) -> list[dict[str, Any]]:
     return results
 
 
-def calculate_blocking_info(task_modes: list[dict[str, Any]]) -> dict[str, Any]:
+def calculate_blocking_info(task_modes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Calculate dependency and blocking information for tasks.
 
     For each task, determines:
     - dependencies: explicit dependency list
     - is_blocked: whether the task can run
     - blocked_by: which task is blocking it (if any)
-    - blocker_mode: mode of the blocker (auto/inter)
     - blocks: which tasks this one blocks
-
-    Also calculates summary counts.
 
     Args:
         task_modes: List of task mode dicts from parse_task_modes_from_content()
 
     Returns:
-        Dict with enhanced task_modes and summary fields
+        The same task dicts, enhanced in place
     """
     if not task_modes:
-        return {
-            "task_modes": [],
-            "runnable_count": 0,
-            "blocked_count": 0,
-            "blocked_by_inter_count": 0,
-        }
+        return []
 
     # Build lookup by task_id
     task_by_id = {t["task_id"]: t for t in task_modes}
@@ -852,14 +834,12 @@ def calculate_blocking_info(task_modes: list[dict[str, Any]]) -> dict[str, Any]:
     # Process each task
     for tm in task_modes:
         task_id = tm["task_id"]
-        mode = tm.get("mode")
         completed = tm.get("completed", False)
         explicit_deps = tm.get("dependencies", [])
 
         # Initialize blocking fields
         tm["is_blocked"] = False
         tm["blocked_by"] = None
-        tm["blocker_mode"] = None
 
         # Compute the full dependency chain (explicit + sequential). We persist
         # this on every task - including completed ones - so the UI can render
@@ -884,7 +864,6 @@ def calculate_blocking_info(task_modes: list[dict[str, Any]]) -> dict[str, Any]:
                 # This task is blocked by dep_id
                 tm["is_blocked"] = True
                 tm["blocked_by"] = dep_id
-                tm["blocker_mode"] = dep_task.get("mode") or "inter"
                 break
 
         # Record that this task's dependencies block it
@@ -896,34 +875,7 @@ def calculate_blocking_info(task_modes: list[dict[str, Any]]) -> dict[str, Any]:
     for tm in task_modes:
         tm["blocks"] = blocks_map.get(tm["task_id"], [])
 
-    # Calculate summary counts
-    runnable_count = sum(
-        1
-        for t in task_modes
-        if t.get("mode") == "auto"
-        and not t.get("completed")
-        and not t.get("is_blocked")
-    )
-    blocked_count = sum(
-        1
-        for t in task_modes
-        if t.get("mode") == "auto" and not t.get("completed") and t.get("is_blocked")
-    )
-    blocked_by_inter_count = sum(
-        1
-        for t in task_modes
-        if t.get("mode") == "auto"
-        and not t.get("completed")
-        and t.get("is_blocked")
-        and t.get("blocker_mode") == "inter"
-    )
-
-    return {
-        "task_modes": task_modes,
-        "runnable_count": runnable_count,
-        "blocked_count": blocked_count,
-        "blocked_by_inter_count": blocked_by_inter_count,
-    }
+    return task_modes
 
 
 def _get_sequential_dependencies(task_id: str, all_tasks: list[dict]) -> list[str]:
@@ -999,13 +951,7 @@ def parse_missioncache_progress(repo_path: str, task_full_path: str) -> dict[str
         "last_updated": None,
         "missioncache_in_completed": False,  # True if MissionCache files found in completed/
         "target_repo": None,  # Actual working repo extracted from context/plan
-        # Per-task mode fields
-        "project_mode": "interactive",  # "interactive", "autonomous", or "hybrid"
-        "task_modes": [],  # List of {task_id, title, mode, completed}
-        "auto_count": 0,
-        "inter_count": 0,
-        "auto_remaining": 0,
-        "inter_remaining": 0,
+        "task_modes": [],  # List of {task_id, title, completed, dependencies}
     }
 
     # Only task_full_path is required. repo_path builds the LEGACY repo-local
@@ -1140,38 +1086,6 @@ def parse_missioncache_progress(repo_path: str, task_full_path: str) -> dict[str
 
             if task_modes:
                 result["task_modes"] = task_modes
-
-                # Count by mode
-                auto_count = sum(1 for t in task_modes if t.get("mode") == "auto")
-                inter_count = sum(1 for t in task_modes if t.get("mode") == "inter")
-                unset_count = sum(1 for t in task_modes if t.get("mode") is None)
-
-                # Count remaining by mode
-                auto_remaining = sum(
-                    1
-                    for t in task_modes
-                    if t.get("mode") == "auto" and not t.get("completed")
-                )
-                inter_remaining = sum(
-                    1
-                    for t in task_modes
-                    if t.get("mode") != "auto" and not t.get("completed")
-                )
-
-                result["auto_count"] = auto_count
-                result["inter_count"] = (
-                    inter_count + unset_count
-                )  # Unset defaults to interactive
-                result["auto_remaining"] = auto_remaining
-                result["inter_remaining"] = inter_remaining
-
-                # Determine project classification
-                if auto_count == 0:
-                    result["project_mode"] = "interactive"
-                elif inter_count + unset_count == 0:
-                    result["project_mode"] = "autonomous"
-                else:
-                    result["project_mode"] = "hybrid"
 
         # Parse description from context file
         if context_file:
@@ -1344,13 +1258,7 @@ async def api_tasks_active(repo_id: int = None):
             task_dict["completed_count"] = progress.get("completed_count", 0)
             task_dict["total_count"] = progress.get("total_count", 0)
             missioncache_in_completed = progress.get("missioncache_in_completed", False)
-            # Per-task mode fields
-            task_dict["project_mode"] = progress.get("project_mode", "interactive")
             task_dict["task_modes"] = progress.get("task_modes", [])
-            task_dict["auto_count"] = progress.get("auto_count", 0)
-            task_dict["inter_count"] = progress.get("inter_count", 0)
-            task_dict["auto_remaining"] = progress.get("auto_remaining", 0)
-            task_dict["inter_remaining"] = progress.get("inter_remaining", 0)
             # Override repo_name with target_repo if available
             target_repo = progress.get("target_repo")
             if target_repo:
@@ -1359,10 +1267,7 @@ async def api_tasks_active(repo_id: int = None):
             task_dict["description"] = ""
             task_dict["remaining_summary"] = ""
             task_dict["completion_pct"] = 0
-            task_dict["project_mode"] = "interactive"
             task_dict["task_modes"] = []
-            task_dict["auto_remaining"] = 0
-            task_dict["inter_remaining"] = 0
 
         # Skip tasks whose MissionCache files are in dev/completed/ folder
         # (DB status is stale, but MissionCache files were moved to completed)
@@ -1414,10 +1319,8 @@ async def api_tasks_active(repo_id: int = None):
 
 @app.get("/api/task/{task_id}/structure")
 async def api_task_structure(task_id: int):
-    """Get detailed task structure with mode assignments.
-
-    Returns per-task mode information for displaying in the dashboard modal.
-    """
+    """Get the numbered tasks of a project with their dependencies and status,
+    for the Structure tab of the project modal."""
     db = get_db()
 
     try:
@@ -1432,53 +1335,20 @@ async def api_task_structure(task_id: int):
         if not repo:
             return {"error": True, "message": "Repository not found"}
 
-        # Get progress info which includes task modes
+        # Progress info carries the parsed numbered tasks
         progress = parse_missioncache_progress(repo.path, task.full_path)
 
-        # Check for prompts directory
-        task_dir = Path(repo.path) / task.full_path
-        prompts_dir = task_dir / "prompts"
-        has_prompts_dir = prompts_dir.exists()
-
-        # Enhance task_modes with prompt existence
-        task_modes = progress.get("task_modes", [])
-        for tm in task_modes:
-            if tm.get("mode") == "auto" and has_prompts_dir:
-                # Convert task_id to prompt filename
-                tid = tm["task_id"]
-                if "." not in tid:
-                    prompt_id = tid.zfill(2)
-                else:
-                    parts = tid.split(".")
-                    prompt_id = "-".join(p.zfill(2) for p in parts)
-                prompt_file = prompts_dir / f"task-{prompt_id}-prompt.md"
-                tm["has_prompt"] = prompt_file.exists()
-            else:
-                tm["has_prompt"] = False
-
-        # Calculate blocking information
-        blocking_info = calculate_blocking_info(task_modes)
+        task_modes = calculate_blocking_info(progress.get("task_modes", []))
 
         return {
             "task_id": task_id,
-            "task_name": task.name,
-            "project_mode": progress.get("project_mode", "interactive"),
-            "task_modes": blocking_info["task_modes"],
-            "auto_count": progress.get("auto_count", 0),
-            "inter_count": progress.get("inter_count", 0),
-            "auto_remaining": progress.get("auto_remaining", 0),
-            "inter_remaining": progress.get("inter_remaining", 0),
+            "task_modes": task_modes,
             "completed_count": progress.get("completed_count", 0),
             "total_count": progress.get("total_count", 0),
             # Checkbox lines the table cannot show, because they carry no
             # number. The panel states the gap rather than rendering fewer
             # rows than its own header claims.
             "unnumbered_count": progress.get("unnumbered_count", 0),
-            "has_prompts_dir": has_prompts_dir,
-            # Blocking summary
-            "runnable_count": blocking_info["runnable_count"],
-            "blocked_count": blocking_info["blocked_count"],
-            "blocked_by_inter_count": blocking_info["blocked_by_inter_count"],
         }
 
     except Exception as e:
@@ -1662,53 +1532,6 @@ async def api_task_updates(task_id: int):
         "count": len(updates),
         "timestamp": datetime.now().isoformat(),
     }
-
-
-@app.get("/api/task/{task_id}/prompt/{subtask_id}")
-async def api_task_prompt(task_id: int, subtask_id: str):
-    """Get prompt content for a specific subtask."""
-    db = get_db()
-
-    try:
-        task = db.get_task(task_id)
-        if not task:
-            return {"error": True, "message": f"Task {task_id} not found"}
-
-        if not task.repo_id:
-            return {"error": True, "message": "Task has no associated repository"}
-
-        repo = db.get_repo(task.repo_id)
-        if not repo:
-            return {"error": True, "message": "Repository not found"}
-
-        task_dir = Path(repo.path) / task.full_path
-        prompts_dir = task_dir / "prompts"
-
-        if not prompts_dir.exists():
-            return {"error": True, "message": "No prompts directory found"}
-
-        # Convert subtask_id to prompt filename (same logic as api_task_structure)
-        if "." not in subtask_id:
-            prompt_id = subtask_id.zfill(2)
-        else:
-            parts = subtask_id.split(".")
-            prompt_id = "-".join(p.zfill(2) for p in parts)
-
-        filename = f"task-{prompt_id}-prompt.md"
-        prompt_file = prompts_dir / filename
-
-        if not prompt_file.exists():
-            return {"error": True, "message": f"Prompt file not found: {filename}"}
-
-        content = prompt_file.read_text(encoding="utf-8")
-        return {
-            "subtask_id": subtask_id,
-            "filename": filename,
-            "content": content,
-        }
-
-    except Exception as e:
-        return {"error": True, "message": str(e)}
 
 
 def _merge_untracked_sessions(
@@ -2115,450 +1938,6 @@ async def api_repos():
         "count": len(result),
         "timestamp": datetime.now().isoformat(),
     }
-
-
-# =============================================================================
-# missioncache-auto API - Task Graph Visualization
-# =============================================================================
-
-
-def _parse_missioncache_tasks(tasks_file: Path) -> list[dict]:
-    """Parse tasks from a MissionCache tasks.md file.
-
-    Returns list of dicts with: number, title, completed, wait
-    """
-    if not tasks_file.exists():
-        return []
-
-    content = tasks_file.read_text(encoding="utf-8")
-    tasks = []
-
-    # Pattern matches: - [ ] or - [x] followed by optional [WAIT], then number
-    pattern = r"^\s*- \[([ x])\]\s*(\[WAIT\])?\s*(\d+(?:\.\d+)?)[.:]\s*(.+)$"
-
-    for line_num, line in enumerate(content.split("\n"), 1):
-        match = re.match(pattern, line)
-        if match:
-            tasks.append(
-                {
-                    "number": match.group(3),
-                    "title": match.group(4).strip(),
-                    "completed": match.group(1) == "x",
-                    "wait": match.group(2) is not None,
-                    "line": line_num,
-                }
-            )
-
-    return tasks
-
-
-@app.get("/api/auto/projects")
-async def api_auto_projects():
-    """List active MissionCache projects with their task graphs.
-
-    Returns projects from ~/.missioncache/active/ with:
-    - Task list with status (completed/pending/wait)
-    - Dependencies parsed from prompts (if available)
-    - Graph data for D3.js visualization
-    - Repo short_name (looked up from the task DB)
-    """
-    projects = []
-    active_dir = _mc_root() / "active"
-    db = get_sqlite_db()
-
-    if active_dir.exists():
-        for project_dir in active_dir.iterdir():
-            if not project_dir.is_dir() or project_dir.name.startswith("."):
-                continue
-
-            # Find tasks file
-            tasks_file = project_dir / f"{project_dir.name}-tasks.md"
-            if not tasks_file.exists():
-                tasks_file = project_dir / "tasks.md"
-            if not tasks_file.exists():
-                continue
-
-            # Parse tasks
-            tasks = _parse_missioncache_tasks(tasks_file)
-            if not tasks:
-                continue
-
-            # Build nodes for graph
-            nodes = []
-            for task in tasks:
-                nodes.append(
-                    {
-                        "id": task["number"],
-                        "title": task["title"],
-                        "status": "completed"
-                        if task["completed"]
-                        else ("wait" if task["wait"] else "pending"),
-                    }
-                )
-
-            # Parse dependencies from prompts
-            links = []
-            prompts_dir = project_dir / "prompts"
-            if prompts_dir.exists():
-                links = _parse_prompt_dependencies(prompts_dir)
-
-            # Look up repo short_name from the task DB
-            repo_name = None
-            task_row = db.get_task_by_name(project_dir.name)
-            if task_row and task_row.repo_id:
-                repo = db.get_repo(task_row.repo_id)
-                if repo:
-                    repo_name = repo.short_name
-
-            # Calculate progress
-            completed = sum(1 for t in tasks if t["completed"])
-            total = len(tasks)
-
-            projects.append(
-                {
-                    "name": project_dir.name,
-                    "path": str(project_dir),
-                    "repo_name": repo_name,
-                    "progress": {
-                        "completed": completed,
-                        "total": total,
-                        "percent": int(completed * 100 / total) if total > 0 else 0,
-                    },
-                    "graph": {
-                        "nodes": nodes,
-                        "links": links,
-                    },
-                }
-            )
-
-    return {
-        "projects": projects,
-        "count": len(projects),
-    }
-
-
-def _parse_prompt_dependencies(prompts_dir: Path) -> list[dict]:
-    """Parse dependencies from prompt YAML frontmatter.
-
-    Returns list of {source, target} for D3.js links.
-    """
-    import yaml
-
-    links = []
-    for prompt_file in prompts_dir.glob("task-*-prompt.md"):
-        content = prompt_file.read_text(encoding="utf-8")
-
-        # Extract YAML frontmatter
-        if not content.startswith("---"):
-            continue
-
-        try:
-            end_idx = content.index("---", 3)
-            yaml_content = content[3:end_idx].strip()
-            frontmatter = yaml.safe_load(yaml_content)
-
-            if frontmatter and "depends_on" in frontmatter:
-                # Extract task number from filename (e.g., task-03-prompt.md -> "3")
-                task_id = (
-                    prompt_file.stem.replace("task-", "")
-                    .replace("-prompt", "")
-                    .lstrip("0")
-                    or "0"
-                )
-
-                deps = frontmatter["depends_on"]
-                if isinstance(deps, list):
-                    for dep in deps:
-                        # Normalize dependency (could be "1", "01", etc.)
-                        dep_id = str(dep).lstrip("0") or "0"
-                        links.append({"source": dep_id, "target": task_id})
-                elif deps:
-                    dep_id = str(deps).lstrip("0") or "0"
-                    links.append({"source": dep_id, "target": task_id})
-        except (ValueError, yaml.YAMLError):
-            continue
-
-    return links
-
-
-
-@app.get("/api/auto/executions")
-async def api_auto_executions(running_only: bool = False, limit: int = 20):
-    """List recent auto executions.
-
-    Args:
-        running_only: If true, only return currently running executions
-        limit: Maximum number of executions to return
-
-    Returns executions with task info.
-    """
-    db = get_sqlite_db()
-
-    if running_only:
-        executions = db.get_running_auto_executions()
-    else:
-        # Get all recent executions across all tasks
-        # Use raw query since we need to join with tasks
-        with db.connection() as conn:
-            cursor = conn.execute(
-                """SELECT e.*, t.name as task_name, t.full_path
-                   FROM auto_executions e
-                   JOIN tasks t ON e.task_id = t.id
-                   ORDER BY e.started_at DESC
-                   LIMIT ?""",
-                (limit,),
-            )
-            rows = cursor.fetchall()
-
-        executions = []
-        for row in rows:
-            executions.append(
-                {
-                    "id": row["id"],
-                    "task_id": row["task_id"],
-                    "task_name": row["task_name"],
-                    "full_path": row["full_path"],
-                    "started_at": row["started_at"],
-                    "completed_at": row["completed_at"],
-                    "status": row["status"],
-                    "mode": row["mode"],
-                    "worker_count": row["worker_count"],
-                    "total_subtasks": row["total_subtasks"],
-                    "completed_subtasks": row["completed_subtasks"],
-                    "failed_subtasks": row["failed_subtasks"],
-                    "error_message": row["error_message"],
-                }
-            )
-
-        return {
-            "executions": executions,
-            "count": len(executions),
-        }
-
-    # For running_only, format response
-    return {
-        "executions": [
-            {
-                "id": e.id,
-                "task_id": e.task_id,
-                "started_at": e.started_at,
-                "completed_at": e.completed_at,
-                "status": e.status,
-                "mode": e.mode,
-                "worker_count": e.worker_count,
-                "total_subtasks": e.total_subtasks,
-                "completed_subtasks": e.completed_subtasks,
-                "failed_subtasks": e.failed_subtasks,
-                "error_message": e.error_message,
-            }
-            for e in executions
-        ],
-        "count": len(executions),
-    }
-
-
-@app.get("/api/auto/executions/{task_id}")
-async def api_auto_executions_for_task(task_id: int, limit: int = 10):
-    """Get executions for a specific task."""
-    db = get_sqlite_db()
-
-    executions = db.get_auto_executions_for_task(task_id, limit=limit)
-    if not executions:
-        # Check if task exists
-        task = db.get_task(task_id)
-        if not task:
-            raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
-
-    return {
-        "task_id": task_id,
-        "executions": [
-            {
-                "id": e.id,
-                "started_at": e.started_at,
-                "completed_at": e.completed_at,
-                "status": e.status,
-                "mode": e.mode,
-                "worker_count": e.worker_count,
-                "total_subtasks": e.total_subtasks,
-                "completed_subtasks": e.completed_subtasks,
-                "failed_subtasks": e.failed_subtasks,
-                "error_message": e.error_message,
-            }
-            for e in executions
-        ],
-        "count": len(executions),
-    }
-
-
-@app.get("/api/auto/output/{execution_id}")
-async def api_auto_output(
-    execution_id: int,
-    since_id: int | None = None,
-    limit: int = 1000,
-    level: str | None = None,
-    worker_id: int | None = None,
-    subtask_id: str | None = None,
-):
-    """Get execution output logs.
-
-    Args:
-        execution_id: The execution to get logs for
-        since_id: Only return logs with ID > this value (for polling)
-        limit: Maximum number of log entries
-        level: Filter by log level (debug, info, warn, error, success)
-        worker_id: Filter by worker
-        subtask_id: Filter by subtask
-
-    Returns log entries with execution metadata.
-    """
-    db = get_sqlite_db()
-
-    execution = db.get_auto_execution(execution_id)
-    if not execution:
-        raise HTTPException(
-            status_code=404, detail=f"Execution {execution_id} not found"
-        )
-
-    logs = db.get_auto_execution_logs(
-        execution_id,
-        since_id=since_id,
-        limit=limit,
-        level=level,
-        worker_id=worker_id,
-        subtask_id=subtask_id,
-    )
-
-    return {
-        "execution": {
-            "id": execution.id,
-            "task_id": execution.task_id,
-            "started_at": execution.started_at,
-            "completed_at": execution.completed_at,
-            "status": execution.status,
-            "mode": execution.mode,
-            "worker_count": execution.worker_count,
-            "total_subtasks": execution.total_subtasks,
-            "completed_subtasks": execution.completed_subtasks,
-            "failed_subtasks": execution.failed_subtasks,
-        },
-        "logs": [
-            {
-                "id": log.id,
-                "timestamp": log.timestamp,
-                "worker_id": log.worker_id,
-                "subtask_id": log.subtask_id,
-                "level": log.level,
-                "message": log.message,
-            }
-            for log in logs
-        ],
-        "count": len(logs),
-        "has_more": len(logs) == limit,
-    }
-
-
-@app.get("/api/auto/output/{execution_id}/stream")
-async def api_auto_output_stream(
-    execution_id: int,
-    level: str | None = None,
-    worker_id: int | None = None,
-):
-    """Stream execution output via Server-Sent Events.
-
-    Streams log entries as they're added. Sends heartbeat every 15s.
-    Closes when execution completes or client disconnects.
-
-    Event types:
-    - log: New log entry
-    - status: Execution status update
-    - heartbeat: Keep-alive
-    """
-    from sse_starlette.sse import EventSourceResponse
-
-    db = get_sqlite_db()
-
-    execution = db.get_auto_execution(execution_id)
-    if not execution:
-        raise HTTPException(
-            status_code=404, detail=f"Execution {execution_id} not found"
-        )
-
-    async def event_generator():
-        last_log_id = 0
-        last_status = execution.status
-
-        # Send initial status
-        yield {
-            "event": "status",
-            "data": json.dumps(
-                {
-                    "execution_id": execution_id,
-                    "status": execution.status,
-                    "completed_subtasks": execution.completed_subtasks,
-                    "failed_subtasks": execution.failed_subtasks,
-                    "total_subtasks": execution.total_subtasks,
-                }
-            ),
-        }
-
-        while True:
-            # Check for new logs
-            logs = db.get_auto_execution_logs(
-                execution_id,
-                since_id=last_log_id,
-                limit=100,
-                level=level,
-                worker_id=worker_id,
-            )
-
-            for log in logs:
-                last_log_id = log.id
-                yield {
-                    "event": "log",
-                    "data": json.dumps(
-                        {
-                            "id": log.id,
-                            "timestamp": log.timestamp,
-                            "worker_id": log.worker_id,
-                            "subtask_id": log.subtask_id,
-                            "level": log.level,
-                            "message": log.message,
-                        }
-                    ),
-                }
-
-            # Check execution status
-            current = db.get_auto_execution(execution_id)
-            if current and current.status != last_status:
-                last_status = current.status
-                yield {
-                    "event": "status",
-                    "data": json.dumps(
-                        {
-                            "execution_id": execution_id,
-                            "status": current.status,
-                            "completed_subtasks": current.completed_subtasks,
-                            "failed_subtasks": current.failed_subtasks,
-                            "total_subtasks": current.total_subtasks,
-                            "completed_at": current.completed_at,
-                            "error_message": current.error_message,
-                        }
-                    ),
-                }
-
-                # Stop streaming if execution is done
-                if current.status in ("completed", "failed", "cancelled"):
-                    break
-
-            # Heartbeat
-            yield {
-                "event": "heartbeat",
-                "data": json.dumps({"timestamp": datetime.now().isoformat()}),
-            }
-
-            await asyncio.sleep(1)  # Poll every second
-
-    return EventSourceResponse(event_generator())
 
 
 # =============================================================================
@@ -3099,11 +2478,6 @@ async def rename_task_endpoint(task_id: int, body: dict):
             status_code=409,
             detail={"error": True, "code": "ALREADY_EXISTS", "message": str(e)},
         )
-    except AutoRunActiveError as e:
-        raise HTTPException(
-            status_code=409,
-            detail={"error": True, "code": "INVALID_STATE", "message": str(e)},
-        )
     except ValueError as e:
         raise HTTPException(
             status_code=400,
@@ -3194,11 +2568,6 @@ async def delete_task_endpoint(task_id: int, delete_files: bool = False):
         raise HTTPException(
             status_code=409,
             detail={"error": True, "code": "HAS_SUBTASKS", "message": str(e)},
-        )
-    except AutoRunActiveError as e:
-        raise HTTPException(
-            status_code=409,
-            detail={"error": True, "code": "INVALID_STATE", "message": str(e)},
         )
     except ValueError as e:
         raise HTTPException(

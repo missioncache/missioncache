@@ -1,12 +1,11 @@
 # missioncache-dashboard
 
-Task analytics and autonomous execution monitoring for the
+Task analytics for the
 [MissionCache](https://github.com/missioncache/missioncache) Claude Code plugin.
 
 A local FastAPI web dashboard at `http://localhost:8787` that surfaces:
 
 - Per-project, per-repo, per-day time breakdowns
-- MissionCache Auto execution monitoring with live SSE streaming
 - Claude Code usage stats (session/weekly limits, token costs)
 - Activity timeline with tracked and untracked session reconciliation
 

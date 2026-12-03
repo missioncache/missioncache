@@ -777,7 +777,7 @@ def cmd_status(_args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="missioncache-dashboard",
-        description="MissionCache Dashboard - task analytics and autonomous execution monitoring.",
+        description="MissionCache Dashboard - task analytics for MissionCache projects.",
     )
     sub = parser.add_subparsers(dest="command")
 

@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 
 # Packages importable from this environment, compared against PyPI.
-PACKAGES = ("missioncache-db", "missioncache-dashboard", "missioncache-auto")
+PACKAGES = ("missioncache-db", "missioncache-dashboard")
 
 # The two installs this environment cannot import: the Claude Code plugin,
 # which Claude Code records itself, and the mcp-missioncache on PATH that

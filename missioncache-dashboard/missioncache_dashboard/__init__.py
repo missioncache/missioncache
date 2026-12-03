@@ -1,4 +1,4 @@
-"""MissionCache Dashboard - Task analytics and autonomous execution monitoring."""
+"""MissionCache Dashboard - Task analytics for MissionCache projects."""
 
 from importlib.metadata import PackageNotFoundError, version
 

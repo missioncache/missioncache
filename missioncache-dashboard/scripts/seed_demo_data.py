@@ -104,11 +104,6 @@ PROJECTS = [
         "pattern": "heavy",
         "tasks_total": 12,
         "tasks_done": 7,
-        # Dependency graph as {task_num: [deps]}. Tasks not listed have no deps.
-        "prompt_deps": {
-            2: [1], 3: [2], 4: [2], 5: [3, 4], 6: [5],
-            7: [6], 8: [7], 9: [8], 10: [9], 11: [10], 12: [11],
-        },
     },
     {
         "name": "auth-refactor",
@@ -124,10 +119,6 @@ PROJECTS = [
         "pattern": "fresh",
         "tasks_total": 8,
         "tasks_done": 3,
-        "prompt_deps": {
-            2: [1], 3: [1], 4: [2, 3], 5: [4],
-            6: [4], 7: [5, 6], 8: [7],
-        },
     },
     {
         "name": "docs-site-migration",
@@ -143,9 +134,6 @@ PROJECTS = [
         "pattern": "moderate",
         "tasks_total": 6,
         "tasks_done": 4,
-        "prompt_deps": {
-            2: [1], 3: [1], 4: [2, 3], 5: [4], 6: [5],
-        },
     },
     {
         "name": "kafka-consumer-fix",
@@ -161,10 +149,6 @@ PROJECTS = [
         "pattern": "scattered",
         "tasks_total": 4,
         "tasks_done": 1,
-        "has_auto_run": True,
-        "prompt_deps": {
-            2: [1], 3: [1], 4: [2, 3],
-        },
     },
     # Fork family: one parent with two forks. Renders as the fork tree in the
     # Projects table (parent row + two fork-child rows joined by the rail).
@@ -1318,55 +1302,12 @@ def seed_claude_jsonl_files(
     conn.commit()
 
 
-def seed_auto_execution(
-    conn: sqlite3.Connection, task_ids: dict[str, int]
-) -> None:
-    """Insert one completed missioncache-auto run on kafka-consumer-fix with a
-    realistic iteration log stream so the DAG visualization lights up."""
-    task_id = task_ids["kafka-consumer-fix"]
-    started = NOW - timedelta(hours=30)
-    completed = started + timedelta(minutes=42)
-    cur = conn.execute(
-        """INSERT INTO auto_executions (task_id, started_at, completed_at,
-                status, mode, worker_count, total_subtasks,
-                completed_subtasks, failed_subtasks)
-           VALUES (?, ?, ?, 'completed', 'parallel', 2, 4, 4, 0)""",
-        (task_id, iso(started), iso(completed)),
-    )
-    exec_id = cur.lastrowid
-
-    # Log lines for the DAG execution
-    log_entries = [
-        (0, None, None, "info",    "Starting missioncache-auto execution on kafka-consumer-fix"),
-        (2, None, None, "info",    "Parsed 4 subtasks from tasks.md"),
-        (3, None, None, "info",    "Dependency graph: 1 -> 2, 1 -> 3, {2,3} -> 4"),
-        (5, None, None, "info",    "Dispatching 2 workers"),
-        (8, 1, "2",  "info",    "Worker 1 picked up subtask 2 (Switch to static membership)"),
-        (9, 2, "3",  "info",    "Worker 2 picked up subtask 3 (Design Deployment path)"),
-        (180, 1, "2", "success", "Subtask 2 complete (3m 0s, 8 tool calls)"),
-        (420, 2, "3", "success", "Subtask 3 complete (6m 51s, 14 tool calls)"),
-        (425, 1, "4", "info",    "Worker 1 picked up subtask 4 (3-broker-restart validation)"),
-        (2400, 1, "4", "success", "Subtask 4 complete (33m 0s, 19 tool calls)"),
-        (2405, None, None, "info",    "All subtasks complete"),
-        (2520, None, None, "success", "Execution finished in 42m 00s"),
-    ]
-    for offset_sec, worker, subtask, level, msg in log_entries:
-        ts = started + timedelta(seconds=offset_sec)
-        conn.execute(
-            """INSERT INTO auto_execution_logs (execution_id, timestamp, worker_id,
-                    subtask_id, level, message)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (exec_id, iso(ts), worker, subtask, level, msg),
-        )
-    conn.commit()
-
-
 # =============================================================================
 # MissionCache file writers
 # =============================================================================
 
 def write_missioncache_files(demo_home: Path) -> None:
-    """Create plan.md, context.md, tasks.md, and prompt files under
+    """Create plan.md, context.md and tasks.md under
     $HOME/.missioncache/<status>/<name>/.
     """
     # Local import, matching init_schema: keeps the missioncache_db dependency
@@ -1402,18 +1343,6 @@ def write_missioncache_files(demo_home: Path) -> None:
         (task_dir / f"{p['name']}-context.md").write_text(ctx)
 
         (task_dir / f"{p['name']}-tasks.md").write_text(make_tasks_file(p))
-
-        # Prompt files with YAML frontmatter drive the auto DAG edges.
-        # Without them the D3 force simulation has no forceLink and nodes scatter.
-        deps_map = p.get("prompt_deps") or {}
-        if deps_map:
-            prompts_dir = task_dir / "prompts"
-            prompts_dir.mkdir(parents=True, exist_ok=True)
-            for task_num in range(1, p["tasks_total"] + 1):
-                deps = deps_map.get(task_num, [])
-                (prompts_dir / f"task-{task_num:02d}-prompt.md").write_text(
-                    f"---\ndepends_on: {json.dumps(deps)}\n---\n"
-                )
 
 
 # =============================================================================
@@ -1453,10 +1382,6 @@ def main() -> None:
         n_items = seed_action_items(conn, task_ids)
         n_waiting = sum(len(v) for v in WAITING_ON.values())
         print(f"  seeded {n_items} action items and {n_waiting} Waiting-on rows")
-
-        seed_auto_execution(conn, task_ids)
-        log_count = conn.execute("SELECT count(*) FROM auto_execution_logs").fetchone()[0]
-        print(f"  seeded 1 missioncache-auto execution with {log_count} log lines")
 
         seed_claude_jsonl_files(conn, demo_home, task_ids)
         tracked = sum(1 for e in CLAUDE_SESSIONS if "task" in e)

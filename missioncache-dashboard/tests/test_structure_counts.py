@@ -70,3 +70,34 @@ def test_no_gap_reported_when_every_item_is_numbered() -> None:
     ]
 
     assert len(checkbox_lines) - len(parse_task_modes_from_content(content)) == 0
+
+
+LEGACY_MARKERS = """\
+## Tasks
+- [x] 1. Write the schema `[auto]`
+- [ ] 2. Build the importer `[inter]`
+- [ ] 3. Wire the CLI `[auto:depends=1]`
+- [ ] 4. Tidy the docs `[wip]`
+"""
+
+
+def test_old_mode_markers_are_cut_from_titles_and_keep_their_dependencies() -> None:
+    """Older tasks files still carry markers from the retired missioncache-auto.
+    The marker text must not show in the title, and its depends= list still
+    draws the graph and decides what is blocked."""
+    from missioncache_dashboard.server import calculate_blocking_info
+
+    modes = parse_task_modes_from_content(LEGACY_MARKERS)
+    assert [m["title"] for m in modes] == [
+        "Write the schema", "Build the importer", "Wire the CLI",
+        # Only the old markers are cut. Other bracketed text is the user's.
+        "Tidy the docs `[wip]`",
+    ]
+    assert all("mode" not in m for m in modes)
+
+    by_id = {m["task_id"]: m for m in calculate_blocking_info(modes)}
+    # 3 names 1 explicitly, which replaces the default "after 2" order. 1 is
+    # done, so 3 is free even though 2 is still open.
+    assert by_id["3"]["depends_on"] == ["1"]
+    assert by_id["3"]["is_blocked"] is False
+    assert by_id["2"]["is_blocked"] is False

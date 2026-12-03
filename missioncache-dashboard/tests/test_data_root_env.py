@@ -60,8 +60,7 @@ class TestServerHasNoRootConstantOfItsOwn:
     def test_the_module_does_not_bind_the_root_at_import(self):
         """``server.MISSIONCACHE_ROOT`` must stay absent.
 
-        Mirrors the rule enforced for missioncache-auto in
-        ``test_task_paths_init.py``. Reintroducing the name, whether as a
+        Reintroducing the name, whether as a
         literal or as ``from missioncache_db import MISSIONCACHE_ROOT``, would
         snapshot the real home at import and put this file back to needing a
         second monkeypatch in every fixture. If someone adds it, this fails,

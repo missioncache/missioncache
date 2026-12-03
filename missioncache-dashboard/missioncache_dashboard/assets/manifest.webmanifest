@@ -2,7 +2,7 @@
   "id": "missioncache-dashboard",
   "name": "MissionCache Dashboard",
   "short_name": "MissionCache",
-  "description": "Task analytics and autonomous execution monitoring for MissionCache projects.",
+  "description": "Task analytics for MissionCache projects.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
