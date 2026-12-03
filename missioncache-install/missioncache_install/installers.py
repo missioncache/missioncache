@@ -802,12 +802,46 @@ def install_statusline(ctx: InstallContext) -> bool:
     if bak:
         ui.detail(f"Backed up previous statusLine to {bak}")
     _retire_legacy_statusline()
+    _warn_about_other_statusline_copies()
     state.record_component(
         "statusline",
         {"command": command, "backup": str(bak) if bak else None},
     )
     ui.success(f"Statusline wired ({command})")
     return True
+
+
+def _statusline_copies() -> list[str]:
+    """Every missioncache-statusline on PATH, in PATH order, one per real file.
+    Found the way ``shutil.which`` finds the one the statusline command runs."""
+    found: list[str] = []
+    seen: set[str] = set()
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        path = shutil.which("missioncache-statusline", path=folder) if folder else None
+        if path and (real := os.path.realpath(path)) not in seen:
+            seen.add(real)
+            found.append(path)
+    return found
+
+
+def _warn_about_other_statusline_copies() -> None:
+    """Say so when more than one missioncache-statusline is on PATH. Claude
+    Code runs the first one, which may be an old copy that hides the one this
+    install just updated."""
+    copies = _statusline_copies()
+    if len(copies) < 2:
+        return
+    ui.warn(f"There are {len(copies)} copies of missioncache-statusline on your PATH.")
+    ui.detail(f"  Claude Code runs the first one: {copies[0]}")
+    for other in copies[1:]:
+        ui.detail(f"  Not used: {other}")
+    if sys.platform == "win32":
+        # settings.json holds the first copy's full path (see _statusline_command),
+        # so removing it would leave Claude Code pointing at a missing file.
+        ui.detail("  If the first one is an old install, put the copy you want first on PATH,")
+        ui.detail("  run missioncache-install --statusline again, then remove the old one.")
+    else:
+        ui.detail("  If the first one is an old install, remove it so the statusline stays current.")
 
 
 def _retire_legacy_statusline() -> None:

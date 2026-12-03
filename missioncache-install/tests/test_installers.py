@@ -1662,3 +1662,51 @@ def test_a_part_installed_by_an_earlier_run_is_not_counted_as_installed_now(
 
     assert ctx.untouched == ["codex"]
     assert "codex" in state.installed_components(), "the old record itself stays"
+
+
+def _fake_statusline(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    exe = folder / "missioncache-statusline"
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    return exe
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX executable bits")
+def test_two_statusline_copies_on_path_are_named_first_one_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An old copy earlier on PATH hides the one an update just installed.
+    The install says which one Claude Code runs and where the other is."""
+    old = _fake_statusline(tmp_path / "old")
+    new = _fake_statusline(tmp_path / "new")
+    link_dir = tmp_path / "link"
+    link_dir.mkdir()
+    (link_dir / "missioncache-statusline").symlink_to(new)  # same file as new
+    monkeypatch.setenv("PATH", os.pathsep.join([str(old.parent), str(link_dir), str(new.parent)]))
+    assert installers._statusline_copies() == [str(old), str(link_dir / "missioncache-statusline")]
+    installers._warn_about_other_statusline_copies()
+    assert "2 copies of missioncache-statusline" in capsys.readouterr().out
+
+
+def test_on_windows_the_copy_warning_says_to_rewire_before_removing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Windows settings.json holds the first copy's full path, so removing
+    that copy first would leave Claude Code running a missing file."""
+    monkeypatch.setattr(installers, "_statusline_copies", lambda: ["C:/old/ms.exe", "C:/new/ms.exe"])
+    monkeypatch.setattr(installers.sys, "platform", "win32")
+    installers._warn_about_other_statusline_copies()
+    out = " ".join(capsys.readouterr().out.split())
+    assert "run missioncache-install --statusline again, then remove the old one" in out
+    assert "remove it so the statusline stays current" not in out
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX executable bits")
+def test_one_statusline_copy_says_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    only = _fake_statusline(tmp_path / "only")
+    monkeypatch.setenv("PATH", str(only.parent))
+    installers._warn_about_other_statusline_copies()
+    assert capsys.readouterr().out == ""
