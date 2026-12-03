@@ -224,7 +224,6 @@
   .shot .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 16px 12px; background: linear-gradient(transparent, rgba(5,7,15,.85)); color: #fff; font-size: 0.8438rem; font-weight: 600; }
   .shot .cap small { display: block; font-weight: 400; color: #c3cbe4; font-size: 0.75rem; }
   .s1 { grid-column: span 4; grid-row: span 2; } .s2 { grid-column: span 2; } .s3 { grid-column: span 2; }
-  .s4 { grid-column: span 6; }
   .s2 img, .s3 img { object-position: 22% top; }
   dialog.lb { border: 0; padding: 0; background: transparent; max-width: min(96vw, 1400px); width: auto; }
   dialog.lb::backdrop { background: rgba(3,5,12,.85); backdrop-filter: blur(6px); }
@@ -312,7 +311,7 @@
     .hero-grid, .split { grid-template-columns: 1fr; gap: 40px; }
     .tool-list { grid-template-columns: 1fr 1fr; }
     .bento { grid-template-columns: 1fr 1fr; grid-auto-rows: 180px; }
-    .s1 { grid-column: span 2; } .s2, .s3 { grid-column: span 1; } .s4 { grid-column: span 2; }
+    .s1 { grid-column: span 2; } .s2, .s3 { grid-column: span 1; }
     .legend, .legend.three { grid-template-columns: 1fr 1fr; }
     .pnl { grid-template-columns: 1fr; } .pnl-term { display: none; }
     .files { grid-template-columns: 1fr; }
@@ -324,7 +323,7 @@
   @media (max-width: 560px) {
     section { padding: 72px 0; } .wrap { padding: 0 16px; }
     .nav-right .btn-go { display: none; }
-    .bento { grid-template-columns: 1fr; grid-auto-rows: 170px; } .s1, .s2, .s3, .s4 { grid-column: span 1; }
+    .bento { grid-template-columns: 1fr; grid-auto-rows: 170px; } .s1, .s2, .s3 { grid-column: span 1; }
     .legend, .legend.three, .tool-list { grid-template-columns: 1fr; }
     .tile { width: 44%; font-size: 0.6562rem; padding: 8px 9px; } .tile b { font-size: 0.6875rem; }
     .lead div { font-size: 0.625rem; } .lead small { font-size: 0.5625rem; }
@@ -437,7 +436,7 @@
   <div class="wrap">
     <span class="label rv">Works with the AI tools you already use</span>
     <div class="tool-list">
-      <div class="tool gb rv"><b>Claude Code <span class="lvl full">everything</span></b><p>The lead, hooks, dashboard, statusline, autonomous runs and all {{MCP_TOOL_COUNT}} MCP tools.</p></div>
+      <div class="tool gb rv"><b>Claude Code <span class="lvl full">everything</span></b><p>The lead, hooks, dashboard, statusline and all {{MCP_TOOL_COUNT}} MCP tools.</p></div>
       <div class="tool glass rv"><b>Codex <span class="lvl state">project state</span></b><p>The project files, the slash commands and all {{MCP_TOOL_COUNT}} MCP tools.</p></div>
       <div class="tool glass rv"><b>OpenCode <span class="lvl state">project state</span></b><p>The project files, the slash commands and all {{MCP_TOOL_COUNT}} MCP tools.</p></div>
       <div class="tool glass rv"><b>VSCode <span class="lvl state">project state</span></b><p>The project files and all {{MCP_TOOL_COUNT}} MCP tools, in Copilot Chat.</p></div>
@@ -524,7 +523,6 @@
       <figure class="shot s1" data-cap="Attention: what needs you today, and who owes you what"><img src="{{IMG_ATTENTION}}" alt="Attention view: your open items, who owes you what, and every project with something outstanding"><figcaption class="cap">Attention<small>What needs you today, and who owes you what</small></figcaption></figure>
       <figure class="shot s2" data-cap="Activity: sessions, hourly chart and weekly heatmap"><img src="{{IMG_ACTIVITY}}" alt="Activity view with today's sessions, an hourly chart and a weekly heatmap"><figcaption class="cap">Activity<small>Every hour, per project and per repo</small></figcaption></figure>
       <figure class="shot s3" data-cap="Projects: active and completed, with progress and time"><img src="{{IMG_PROJECTS}}" alt="Projects view with active and completed projects, progress and time"><figcaption class="cap">Projects<small>Progress, time spent, what is next</small></figcaption></figure>
-      <figure class="shot s4" data-cap="MissionCache Auto: parallel runs with a task graph and a live log"><img src="{{IMG_AUTO}}" alt="MissionCache Auto run with a task graph and a live iteration log"><figcaption class="cap">Auto runs<small>Tasks run in parallel, streamed live</small></figcaption></figure>
     </div>
   </div>
 </section>
@@ -601,10 +599,9 @@ Adding a token bucket per API key</span>
           <tr><td>Project state that survives compaction</td><td class="y us">&#10003;</td><td class="p">~</td><td class="p">~</td><td class="p">~</td><td class="p">~<span class="mx-note">task list only</span></td></tr>
           <tr><td>One lead session across parallel sessions</td><td class="y us">&#10003;</td><td class="n">&ndash;</td><td class="n">&ndash;</td><td class="n">&ndash;</td><td class="p">~<span class="mx-note">lead inside one team</span></td></tr>
           <tr><td>Shared memory across parallel projects</td><td class="y us">&#10003;</td><td class="p">~<span class="mx-note">tags isolate lanes</span></td><td class="p">~<span class="mx-note">global memory</span></td><td class="n">&ndash;</td><td class="n">&ndash;</td></tr>
-          <tr><td>Task checklists + dependency DAG</td><td class="y us">&#10003;</td><td class="y">&#10003;</td><td class="n">&ndash;</td><td class="p">~</td><td class="p">~<span class="mx-note">flat list</span></td></tr>
+          <tr><td>Task checklists + dependency graph</td><td class="y us">&#10003;</td><td class="y">&#10003;</td><td class="n">&ndash;</td><td class="p">~</td><td class="p">~<span class="mx-note">flat list</span></td></tr>
           <tr><td>Per-project time tracking</td><td class="y us">&#10003;</td><td class="n">&ndash;</td><td class="n">&ndash;</td><td class="p">~<span class="mx-note">cost only</span></td><td class="n">&ndash;</td></tr>
           <tr><td>Local analytics dashboard</td><td class="y us">&#10003;</td><td class="n">&ndash;</td><td class="p">~</td><td class="n">&ndash;</td><td class="n">&ndash;</td></tr>
-          <tr><td>Autonomous execution</td><td class="y us">&#10003;</td><td class="n">&ndash;</td><td class="n">&ndash;</td><td class="y">&#10003;</td><td class="y">&#10003;</td></tr>
           <tr><td>Whole project moves between tools</td><td class="y us">&#10003;<span class="mx-note">plan + tasks + progress</span></td><td class="p">~<span class="mx-note">tasks only, 13 IDEs</span></td><td class="p">~<span class="mx-note">memory only, 7+ agents</span></td><td class="n">&ndash;</td><td class="n">&ndash;</td></tr>
         </tbody>
       </table>
@@ -627,7 +624,7 @@ Adding a token bucket per API key</span>
     <div class="install-grid">
       <div class="card gb rv">
         <h3>Full install</h3>
-        <span class="what">plugin &middot; dashboard &middot; statusline &middot; auto &middot; lead</span>
+        <span class="what">plugin &middot; dashboard &middot; statusline &middot; lead</span>
         <div class="cmd glass"><span class="pr">$</span><code>uvx missioncache-install</code><button class="copy" data-copy="uvx missioncache-install">Copy</button></div>
         <p>Use <code>--all --yes</code> for a hands-off run. <code>pipx run missioncache-install</code> works too.</p>
         <p>Optional: <a href="docs/terminal-panels/">panels for iTerm2 or Windows Terminal</a> with <code>--iterm-panels</code> or <code>--wt-panels</code>.</p>
@@ -652,7 +649,7 @@ Adding a token bucket per API key</span>
       <details class="glass rv"><summary>What does the lead session actually do?</summary><p>It runs a brief across every project, then receives a one-line notice whenever another session changes a project. If you want, it refreshes the brief on a schedule you pick, and it stops at the end of the window you set (7 hours by default). It never starts that loop on its own. It needs Claude Code, because it relies on cross-session messaging.</p></details>
       <details class="glass rv"><summary>Can I run two sessions on the same project?</summary><p>Yes. Every write waits on the project's lock and lands in one piece, so two sessions never corrupt the context file or overwrite each other. When one session changes the project, the others are told. Each session keeps its own reasoning. The project files are what they share.</p></details>
       <details class="glass rv"><summary>Where does my data live?</summary><p>On your machine. Project files are plain markdown under <code>~/.missioncache/</code>, and the dashboard listens on <code>127.0.0.1</code> only. There is no account and no MissionCache server.</p></details>
-      <details class="glass rv"><summary>Which tools does it work with?</summary><p>Claude Code gets everything: the lead, hooks, dashboard, statusline and autonomous runs. Codex, OpenCode and VSCode Copilot Chat get the project files, the slash commands and every MCP tool. Start a project in one and pick it up in another.</p></details>
+      <details class="glass rv"><summary>Which tools does it work with?</summary><p>Claude Code gets everything: the lead, hooks, dashboard and statusline. Codex, OpenCode and VSCode Copilot Chat get the project files, the slash commands and every MCP tool. Start a project in one and pick it up in another.</p></details>
       <details class="glass rv"><summary>Isn't this just cross-agent memory like claude-mem?</summary><p>claude-mem recalls memories into whatever agent you are in. MissionCache moves the whole project: the plan you approved, the tasks with their progress, the decisions and gotchas, as files any MCP agent reads and writes. If you want long-lived memory across projects, claude-mem is genuinely good at that.</p></details>
       <details class="glass rv"><summary>Doesn't compaction already keep the context?</summary><p>It keeps a summary, and every summary drops details: an edge case, a constraint, a &ldquo;don&rsquo;t do X&rdquo;. Anthropic calls this <a href="https://claude.dev/blog/a-harness-for-every-task-dynamic-workflows-in-claude-code/">goal drift</a>. MissionCache keeps the plan, the decisions and the next step in files, so a session reloads them in full instead of trusting the summary.</p></details>
       <details class="glass rv"><summary>Does it work on Windows?</summary><p>Yes, on native Windows with no WSL. The hooks run, including the compaction snapshot, and the dashboard starts at logon. It needs Claude Code 2.1.139 or newer. A Windows CI job tests all of this on every push.</p></details>

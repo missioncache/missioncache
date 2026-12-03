@@ -14,7 +14,7 @@ You write a shared fact once, in the parent, and every lane reads it there.
 
 Two plain projects is the right answer more often than a fork. Fork only when the shared knowledge is real, large, and stable: the same architecture, access, environment facts and gotchas. Sharing a repo folder is not enough.
 
-A subtask is wrong when the lane needs its own task list. Two lanes in one tasks file give you one progress number that means nothing, one dashboard row and one clock for two efforts, and one `missioncache-auto` run that schedules both lanes together.
+A subtask is wrong when the lane needs its own task list. Two lanes in one tasks file give you one progress number that means nothing, and one dashboard row and one clock for two efforts.
 
 ## Make a fork
 

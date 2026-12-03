@@ -8,11 +8,11 @@ This document is the comprehensive reference for installing MissionCache. If you
 
 | Path | Best for | You get | You skip |
 |------|----------|---------|----------|
-| [`uvx missioncache-install`](#full-install-via-uvx-missioncache-install) | Most users | Plugin core + dashboard + MissionCache Auto CLI + statusline | - |
-| [Plugin-only (marketplace)](#plugin-only-install-via-marketplace) | Minimal footprint, teams that don't want local services | Plugin core (commands, MCP tools, hooks, rules) | Dashboard, MissionCache Auto, statusline |
+| [`uvx missioncache-install`](#full-install-via-uvx-missioncache-install) | Most users | Plugin core + dashboard + statusline | - |
+| [Plugin-only (marketplace)](#plugin-only-install-via-marketplace) | Minimal footprint, teams that don't want local services | Plugin core (commands, MCP tools, hooks, rules) | Dashboard, statusline |
 | [Manual / pip-only](#manual-install-no-installer) | Docker, CI, air-gapped environments, custom layouts, or embedding `missioncache-db` / `mcp-missioncache` in your own tooling | Full control over every step | `missioncache-install` convenience |
 
-All three paths can coexist. The plugin-only and `missioncache-install` paths both store state in `~/.claude/`, so you can start plugin-only and add the dashboard later by running `uvx missioncache-install --dashboard --statusline --missioncache-auto`.
+All three paths can coexist. The plugin-only and `missioncache-install` paths both store state in `~/.claude/`, so you can start plugin-only and add the dashboard later by running `uvx missioncache-install --dashboard --statusline`.
 
 ## Prerequisites
 
@@ -31,9 +31,9 @@ Required for the plugin core (adds MCP server and hooks):
   ```
   `pipx` works in place of `uvx` for running the installer (`pipx run missioncache-install`), but `uvx` is the path we test.
 
-Required only for the full install (dashboard, MissionCache Auto, statusline):
+Required only for the full install (dashboard, statusline):
 
-- The dashboard background service registers per platform: launchd on macOS, systemd user units on Linux (on systemd-less Linux such as default WSL, a shell-profile autostart block starts it on login instead), and a Task Scheduler ONLOGON task on native Windows (falling back to an HKCU Run-key entry when run without elevation). All of plugin, MissionCache Auto, dashboard, and statusline are supported on native Windows; the hooks require Claude Code 2.1.139+ (exec form).
+- The dashboard background service registers per platform: launchd on macOS, systemd user units on Linux (on systemd-less Linux such as default WSL, a shell-profile autostart block starts it on login instead), and a Task Scheduler ONLOGON task on native Windows (falling back to an HKCU Run-key entry when run without elevation). All of plugin, dashboard, and statusline are supported on native Windows; the hooks require Claude Code 2.1.139+ (exec form).
 
 On Windows, read [Windows: native or WSL2](#windows-native-or-wsl2) before installing - the two are separate installs that cannot see each other's projects, so it is a choice to make up front rather than after.
 
@@ -51,12 +51,11 @@ The interactive wizard asks which components to install (default is all) and run
 
 1. **Plugin core** - installs the Claude Code plugin. In the default PyPI mode this registers `missioncache/missioncache` as a marketplace and installs `missioncache@missioncache`. In `--local` mode (from a clone) it sets up a local marketplace at `~/.claude/plugins/local-marketplace/` and installs `missioncache@local` instead.
 2. **Dashboard** - pip-installs `missioncache-dashboard` (which pulls in `missioncache-db` as a dependency, giving your own tooling access to the task DB) and wires up a background service (launchd on macOS, systemd on Linux) via `missioncache-dashboard install-service`
-3. **MissionCache Auto CLI** - pip-installs `missioncache-auto` (also pulls in `missioncache-db` as a dependency)
-4. **Statusline** - wires `missioncache-statusline` (a console entry point shipped in `missioncache-dashboard`) into `~/.claude/settings.json`. A first install asks whether the statusline may use your Claude sign-in for a model's weekly limit and extra credits, and stores the answer before it wires anything. Selecting statusline without dashboard auto-adds dashboard, since that is where the entry point ships from.
-5. **Rules** - copies `rules/*.md` into `~/.claude/rules/` with an ownership marker so future updates can refresh them without overwriting user edits
-6. **User-level slash commands** - copies `user-commands/*.md` (`/whats-new`, `/optimize-prompt`) into `~/.claude/commands/`
+3. **Statusline** - wires `missioncache-statusline` (a console entry point shipped in `missioncache-dashboard`) into `~/.claude/settings.json`. A first install asks whether the statusline may use your Claude sign-in for a model's weekly limit and extra credits, and stores the answer before it wires anything. Selecting statusline without dashboard auto-adds dashboard, since that is where the entry point ships from.
+4. **Rules** - copies `rules/*.md` into `~/.claude/rules/` with an ownership marker so future updates can refresh them without overwriting user edits
+5. **User-level slash commands** - copies `user-commands/*.md` (`/whats-new`, `/optimize-prompt`) into `~/.claude/commands/`
 
-If you run a subset (no dashboard and no MissionCache Auto), `missioncache-db` is not installed. Install it standalone with `pip install missioncache-db` if you need the CLI.
+If you run a subset without the dashboard, `missioncache-db` is not installed. Install it standalone with `pip install missioncache-db` if you need the CLI.
 
 Flags for non-interactive use:
 
@@ -142,7 +141,7 @@ Everything else is unchanged from Linux, and your state lives in `~/.missioncach
 
 ## Plugin-only install (via marketplace)
 
-If you only need the plugin core (slash commands, MCP tools, hooks, rules) and don't want the dashboard, MissionCache Auto CLI, or statusline, install MissionCache as a pure Claude Code plugin.
+If you only need the plugin core (slash commands, MCP tools, hooks, rules) and don't want the dashboard or statusline, install MissionCache as a pure Claude Code plugin.
 
 In Claude Code:
 
@@ -155,9 +154,9 @@ Restart your Claude Code session. The MCP server and bundled `missioncache-db` a
 
 **What you get:** per-project plan/context/tasks files, `/missioncache:load` resume, time heartbeat tracking in `~/.missioncache/tasks.db`, every MCP tool, and all MissionCache rules.
 
-**What you give up:** local dashboard at `localhost:8787`, `missioncache-auto` CLI for parallel execution, rich statusline.
+**What you give up:** local dashboard at `localhost:8787`, rich statusline.
 
-You can always upgrade to the full install later by running `uvx missioncache-install --dashboard --statusline --missioncache-auto --yes`. In PyPI mode (the default when not running from a clone), the installer does not create a local marketplace, so your existing `missioncache@missioncache` install stays untouched.
+You can always upgrade to the full install later by running `uvx missioncache-install --dashboard --statusline --yes`. In PyPI mode (the default when not running from a clone), the installer does not create a local marketplace, so your existing `missioncache@missioncache` install stays untouched.
 
 ## Manual install (no installer)
 
@@ -167,7 +166,7 @@ For Docker, CI, air-gapped environments, if you want full control over every ste
 
 ```bash
 # Python packages (pick the ones you need)
-pip install missioncache-db missioncache-auto missioncache-dashboard mcp-missioncache
+pip install missioncache-db missioncache-dashboard mcp-missioncache
 
 # Claude Code plugin (do this inside Claude Code, not the shell)
 #   /plugin marketplace add missioncache/missioncache
@@ -198,7 +197,6 @@ cd missioncache
 
 # Editable Python packages
 pip install -e ./missioncache-db
-pip install -e ./missioncache-auto
 pip install -e ./missioncache-dashboard
 pip install -e ./mcp-server       # optional, only if embedding the MCP server directly
 
@@ -295,14 +293,6 @@ Should return `{"status":"ok"}`. If the service isn't running:
 - Linux: `systemctl --user start missioncache-dashboard`
 - Manual: `missioncache-dashboard serve`
 
-### missioncache-auto
-
-```bash
-missioncache-auto --help
-```
-
-Should print the CLI usage.
-
 ### Statusline
 
 ```bash
@@ -329,7 +319,9 @@ Re-run the installer to refresh every component to the latest published version:
 uvx missioncache-install --update
 ```
 
-This pulls the latest `missioncache-dashboard` and `missioncache-auto` from PyPI for the components you originally installed, restarts the dashboard service, and reinstalls the Claude Code plugin. The MCP server (`mcp-missioncache`) runs through `uvx --from ${CLAUDE_PLUGIN_ROOT}/mcp-server`, so it refreshes from whatever the plugin marketplace pulled in. Run `/plugin update missioncache@missioncache` in Claude Code (or `claude plugins install missioncache@local` for maintainers) if you want to force a plugin-cache refresh. Restart your Claude Code session to pick up the new plugin code. `missioncache-db` is a transitive dependency of `missioncache-dashboard` and `missioncache-auto`, so it refreshes alongside them.
+This pulls the latest `missioncache-dashboard` from PyPI for the components you originally installed, restarts the dashboard service, and reinstalls the Claude Code plugin. The MCP server (`mcp-missioncache`) runs through `uvx --from ${CLAUDE_PLUGIN_ROOT}/mcp-server`, so it refreshes from whatever the plugin marketplace pulled in. Run `/plugin update missioncache@missioncache` in Claude Code (or `claude plugins install missioncache@local` for maintainers) if you want to force a plugin-cache refresh. Restart your Claude Code session to pick up the new plugin code. `missioncache-db` is a transitive dependency of `missioncache-dashboard`, so it refreshes alongside it.
+
+`missioncache-auto` is no longer part of MissionCache. `--update`, `--uninstall --all` and an `--uninstall` list that names it remove a `missioncache-auto` that the installer state records as installed. Other runs leave it alone. If the uninstall fails, the record stays and the run exits 1, so the next `--update` tries again. A record of only a failed install attempt is dropped without uninstalling anything, since a copy installed later is the user's. A `--local` editable install is left in place, with a note that `pip uninstall missioncache-auto` removes it. `--missioncache-auto` and `--no-missioncache-auto` still parse, so old scripts keep working, but they only print a warning. For autonomous runs, use Claude Code's `/loop` or `/goal`.
 
 If the `uvx` cache is pinning you to an older `missioncache-install` itself, clear it with `uvx cache prune` or `uvx --refresh missioncache-install --update`.
 
@@ -376,7 +368,7 @@ claude plugins uninstall missioncache@local   # (or missioncache@missioncache)
 missioncache-dashboard uninstall-service      # or remove the plist/unit manually
 
 # Python packages
-pip uninstall missioncache-db missioncache-auto missioncache-dashboard mcp-missioncache missioncache-install
+pip uninstall missioncache-db missioncache-dashboard mcp-missioncache missioncache-install
 
 # Statusline wiring: remove the statusLine block from ~/.claude/settings.json
 

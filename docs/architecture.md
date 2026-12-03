@@ -6,23 +6,22 @@ If you are just looking to *use* MissionCache, start with the [README](../README
 
 ## Mental model
 
-MissionCache is not one program. It is nine components (the map below) that agree on two files and one database:
+MissionCache is not one program. It is ten components (the map below) that agree on two files and one database:
 
 - **Two files**: `~/.missioncache/<status>/<project>/<project>-tasks.md` and `<project>-context.md`. These are the human- and Claude-readable source of truth for what a project is doing.
 - **One database**: `~/.missioncache/tasks.db` (SQLite). This is the source of truth for cross-project metadata: which projects exist, when they were last worked on, how much time was spent, and which repository they belong to.
 
-Everything else is either a producer (hooks write heartbeats, MCP tools create files) or a consumer (the dashboard reads the DB, the statusline reads both DB and files, MissionCache Auto reads the tasks file and writes iteration logs). When you are trying to understand any component, ask: is it writing to the files, writing to the DB, or reading them?
+Everything else is either a producer (hooks write heartbeats, MCP tools create files) or a consumer (the dashboard reads the DB, the statusline reads both DB and files). When you are trying to understand any component, ask: is it writing to the files, writing to the DB, or reading them?
 
 ## Component map
 
 | Component | Directory | What it does | When it runs |
 |-----------|-----------|--------------|--------------|
-| MCP server | `mcp-server/` | Exposes 45 tools to Claude Code over stdio for managing projects, files, time, plans, and iteration logs | One subprocess per Claude Code session, started on demand via `uvx` |
-| missioncache-db | `missioncache-db/` | SQLite schema, data classes, and all direct DB operations. Every other component calls into this instead of opening the DB themselves | In-process library - embedded by MCP server, hooks, MissionCache Auto, and dashboard |
+| MCP server | `mcp-server/` | Exposes 41 tools to Claude Code over stdio for managing projects, files, time, and project-management items | One subprocess per Claude Code session, started on demand via `uvx` |
+| missioncache-db | `missioncache-db/` | SQLite schema, data classes, and all direct DB operations. Every other component calls into this instead of opening the DB themselves | In-process library - embedded by MCP server, hooks, and dashboard |
 | Hooks | `hooks/` | Short-lived Python scripts Claude Code invokes on session lifecycle events (prompt submitted, session started, context compacting, session stopped) | One shot per event. Seven hooks on five events, each with a timeout budget between 5 and 30 seconds, except SessionEnd, which gets 1.5 seconds by default |
 | Commands | `commands/` | Slash command markdown files that describe workflows to Claude. They do not run code - Claude reads them and decides which MCP tools to call | Parsed by Claude Code on plugin load, rendered when user types `/missioncache:<name>` |
-| missioncache-auto | `missioncache-auto/` | Standalone CLI that runs Claude in a loop over a task file, in either sequential or parallel-with-DAG mode | A long-running user-invoked process, one execution per `missioncache-auto <project>` call |
-| Dashboard | `missioncache-dashboard/` | FastAPI backend plus an HTML frontend (one page and a shared script) at `http://localhost:8787` for visualizing time, tasks, sessions, and MissionCache Auto runs | One persistent process, usually managed by launchd |
+| Dashboard | `missioncache-dashboard/` | FastAPI backend plus an HTML frontend (one page and a shared script) at `http://localhost:8787` for visualizing time, tasks, and sessions | One persistent process, usually managed by launchd |
 | iTerm2 panels | `missioncache-dashboard/missioncache_dashboard/iterm/`, with the HTTP side and pages in `panels/` | Optional macOS daemon, `missioncache-iterm`, installed with `--iterm-panels`. It serves the Recent Sessions and Saved Tabs panels on `127.0.0.1:8791`, registers them and three key-binding functions with iTerm2 over its Python API, and reads and writes the resume lists through missioncache-db | One persistent process under the `com.missioncache.iterm` LaunchAgent, restarted when iTerm2 reconnects |
 | Windows Terminal panels | `missioncache-dashboard/missioncache_dashboard/wt/`, with the HTTP side and pages in `panels/` | Optional Windows daemon, `missioncache-wt`, installed with `--wt-panels`. It reads Windows Terminal's tabs over UI Automation, joins each tab to its Claude Code session by title, serves the same two panels on `127.0.0.1:8791` with a page that shows both, and, when turned on, takes three keys through a keyboard hook | One persistent process started at logon by the `MissionCacheWtPanels` task or Run-key entry |
 | Statusline | `missioncache-dashboard/missioncache_dashboard/statusline.py` | Python script that produces a 6-7 line ANSI status block shown at the bottom of the Claude Code TUI. Shipped inside the `missioncache-dashboard` package and exposed via the `missioncache-statusline` console entry point | Invoked by Claude Code after every message, gets JSON on stdin, must be fast (sub-200ms target) |
@@ -35,7 +34,7 @@ Two files at `.claude-plugin/` wire the plugin into Claude Code: `plugin.json` r
 
 `missioncache-db` is the only place in the codebase that writes raw SQL. Everything else goes through its Python API. This is intentional - the schema has grown over time, there are triggers, and there is an invariant about where `claude_session_cache` lives (covered below) that you will violate the first time you try to open the DB directly from somewhere else.
 
-The package exposes a single `TaskDB` class that wraps a `sqlite3.Connection` with WAL mode enabled. You get it by calling `TaskDB()` (no arguments - it finds the DB at `~/.missioncache/tasks.db`). Every other component constructs its own instance; there is no global or singleton, because the consumers (hooks, MCP subprocess, MissionCache Auto, dashboard) are all different processes.
+The package exposes a single `TaskDB` class that wraps a `sqlite3.Connection` with WAL mode enabled. You get it by calling `TaskDB()` (no arguments - it finds the DB at `~/.missioncache/tasks.db`). Every other component constructs its own instance; there is no global or singleton, because the consumers (hooks, MCP subprocess, dashboard) are all different processes.
 
 The file is large, but the mental model is small:
 
@@ -72,9 +71,9 @@ All three hooks have a 5-second budget. If no task matches the current directory
 
 ### 3. Claude uses MCP tools
 
-When the user (or a slash command) asks Claude to do something that touches MissionCache state - "mark task 3 complete", "give me the current project status", "record an iteration" - Claude calls one of the `mcp__plugin_missioncache_pm__*` tools. Those tools live in the MCP server subprocess that was started by the plugin manifest.
+When the user (or a slash command) asks Claude to do something that touches MissionCache state - "mark task 3 complete", "give me the current project status", "add an action item" - Claude calls one of the `mcp__plugin_missioncache_pm__*` tools. Those tools live in the MCP server subprocess that was started by the plugin manifest.
 
-The MCP server is stdio-based and very thin. `mcp-server/src/mcp_missioncache/server.py` is a short file: it imports seven tool modules (`tools_tasks`, `tools_docs`, `tools_tracking`, `tools_iteration`, `tools_planning`, `tools_active`, `tools_pm`), each of which registers its tools against a shared `FastMCP` instance from `app.py`. Every tool:
+The MCP server is stdio-based and very thin. `mcp-server/src/mcp_missioncache/server.py` is a short file: it imports five tool modules (`tools_tasks`, `tools_docs`, `tools_tracking`, `tools_active`, `tools_pm`), each of which registers its tools against a shared `FastMCP` instance from `app.py`. Every tool:
 
 1. Opens a `TaskDB` via a lazy `get_db()` helper.
 2. Calls a handful of `TaskDB` methods.
@@ -145,8 +144,8 @@ The canonical tables are all defined in `missioncache-db/missioncache_db/__init_
 | `heartbeats` | WakaTime-style activity pings, one per non-skipped user prompt | `task_id`, `timestamp`, `session_id`, `processed` |
 | `sessions` | Aggregated work sessions, computed from heartbeats by `process_heartbeats()` | `task_id`, `session_id`, `start_time`, `end_time`, `duration_seconds`, `heartbeat_count` |
 | `config` | Key-value settings (idle timeout, assumed work seconds, prune threshold, tag keywords) | `key`, `value` |
-| `auto_executions` | One row per `missioncache-auto` run | `task_id`, `started_at`, `completed_at`, `status`, `mode`, `worker_count`, `total_subtasks`, `completed_subtasks`, `failed_subtasks` |
-| `auto_execution_logs` | Streaming log lines from MissionCache Auto workers | `execution_id`, `worker_id`, `subtask_id`, `level`, `message`, `timestamp` |
+| `auto_executions` | Legacy. Runs of the removed `missioncache-auto`. Nothing writes here any more. Kept so older versions that query it keep working, and dropped in a later release | `task_id`, `started_at`, `completed_at`, `status`, `mode`, `worker_count`, `total_subtasks`, `completed_subtasks`, `failed_subtasks` |
+| `auto_execution_logs` | Legacy, like `auto_executions`. Log lines from the removed `missioncache-auto` workers | `execution_id`, `worker_id`, `subtask_id`, `level`, `message`, `timestamp` |
 | `resume_sessions` | One row per Claude Code session for the resume lists, written by the hooks (`missioncache_db/resume_sessions.py`). Its DDL is `RESUME_SESSIONS_SCHEMA`, kept apart so a hook can create it on a short-timeout connection | `session_id`, `cwd`, `transcript_path`, `project_name`, `auto_name`, `custom_name`, `saved`, `pinned`, `last_seen_at`, `closed_at` |
 
 Triggers keep `updated_at` fresh on every row update and set `completed_at`/`archived_at` when `status` transitions into the corresponding state. The `tasks` table has a `UNIQUE(repo_id, full_path)` constraint that matters during scan - rescanning the same repo should not produce duplicate rows.
@@ -186,12 +185,7 @@ Projects have their own directory on disk under `~/.missioncache/`:
 │       ├── <project-name>-plan.md       # Optional: implementation plan
 │       ├── <project-name>-context.md    # Key decisions, gotchas, waiting-on, next steps
 │       ├── <project-name>-journal.md    # Recent Changes overflow (oldest first), auto-managed by the 12-entry cap
-│       ├── <project-name>-tasks.md      # Checkboxes - source of truth for progress
-│       ├── <project-name>-auto-log.md   # Written by missioncache-auto during runs (optional)
-│       └── prompts/                     # Optional: optimized per-subtask prompts
-│           ├── README.md
-│           ├── task-01-prompt.md
-│           └── ...
+│       └── <project-name>-tasks.md      # Checkboxes - source of truth for progress
 └── completed/
     └── <project-name>/                  # Same layout, moved on /missioncache:done
 ```
@@ -225,8 +219,6 @@ It is easy to get confused about what is running where, because MissionCache has
 | Windows Terminal panels (optional) | Long-running | From logon, showing no tabs while Windows Terminal is closed | The `MissionCacheWtPanels` task or Run-key entry |
 | MCP server | Stdio subprocess | One per Claude Code session | Claude Code on plugin load |
 | Hooks (`session_start`, `pre_compact`, `stop`, `activity_tracker`, `task_tracker`, `session_title`) | Short-lived one-shot | Single event | Claude Code hook events |
-| missioncache-auto | User-invoked CLI | Until task complete or failed | Manual `missioncache-auto <project>` |
-| missioncache-auto workers | Subprocesses of missioncache-auto | One per subtask in parallel mode | `parallel.py` |
 | Statusline | Very short-lived | ~50-200ms per invocation | Claude Code after every message |
 | Editor extension | Runs inside the VS Code extension host, spawns `missioncache-db` per refresh | While the editor is open | File watcher on `~/.missioncache/**/*.md`, window focus, manual refresh |
 
@@ -241,7 +233,7 @@ This shape was a deliberate choice. It makes the system easy to reason about and
 
 ## Extension points
 
-Here is how to do the six most common things you might want to extend MissionCache to do.
+Here is how to do the five most common things you might want to extend MissionCache to do.
 
 ### 1. Add a new MCP tool
 
@@ -250,8 +242,6 @@ Pick the tool module that matches your use case:
 - Task lifecycle (create, list, complete, reopen, update): `tools_tasks.py`
 - MissionCache file operations (create files, update context, mark tasks complete in the markdown, get progress): `tools_docs.py`
 - Time tracking (heartbeats, sessions, repos): `tools_tracking.py`
-- MissionCache Auto iteration logging: `tools_iteration.py`
-- Multi-agent planning: `tools_planning.py`
 - Active-task pointer for the statusline: `tools_active.py`
 - Action items, stakeholders, tickets, due dates, the cross-project portfolio, and the event log reader: `tools_pm.py`
 
@@ -340,19 +330,7 @@ State what done looks like and the criteria that matter, then name the MCP tools
 
 Reinstall the plugin (or use `/reload-plugins` for command-only changes) to pick up new commands.
 
-### 4. Add a new missioncache-auto mode or worker behavior
-
-missioncache-auto is structured around three files you will probably want to touch:
-
-- `missioncache-auto/missioncache_auto/dag.py` - builds the dependency graph from prompt frontmatter. Touch this if you are changing how subtasks discover their dependencies.
-- `missioncache-auto/missioncache_auto/sequential.py` or `parallel.py` - the two execution strategies. They share `worker.py` for the actual Claude subprocess spawning.
-- `missioncache-auto/missioncache_auto/worker.py` - what a single iteration does: load task file, spawn Claude, parse learning tags from the response, decide if the task is done, update state.
-
-If you add a new mode (say, a "review mode" that spawns a code reviewer after every task), put the top-level orchestration in a new module parallel to `sequential.py` and `parallel.py`, and route to it from `cli.py`. Do not fork worker.py unless you have a very good reason - the completion-detection logic (`<what_worked>`, `<promise>COMPLETE</promise>`) is subtle and worth sharing.
-
-`db_logger.py` is what writes to `auto_executions` and `auto_execution_logs`. If your new mode needs to be visible in the dashboard, log through it.
-
-### 5. Customize the statusline
+### 4. Customize the statusline
 
 `missioncache-dashboard/missioncache_dashboard/statusline.py` is a single file because it is performance-sensitive - every import costs milliseconds at the bottom of every Claude message. It ships inside the `missioncache-dashboard` pip package and is exposed as the `missioncache-statusline` console entry point. The layout is:
 
@@ -367,7 +345,7 @@ The statusline has its own environment-variable-based configuration (search for 
 
 Do not add dependencies. The statusline uses stdlib only because installing packages into the wrong Python would silently break it for every user. If you absolutely need a third-party library, wire it up via `missioncache-db` or `analytics_db.py` instead and call that.
 
-### 6. Run the dashboard somewhere non-default
+### 5. Run the dashboard somewhere non-default
 
 The dashboard reads from `~/.missioncache/tasks.db` and `~/.missioncache/tasks.duckdb` and listens on port 8787 by default. To change:
 
@@ -387,7 +365,7 @@ These are the things that will trip you up if you are new to the codebase, colle
 - **Hook failures must be silent.** Any exception in any hook will be swallowed by a top-level `try/except` and printed to stderr. This is intentional - a broken hook should never block Claude Code from working. If your new hook throws uncaught exceptions, Claude Code will still keep running, but you will never know the hook is broken.
 - **MCP tool docstrings are the tool description.** They are not optional. Claude reads them to decide when to call the tool.
 - **`projects/<session-id>.json` is the only path that routes automatic heartbeats to a task when `cwd` is outside `~/.missioncache/active/<task>/`.** `session_start.py` is its sole writer, and it only writes it when it resolves a task at `SessionStart`. If a user loads a project mid-session via `/missioncache:load` in a session that did not resolve at start, subsequent `UserPromptSubmit` heartbeats will not attribute to the new task (cwd pattern matching will not help, and this file will not exist). `/missioncache:load` masks this by recording an explicit initial heartbeat, but that covers only the one call. If you add a new "load project mid-session" command, write this file yourself or accept the tracking gap.
-- **`process_heartbeats()` drains unprocessed heartbeats into aggregated sessions in a single pass.** Each row is aggregated exactly once and then marked `processed=1`, so calling it twice is safe (the second call is a no-op). Calling it zero times means newly accumulated time will not appear in the dashboard until `PreCompact` fires. missioncache-auto and some MCP tools invoke it manually to keep the dashboard fresh.
+- **`process_heartbeats()` drains unprocessed heartbeats into aggregated sessions in a single pass.** Each row is aggregated exactly once and then marked `processed=1`, so calling it twice is safe (the second call is a no-op). Calling it zero times means newly accumulated time will not appear in the dashboard until `PreCompact` fires. Some MCP tools invoke it manually to keep the dashboard fresh.
 - **Repo ID resolution is order-dependent in `scan_repos()`.** If you call `create_missioncache_files` with a brand-new repo path, the same call will register the repo and may assign the task's `repo_id` to the wrong row if there are unresolved ambiguities. This has been fixed multiple times; if you are touching that path, re-test the "brand new repo with existing tasks" case manually.
 - **The dashboard's `_get_jsonl_task_times()` joins by `cwd = repo.path`.** Multiple tasks sharing a repo all draw from the same JSONL pool, and the only disambiguator is `c.date >= DATE(t.created_at)`. Overlapping tasks on the same repo can therefore double-count - known limitation.
 - **`_effective_time(task_id, heartbeat, jsonl) = max(heartbeat, jsonl)` is applied in `/api/tasks/active`, `/api/tasks/completed`, and `/api/task/<id>`.** Dashboard-reported times are merged MissionCache+Claude-JSONL, not pure heartbeats. If you are debugging a time discrepancy between missioncache-db and the dashboard, this is almost always why.
@@ -400,7 +378,6 @@ This doc is the foundation; the other component docs assume you have read it.
 
 - [`internals/dashboard.md`](./internals/dashboard.md) - dashboard screens, API endpoints, sync, customization.
 - [`internals/forks.md`](./internals/forks.md) - when to fork, the shared context layer, the `Fork of:` header, parallel-session freshness.
-- [`internals/missioncache-auto.md`](./internals/missioncache-auto.md) - sequential vs parallel, DAG resolution, learning tags, worker model.
 - [`mcp-tools.md`](./mcp-tools.md) - full MCP tool reference with parameters and return shapes.
 - [`internals/statusline.md`](./internals/statusline.md) - statusline layout, configuration, icons.
 - [`hooks.md`](./hooks.md) - hook event reference, state files, adding new hooks.

@@ -14,7 +14,7 @@ This opens a private channel between you and the maintainer. You will get an ack
 
 MissionCache is a Claude Code plugin built on top of the MCP protocol. In-scope reports include:
 
-- Issues in missioncache's own code: plugin core, `missioncache-db`, `missioncache-auto`, the dashboard backend, hooks, statusline.
+- Issues in missioncache's own code: plugin core, `missioncache-db`, the dashboard backend, hooks, statusline.
 - Issues in missioncache's install or setup flow: the `missioncache-install` package, rule-file installation, database initialization.
 - Issues in how missioncache handles user data: tasks, heartbeats, missioncache files, the SQLite and DuckDB stores under `~/.claude/`.
 

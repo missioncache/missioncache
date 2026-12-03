@@ -5,8 +5,7 @@
 - **MCP Server**: Primary interface (`mcp-server/src/mcp_missioncache/`)
 - **Database**: `missioncache-db/` package (SQLite at `~/.missioncache/tasks.db`)
 - **Hooks**: Auto-save on compaction, detect active project on start
-- **Commands**: Slash commands (`/missioncache:new`, `/missioncache:fork`, `/missioncache:load`, `/missioncache:save`, `/missioncache:done`, `/missioncache:prompts`, `/missioncache:mode`, `/missioncache:brief`, `/missioncache:lead`, `/missioncache:unlead`, `/missioncache:relay`, `/missioncache:rename`)
-- **MissionCache Auto**: Autonomous execution CLI (`missioncache-auto/`)
+- **Commands**: Slash commands (`/missioncache:new`, `/missioncache:fork`, `/missioncache:load`, `/missioncache:save`, `/missioncache:done`, `/missioncache:brief`, `/missioncache:lead`, `/missioncache:unlead`, `/missioncache:relay`, `/missioncache:rename`)
 - **MissionCache Dashboard**: Web UI at localhost:8787 (`missioncache-dashboard/`)
 - **Statusline**: Optional terminal status display (bundled in `missioncache-dashboard/missioncache_dashboard/statusline.py`, installed via the `missioncache-statusline` pip entry point)
 - **Rules** (`rules/`): Claude behavioral guidance symlinked into `~/.claude/rules/` by the installer
@@ -18,19 +17,15 @@
 | `mcp-server/src/mcp_missioncache/server.py` | MCP entry point, registers all tools |
 | `mcp-server/src/mcp_missioncache/db.py` | missioncache_db wrapper |
 | `mcp-server/src/mcp_missioncache/project_files.py` | File operations (create, update, parse) |
-| `mcp-server/src/mcp_missioncache/iteration_log.py` | Autonomous loop logging |
 | `mcp-server/src/mcp_missioncache/models.py` | Pydantic response models |
 | `mcp-server/src/mcp_missioncache/errors.py` | MissionCacheError, MissionCacheFileNotFoundError |
 | `mcp-server/src/mcp_missioncache/config.py` | Configuration via MISSIONCACHE_ env vars |
 | `mcp-server/src/mcp_missioncache/tools_tasks.py` | Task lifecycle tools |
 | `mcp-server/src/mcp_missioncache/tools_docs.py` | Documentation tools |
 | `mcp-server/src/mcp_missioncache/tools_tracking.py` | Time tracking tools |
-| `mcp-server/src/mcp_missioncache/tools_iteration.py` | Iteration logging tools |
-| `mcp-server/src/mcp_missioncache/tools_planning.py` | Planning tools |
 | `mcp-server/src/mcp_missioncache/tools_pm.py` | PM tools: action items, stakeholders, tickets, due dates |
 | `missioncache-db/missioncache_db/__init__.py` | Core database layer |
 | `missioncache-db/missioncache_db/pm_items.py` | PM layer: CRUD + context-file mirror render (single write path for MCP/dashboard/CLI) |
-| `missioncache-auto/missioncache_auto/cli.py` | MissionCache Auto CLI entry point |
 | `missioncache-dashboard/missioncache_dashboard/server.py` | FastAPI dashboard backend |
 | `hooks/hooks.json` | Hook definitions |
 | `hooks/session_start.py` | SessionStart hook |
@@ -119,8 +114,6 @@ missioncache-db provides the `TaskDB` class with these key tables:
 - `tasks` - Projects (name, status, jira_key, tags)
 - `heartbeats` - WakaTime-style activity records
 - `sessions` - Aggregated work sessions
-- `auto_executions` - MissionCache Auto run records
-- `auto_execution_logs` - Execution streaming logs
 - `resume_sessions` - One row per Claude Code session for the resume lists (Saved / Closed)
 
 ## Dashboard Dual-DB Pattern
@@ -132,7 +125,7 @@ missioncache-db provides the `TaskDB` class with these key tables:
 ## Testing
 
 ```bash
-# Run a package's tests against the repo source (db, dashboard, auto, hooks)
+# Run a package's tests against the repo source (db, dashboard, hooks)
 PYTHONPATH=missioncache-db:missioncache-dashboard python3.11 -m pytest missioncache-dashboard/tests -q
 # mcp-server tests need an env where mcp>=2 resolves, not a Python pinned to mcp 1.x
 
@@ -144,16 +137,13 @@ uvx --from . python -c "from mcp_missioncache.server import mcp; print('OK')"
 
 # Run dashboard locally (via the pip-installed entry point)
 missioncache-dashboard serve
-
-# Test missioncache-auto
-missioncache-auto my-project --dry-run
 ```
 
 ## Installation
 
 Two paths depending on context:
 
-**Public user install** (plugin core + dashboard + missioncache-auto + statusline, via PyPI):
+**Public user install** (plugin core + dashboard + statusline, via PyPI):
 ```bash
 uvx missioncache-install
 # or
@@ -170,7 +160,6 @@ uvx missioncache-install --local
 Or manually, without `missioncache-install`:
 ```bash
 pip install -e ./missioncache-db
-pip install -e ./missioncache-auto
 pip install -e ./missioncache-dashboard
 claude plugins install missioncache@local
 ```

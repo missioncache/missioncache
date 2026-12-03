@@ -12,7 +12,7 @@ No `uvx`? Install uv with `curl -LsSf https://astral.sh/uv/install.sh | sh`, or 
 
 | Install | You get | Pick it when |
 |---|---|---|
-| **Full** (`uvx missioncache-install`) | The Claude Code plugin, the [dashboard](dashboard.md), `missioncache-auto`, the statusline, the rules, and the `missioncache-db` CLI | You want everything. Most people. |
+| **Full** (`uvx missioncache-install`) | The Claude Code plugin, the [dashboard](dashboard.md), the statusline, the rules, and the `missioncache-db` CLI | You want everything. Most people. |
 | **Plugin only** (from Claude Code) | Slash commands, MCP tools, hooks and rules | You do not want local services running. |
 
 You can start with the plugin and add the rest later. To wire every piece by hand (Docker, CI, no installer), see the link under More.
@@ -31,7 +31,7 @@ uvx missioncache-install --all --yes --no-statusline  # everything but the statu
 | Flag | What it does |
 |---|---|
 | `--all` | Install every part without the wizard. |
-| `--plugin`, `--dashboard`, `--missioncache-auto`, `--statusline`, `--rules`, `--user-commands`, `--missioncache-db`, `--codex`, `--opencode`, `--vscode` | Install only the parts you name. |
+| `--plugin`, `--dashboard`, `--statusline`, `--rules`, `--user-commands`, `--missioncache-db`, `--codex`, `--opencode`, `--vscode` | Install only the parts you name. |
 | `--no-<part>` | Leave a part out. Works only together with `--all` or with named parts. |
 | `--iterm-panels` | Add the [iTerm2 panels](terminal-panels.md) (macOS). Not part of `--all`. |
 | `--wt-panels` | Add the [Windows Terminal panels](terminal-panels.md) (Windows). Not part of `--all`. |
@@ -56,10 +56,10 @@ In Claude Code:
 
 Restart the session. There is nothing to `pip install`. The first MCP call is slower while `uvx` builds the server.
 
-To add the dashboard, `missioncache-auto` and the statusline later:
+To add the dashboard and the statusline later:
 
 ```bash
-uvx missioncache-install --dashboard --statusline --missioncache-auto --yes
+uvx missioncache-install --dashboard --statusline --yes
 ```
 
 ## Other tools (Codex, OpenCode, VSCode)
@@ -106,6 +106,8 @@ uvx --refresh missioncache-install --update
 
 This updates the parts you installed, including the Codex, OpenCode and VSCode commands. `--refresh` stops `uvx` from running an old copy of the installer. Restart Claude Code afterwards.
 
+If the installer once installed `missioncache-auto`, the update removes it. For autonomous runs, use Claude Code's `/loop` or `/goal`.
+
 **Plugin only:** in Claude Code, run `/plugin update missioncache@missioncache`, then restart the session.
 
 ## Verify it works
@@ -116,7 +118,6 @@ This updates the parts you installed, including the Codex, OpenCode and VSCode c
 | CLI | `missioncache-db list-active` | Your projects, or nothing yet. |
 | Dashboard | `curl -s http://localhost:8787/health` | `"status": "healthy"` |
 | Dashboard service | `missioncache-dashboard status` | Installed and running. |
-| Auto | `missioncache-auto --help` | The usage text. |
 | Statusline | `which missioncache-statusline` | A path. |
 
 ## Uninstall

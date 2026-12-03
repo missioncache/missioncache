@@ -8,6 +8,10 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- missioncache-auto is removed, with the dashboard's Auto view, and `--update` uninstalls it. For autonomous runs, use Claude Code's `/loop` or `/goal`. (missioncache-install, missioncache-dashboard, missioncache-db)
+- `/missioncache:prompts` and `/missioncache:mode` are removed. Updating Codex, OpenCode or VSCode also deletes their copies. (plugin, missioncache-install)
+- The planning and iteration-log MCP tools are removed. (mcp-missioncache, missioncache-db)
+- The Structure tab shows each task's status and dependencies, without the Mode and Prompt columns. (missioncache-dashboard)
 - The statusline's Context cell is green while there is room, then yellow and orange as it fills, instead of gray. (missioncache-dashboard)
 - A running session no longer reads as closed when the dashboard runs in another time zone or language than the terminal. (missioncache-db, plugin)
 - The installer warns when more than one missioncache-statusline is on your PATH, and names the one Claude Code runs. (missioncache-install)

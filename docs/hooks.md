@@ -54,7 +54,7 @@ Seven hooks, five events: `UserPromptSubmit` runs *three* scripts (activity_trac
 | `Stop` | `stop.py` | 10s | If files were edited during the session, remind the user to run `/missioncache:save` |
 | `SessionEnd` | `session_end.py` | 1.5s by default, shared by every SessionEnd hook (the user can raise it with `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS`, a plugin cannot) | Close the session's entry in the resume lists, into Saved or Closed |
 
-`session_start.py` and `session_title.py` also record the session as seen in the resume lists (`missioncache_db.resume_sessions`), on every start and every prompt. Sessions MissionCache Auto starts are skipped.
+`session_start.py` and `session_title.py` also record the session as seen in the resume lists (`missioncache_db.resume_sessions`), on every start and every prompt. Sessions started by the retired `missioncache-auto` are skipped (see [the `MISSIONCACHE_AUTO_MODE` signal](#the-missioncache_auto_mode-signal)).
 
 ### The bootstrap pattern
 
@@ -117,7 +117,7 @@ subprocess.run(
 )
 ```
 
-This is *deliberate* and was reverted to once, during an earlier refactor that tried to inline the heartbeat recording. The problem: `record_heartbeat_auto` has to acquire a SQLite write lock on `tasks.db`, and under contention (concurrent writers from other Claude sessions, MissionCache Auto, the dashboard's sync loop), a single heartbeat call can block for up to 5 seconds waiting on `busy_timeout=5000`. The UserPromptSubmit hook has a 5-second timeout of its own, so an in-process call could eat the entire budget and miss other hooks, or worse, delay the actual prompt submission.
+This is *deliberate* and was reverted to once, during an earlier refactor that tried to inline the heartbeat recording. The problem: `record_heartbeat_auto` has to acquire a SQLite write lock on `tasks.db`, and under contention (concurrent writers from other Claude sessions, the dashboard's sync loop), a single heartbeat call can block for up to 5 seconds waiting on `busy_timeout=5000`. The UserPromptSubmit hook has a 5-second timeout of its own, so an in-process call could eat the entire budget and miss other hooks, or worse, delay the actual prompt submission.
 
 The subprocess form solves this by imposing a hard 2-second wall on the child process. If the SQLite lock does not resolve in 2 seconds, the subprocess is killed via `subprocess.TimeoutExpired`, the exception is swallowed, and the hook returns immediately. Worst case: one heartbeat is lost. The time budget of the parent hook is unaffected.
 
@@ -300,13 +300,7 @@ The MissionCache Dashboard exposes these endpoints:
 
 ## The `MISSIONCACHE_AUTO_MODE` signal
 
-When MissionCache Auto spawns Claude CLI subprocesses, it sets `MISSIONCACHE_AUTO_MODE=1` in the child environment. Hooks do not currently read this variable *themselves*, but it is the signal that various user-level behaviors check to differentiate autonomous runs from interactive ones. For example:
-
-- `~/.claude/hooks/permission-whitelist.sh` auto-approves `ExitPlanMode` transitions when `MISSIONCACHE_AUTO_MODE=1`, because autonomous runs should not block on plan approval.
-- Slash commands and skills may skip clarification questions when the variable is set.
-- The resume lists skip the session: `resume_sessions.hook_record` writes nothing, so headless iterations never fill Closed.
-
-The variable is not magic - it is a plain environment variable - but it is the contract between MissionCache Auto and the rest of the plugin ecosystem. If you want your own hook or skill to behave differently under autonomous execution, check `os.environ.get("MISSIONCACHE_AUTO_MODE") == "1"`. If you are writing a new MissionCache Auto mode, set the variable in the child environment and let downstream consumers opt in.
+The retired `missioncache-auto` CLI set `MISSIONCACHE_AUTO_MODE=1` in the environment of the Claude sessions it started. When the variable is set, the resume lists skip the session: `resume_sessions.hook_record` writes nothing, so headless runs never fill Closed. The last `missioncache-auto` release can still be installed, which is why the check stays.
 
 ## Adding a new hook
 
@@ -419,6 +413,5 @@ Watch for import errors or exceptions. (On macOS/Linux a plain `echo '{}' | pyth
 
 - [`architecture.md`](./architecture.md) - for the shared context on `hooks-state.db`, `tasks.db`, and how the pieces fit together.
 - [`internals/dashboard.md`](./internals/dashboard.md) - for the HTTP hook endpoints and how they overlap with the plugin-registered path.
-- [`internals/missioncache-auto.md`](./internals/missioncache-auto.md) - for the `MISSIONCACHE_AUTO_MODE` signal and how autonomous runs interact with hooks.
 - `hooks/hooks.json` - the source-of-truth registry.
 - `hooks/*.py` - the scripts themselves. Each is short (under 250 lines) and standalone.

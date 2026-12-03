@@ -2,7 +2,7 @@
 
 For maintainers. The user guide is [../dashboard.md](../dashboard.md).
 
-This document covers the MissionCache Dashboard: a FastAPI backend plus a single-file HTML frontend that runs at `http://localhost:8787` and visualizes everything MissionCache knows about your projects, your time, and any MissionCache Auto runs in progress.
+This document covers the MissionCache Dashboard: a FastAPI backend plus a single-file HTML frontend that runs at `http://localhost:8787` and visualizes everything MissionCache knows about your projects, your time, and your Claude Code sessions.
 
 It assumes you have read [`architecture.md`](../architecture.md) for the shared vocabulary (dual-DB pattern, heartbeats, sessions, `claude_session_cache`, `full_path`, MissionCache file layout). If a term in this doc is not defined here, it is defined there.
 
@@ -15,10 +15,9 @@ The frontend's top-level views, all hash-routed:
 | Hash | View | What it shows |
 |------|------|---------------|
 | `#attention` (default) | Attention | Where attention is owed, across projects: what you owe, who owes you what, and every project with something outstanding. [Detailed below](#attention-view). `#today` redirects here. |
-| `#projects` | Projects | Active and completed projects in two tables (with due dates, action-item badges, and at-risk dots), with click-through to the project page |
+| `#projects` | Projects | Active and completed projects in two tables (with due dates, action-item badges, and at-risk dots), with click-through to the project page. `#auto`, the view of the removed `missioncache-auto`, redirects here. |
 | `#project/<name>[?tid=<task id>]` | Project page | Full page per project: Overview (description, Definition of Done, due date, stakeholders, tickets) and Action Items tabs, plus Tasks/Structure/Context/Plan/Updates. `tid` is optional and only disambiguates duplicate project names (a fork and its parent, or a stale row left by a rename); without it the name resolves to whichever task sorts first, which is the pre-`tid` behaviour every older link still gets. |
 | `#activity` | Activity | Today's time and LOC stats, hourly timeline, and a multi-week activity history with heatmap, trends, and top projects |
-| `#auto` | Auto | Live graph of active MissionCache Auto executions (DAG visualization, worker status, per-task state) |
 | `#sessions` | Sessions | The resume lists: closed Claude Code sessions in Saved and Closed, each with a copyable resume command. [Detailed below](#sessions-view). |
 
 All data is fetched lazily on first view switch and cached in-browser for the remainder of the session (a refresh button on each card forces a re-fetch).
@@ -44,7 +43,7 @@ Clicking a row opens the project page (`#project/<name>`). Beyond Overview and A
 - **Tasks** - rendered markdown of `<project>-tasks.md`, with the checklist styled as aligned checkboxes.
 - **Context** - rendered markdown of `<project>-context.md`, including the "Next Steps" and "Recent Changes" sections.
 - **Plan** - rendered markdown of `<project>-plan.md` if it exists, empty otherwise.
-- **Structure** - a D3.js graph visualization of per-task modes (interactive vs auto) and their dependencies, with a zoomable viewport. Only meaningful if `/missioncache:mode` has been run on the project.
+- **Structure** - a table of the numbered tasks in `<project>-tasks.md`, each with a status (Done, Blocked by #N, Ready), plus a D3.js dependency graph with a zoomable viewport whenever any task has a dependency, which the default chain makes the usual case. A task depends on the one before it (N waits for N-1, 1.2 waits for 1.1) unless it carries explicit dependencies. The only syntax for those is the legacy `[auto:depends=1,3]` marker from the retired `missioncache-auto`, which older tasks files may still carry: the marker is hidden from the title and its `depends` list replaces the default chain for that task. Bare `[auto]` and `[inter]` markers are hidden from the title too. Unnumbered checklist items are counted but left out of the table and the graph.
 
 Those tabs are driven by `GET /api/task/{id}/files` (for markdown content) and `GET /api/task/{id}/structure` (for the graph). Both re-parse the MissionCache files on the server side on every request - there is no caching of file contents, only of the DuckDB row, so edits outside the dashboard show up the next time the page is opened.
 
@@ -82,14 +81,6 @@ The Activity view surfaces both, separately where it matters and merged where th
 - **History source toggle** - the "All / Tracked Only" switch at the top of the history card toggles between showing merged MissionCache+Claude time (the default) and MissionCache-only time. Useful when you want to see "how much did I spend on tracked projects this week" without Claude-only noise.
 
 Date navigation at the top of the view lets you browse any past day via `GET /api/stats/day?date=YYYY-MM-DD`, which returns the same shape as `/api/stats/today`.
-
-### Auto view
-
-The Auto view lists active MissionCache Auto executions across all tracked repos and renders a D3 graph of each one's task DAG. Each task node is color-coded by state (pending, in_progress, completed, failed), dependencies are drawn as arrows, and a side panel shows per-worker status.
-
-This view is driven by `GET /api/auto/projects` (list with per-project task graphs parsed live from each project's `-tasks.md` and `prompts/` directory) and `GET /api/auto/executions` / `GET /api/auto/executions/{task_id}` (historical execution records from the `auto_executions` SQLite table).
-
-DAG state (task status, worker assignments, progress counts) is fetched on tab open and does not auto-refresh - reopen the tab or click the execution to get fresh state. The per-execution *log output* panel is different: once you open an execution's detail view, it subscribes to `GET /api/auto/output/{execution_id}/stream` (SSE) and new log lines appear as they are written.
 
 ### Sessions view
 
@@ -211,9 +202,8 @@ Every dashboard endpoint lives in `missioncache-dashboard/missioncache_dashboard
 | POST / DELETE | `/api/tasks/{id}/tickets[/{label}]` | Upsert / remove a ticket reference (label + url contract). |
 | PUT | `/api/tasks/{id}/due-date` | Set or clear (null/"none") the project due date. |
 
-| GET | `/api/task/{id}/structure` | Per-task mode assignments (interactive/auto) + dependency adjacency for the Structure tab graph. |
+| GET | `/api/task/{id}/structure` | Numbered tasks with completion, blocking state and dependencies, plus completed, total and unnumbered counts, for the Structure tab. |
 | GET | `/api/task/{id}/updates` | Append-only `task_updates` rows for non-coding tasks. |
-| GET | `/api/task/{id}/prompt/{subtask_id}` | Contents of a specific `prompts/task-NN-prompt.md` file. |
 | GET | `/api/repos` | Tracked repositories with their metadata. |
 | POST | `/api/tasks/{id}/rename` | Rename a project. Body `{"new_name": "..."}`; delegates to missioncache-db's `rename_task` and resyncs DuckDB. |
 | PUT | `/api/tasks/{id}/category` | Set or clear a project's category. Body `{"category": "ui"}` or `{"category": null}`; validated server-side against `CATEGORIES` plus custom categories, resyncs DuckDB. |
@@ -280,10 +270,7 @@ The `/api/tasks/active` response shape is the largest; the relevant fields are:
       "completion_pct": 48,
       "completed_count": 19,
       "total_count": 39,
-      "project_mode": "interactive",
       "task_modes": [...],
-      "auto_count": 0,
-      "inter_count": 39,
       "subtasks": [],
       "subtask_count": 0,
       "combined_time_seconds": 480,
@@ -296,7 +283,7 @@ The `/api/tasks/active` response shape is the largest; the relevant fields are:
 }
 ```
 
-`completion_pct`, `completed_count`, `total_count`, `remaining_summary`, `project_mode`, and `task_modes` all come from parsing `<project>-tasks.md` live on the server side. The other fields come from DuckDB.
+`completion_pct`, `completed_count`, `total_count`, `remaining_summary`, and `task_modes` all come from parsing `<project>-tasks.md` live on the server side. The other fields come from DuckDB.
 
 ### Activity and stats
 
@@ -317,18 +304,6 @@ The `/api/tasks/active` response shape is the largest; the relevant fields are:
 - `_merge_untracked_sessions(...)` - untracked Claude sessions (anti-joined against the `sessions` table) grouped by cwd and appended to the task list.
 
 `_merge_untracked_sessions` is what makes "Claude Code activity with no MissionCache project loaded" visible in the dashboard. The anti-join query lives in `ClaudeSessionCache.get_untracked_sessions(date)` in `missioncache-dashboard/missioncache_dashboard/lib/analytics_db.py` and returns JSONL sessions that do not appear in any MissionCache `sessions` row for the same `session_id`. Because the anti-join relies on both tables living in the same SQLite file, the invariant in `architecture.md` about not moving `claude_session_cache` to DuckDB matters here.
-
-### MissionCache Auto execution tracking
-
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/api/auto/projects` | Active MissionCache projects with their task graphs, parsed live from each project's `-tasks.md` and `prompts/` directory. Drives the Auto view overview. |
-| GET | `/api/auto/executions` | All `auto_executions` rows across all projects, with optional `running_only` and `limit` filters. |
-| GET | `/api/auto/executions/{task_id}` | Execution history for a specific task. |
-| GET | `/api/auto/output/{execution_id}` | Full output log for an execution, read from `auto_execution_logs` in SQLite. |
-| GET | `/api/auto/output/{execution_id}/stream` | SSE stream of log lines for a running execution. Sends log/status/heartbeat events. |
-
-The MissionCache Auto endpoints read from the `auto_executions` and `auto_execution_logs` tables in SQLite (via `TaskDB`, the SQLite-only wrapper), which contain the running and historical execution records. The live DAG graph rendered in the Auto view comes from parsing each project's markdown (`/api/auto/projects`) rather than from a worker-maintained state file, so there is no separate "live state" source besides what the worker writes back into `auto_execution_logs`.
 
 ### Hook receivers
 
@@ -384,7 +359,7 @@ A reasonable question: if DuckDB is 10-100x faster than SQLite for aggregates, w
 
 Three reasons:
 
-1. **Write concurrency.** Multiple MissionCache components (hooks, MCP server, MissionCache Auto) write to the task database concurrently. SQLite handles this well with its standard locking. DuckDB is much more restrictive about concurrent writers and does not cope well with MissionCache's write pattern.
+1. **Write concurrency.** Multiple MissionCache components (hooks, MCP server, dashboard) write to the task database concurrently. SQLite handles this well with its standard locking. DuckDB is much more restrictive about concurrent writers and does not cope well with MissionCache's write pattern.
 2. **Crash safety.** SQLite with WAL mode survives process crashes cleanly and has been battle-tested for decades. A corrupted DuckDB file means losing recent data; a corrupted SQLite file is rare and recoverable.
 3. **Schema flexibility.** Triggers, WAL pragmas, and the `claude_session_cache` table are all SQLite features. Moving them to DuckDB would require rewriting the missioncache-db layer.
 
@@ -397,7 +372,6 @@ The dashboard supports hash-based deep links so external tools (the statusline, 
 - `#attention` or empty hash - Attention view.
 - `#projects` - Projects view.
 - `#activity` - Activity view.
-- `#auto` - Auto view.
 - `#projects?task=<name>&tab=<tab>` - Projects view with a specific task modal opened. `tab` can be `tasks` (default), `context`, `plan`, or `structure`.
 
 The routing is handled by `handleHashChange()` in `missioncache-dashboard/missioncache_dashboard/index.html`. Deep links resolve against both `/api/tasks/active` and `/api/tasks/completed?days=90`, so you can link to completed projects too. After opening the modal, the query string is stripped from the hash so that a page refresh does not re-open the modal unexpectedly.
@@ -515,7 +489,7 @@ The frontend is a single HTML file (`index.html`) with embedded CSS and JavaScri
 
 The CSS variable system at the top of `index.html` drives theming. Use `var(--bg)`, `var(--fg)`, `var(--accent)`, etc. and both the light and dark modes will Just Work.
 
-For anything more complex than a table or a bar chart, you may want to pull in D3.js the same way the Structure tab and Auto view do - it is already loaded from a CDN at the top of the file.
+For anything more complex than a table or a bar chart, you may want to pull in D3.js the same way the Structure tab does - it is already loaded from a CDN at the top of the file.
 
 ### Touching path resolution
 

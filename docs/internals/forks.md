@@ -44,11 +44,10 @@ Sharing "the same repo" is not a spine. Two efforts in one repo that share nothi
 
 A subtask is a checkbox line inside one project's tasks file. It shares that project's plan, its context, and its task list, and it closes when you tick the box. That is exactly right when the work is one lane.
 
-A fork exists precisely when the work needs its own task list. Run two parallel lanes inside one tasks file and three things break:
+A fork exists precisely when the work needs its own task list. Run two parallel lanes inside one tasks file and two things break:
 
 1. **Progress stops meaning anything.** One "60% complete" across two independent lanes answers no question anybody actually has.
-2. **MissionCache Auto schedules across lanes that have nothing to do with each other.** Dependencies are per-project, so two lanes in one tasks file are one graph.
-3. **The dashboard shows one row when you are running two efforts.** One clock, one finish line, for work that has two of each.
+2. **The dashboard shows one row when you are running two efforts.** One clock, one finish line, for work that has two of each.
 
 A quick test:
 

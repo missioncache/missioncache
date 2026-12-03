@@ -24,7 +24,7 @@ MissionCache gives every AI coding project a memory that survives compaction: th
 
 When you run several sessions at once, one of them can be the **lead**. It hears from all the others, so you watch one window instead of five.
 
-It works in Claude Code, Codex, OpenCode and VSCode. Claude Code also gets time tracking, a local dashboard, a rich statusline and autonomous runs. It runs on your machine and needs [`uv`](https://docs.astral.sh/uv/), so it does not work in claude.ai chat.
+It works in Claude Code, Codex, OpenCode and VSCode. Claude Code also gets time tracking, a local dashboard and a rich statusline. It runs on your machine and needs [`uv`](https://docs.astral.sh/uv/), so it does not work in claude.ai chat.
 
 ## Contents
 
@@ -46,9 +46,8 @@ It works in Claude Code, Codex, OpenCode and VSCode. Claude Code also gets time 
 - **Your project keeps its memory.** Sessions end and context windows compact, and every compaction summary drops details, like a constraint or a "don't do X". Anthropic calls this [goal drift](https://claude.dev/blog/a-harness-for-every-task-dynamic-workflows-in-claude-code/). The plan, your decisions and the next step stay in files, and `/missioncache:load` brings them back.
 - **One session keeps the others in view.** `/missioncache:lead` makes one session the lead, and `/missioncache:unlead` ends the role. Every other session tells it when its project changes.
 - **You see where the time went.** A local dashboard shows hours per project, per repo and per day, including Claude Code sessions outside any project.
-- **Tasks can run on their own.** `missioncache-auto` runs a project's tasks in parallel, in dependency order, and you can watch it live.
 
-No other single tool does all four. [docs/comparison.md](docs/comparison.md) has the honest comparison.
+No other single tool does all three. [docs/comparison.md](docs/comparison.md) has the honest comparison.
 
 ### MissionCache and Claude Code's auto memory
 
@@ -68,8 +67,8 @@ Use both. A preference goes in auto memory, and where this project stands goes i
 
 The installer detects the AI tools you have and asks, per tool, whether to register MissionCache. The project files, the MCP server and the commands are the same everywhere. Only the way you type a command differs.
 
-| Tool | Project files + MCP tools | Commands | Lead, hooks, statusline, dashboard, auto |
-|------|---------------------------|----------|------------------------------------------|
+| Tool | Project files + MCP tools | Commands | Lead, hooks, statusline, dashboard |
+|------|---------------------------|----------|------------------------------------|
 | Claude Code | yes | `/missioncache:load`, `/missioncache:save`, ... | yes |
 | Codex CLI | yes | `$missioncache-load`, `$missioncache-save`, ... (native skills) | no |
 | OpenCode | yes | `/missioncache-load`, `/missioncache-save`, ... | no |
@@ -95,20 +94,19 @@ The interactive wizard asks which components to install (default is all) and set
 
 1. The missioncache plugin itself (slash commands, MCP server, hooks, rules)
 2. The local dashboard at `localhost:8787` as a background service (launchd on macOS, systemd on Linux)
-3. The `missioncache-auto` CLI for autonomous execution
-4. The `missioncache-statusline` entry point, wired into `~/.claude/settings.json`
-5. MissionCache rule files under `~/.claude/rules/`
-6. The `/whats-new` and `/optimize-prompt` user-level slash commands under `~/.claude/commands/`
+3. The `missioncache-statusline` entry point, wired into `~/.claude/settings.json`
+4. MissionCache rule files under `~/.claude/rules/`
+5. The `/whats-new` and `/optimize-prompt` user-level slash commands under `~/.claude/commands/`
 
 For a fully non-interactive install, use `uvx missioncache-install --all --yes`. To install everything except specific components, combine `--all` with opt-outs (e.g. `uvx missioncache-install --all --yes --no-statusline`). Opt-out flags on their own drop you into the interactive wizard; they only take effect alongside `--all` or explicit opt-ins.
 
 **Requirements:** Python 3.11+, Claude Code CLI, and `uv` on your `PATH` (provides `uvx`). If `uvx --version` fails, install `uv` first with `pip install uv` or `curl -LsSf https://astral.sh/uv/install.sh | sh`. `pipx` works in place of `uvx` if you prefer.
 
-**Windows note:** MissionCache runs on native Windows (no WSL). The installer registers the plugin, installs `missioncache-auto`, and registers the dashboard as a Task Scheduler task (falling back to an HKCU Run-key entry when run without elevation). The lifecycle hooks - including the pre-compaction snapshot and session tracking - run too: they launch through `uv` in exec form and the snapshot lock uses `msvcrt` on Windows. This requires **Claude Code 2.1.139+** (where hook exec form was added); an older client silently ignores it and the hooks will not run.
+**Windows note:** MissionCache runs on native Windows (no WSL). The installer registers the plugin and registers the dashboard as a Task Scheduler task (falling back to an HKCU Run-key entry when run without elevation). The lifecycle hooks - including the pre-compaction snapshot and session tracking - run too: they launch through `uv` in exec form and the snapshot lock uses `msvcrt` on Windows. This requires **Claude Code 2.1.139+** (where hook exec form was added); an older client silently ignores it and the hooks will not run.
 
 ### Plugin-only install
 
-If you only want the plugin core (slash commands, MCP tools, lifecycle hooks, missioncache rules) and don't need the dashboard, `missioncache-auto` CLI, or statusline, install MissionCache as a pure Claude Code plugin via the marketplace.
+If you only want the plugin core (slash commands, MCP tools, lifecycle hooks, missioncache rules) and don't need the dashboard or statusline, install MissionCache as a pure Claude Code plugin via the marketplace.
 
 In Claude Code:
 
@@ -121,7 +119,7 @@ Restart your Claude Code session.
 
 **Requirements:** Claude Code with `uvx` available on `PATH`. If `uvx --version` fails, install `uv` first with `pip install uv` or `curl -LsSf https://astral.sh/uv/install.sh | sh`. The MCP server and bundled `missioncache-db` are built on demand; no manual `pip install` is needed.
 
-**What you give up with the plugin-only install:** no local dashboard at `localhost:8787`, no `missioncache-auto` CLI for parallel execution, no rich statusline. You keep everything else: per-project plan/context/tasks files, `/missioncache:load` resume, time heartbeat tracking in `~/.missioncache/tasks.db`, and every MCP tool.
+**What you give up with the plugin-only install:** no local dashboard at `localhost:8787`, no rich statusline. You keep everything else: per-project plan/context/tasks files, `/missioncache:load` resume, time heartbeat tracking in `~/.missioncache/tasks.db`, and every MCP tool.
 
 ### Updating later
 
@@ -182,23 +180,6 @@ You pick up without reconstructing anything.
 
 <!-- SCREENSHOT: /missioncache:load output showing reload summary -->
 
-### Run it autonomously
-
-*Requires the full install (`uvx missioncache-install`). If you picked the plugin-only install, skip to "Finish it".*
-
-If your tasks are decomposed enough, hand the whole project to MissionCache Auto:
-
-```bash
-missioncache-auto auth-refactor              # parallel, 8 workers (default)
-missioncache-auto auth-refactor -w 12        # 12 workers
-missioncache-auto auth-refactor --sequential # one task at a time
-missioncache-auto auth-refactor --dry-run    # show execution plan without running
-```
-
-Auto runs each task in a separate Claude Code invocation, respects task dependencies, and streams iteration events to the dashboard. On a git repo, parallel runs give each worker its own git worktree and branch by default (merged back when the run finishes); pass `--no-worktree` to share one checkout.
-
-![MissionCache Auto dashboard showing the task dependency DAG and live execution log](assets/dashboard_auto_screenshot.jpg)
-
 ### Finish it
 
 ```
@@ -220,9 +201,8 @@ That is the full lifecycle. Everything else is optional depth.
 | Terminal panels | Your Claude sessions beside the terminal, and shortcuts to the next one or the one waiting for you. Optional, for iTerm2 and Windows Terminal. | [terminal-panels.md](docs/terminal-panels.md) |
 | Dashboard | What you owe, who owes you, and where your hours went, at `localhost:8787`. | [dashboard.md](docs/dashboard.md) |
 | Statusline | Project and progress, git, model, context use and usage limits, one glance up in Claude Code. | [statusline.md](docs/statusline.md) |
-| Autonomous runs | `missioncache-auto` runs tasks in parallel in dependency order and streams every step to the dashboard. | [missioncache-auto.md](docs/missioncache-auto.md) |
 | Editor extension | The active project in the VSCode status bar, and a sidebar with its tasks and next steps. | [extension.md](docs/extension.md) |
-| MCP tools | 45 tools any MCP agent can call, for tasks, files, time, planning, action items and the change log. | [mcp-tools.md](docs/mcp-tools.md) |
+| MCP tools | 41 tools any MCP agent can call, for tasks, files, time, action items and the change log. | [mcp-tools.md](docs/mcp-tools.md) |
 
 ![The dashboard's Projects view](assets/dashboard_projects_screenshot.jpg)
 
@@ -242,21 +222,20 @@ The full comparison tables, with where each tool beats MissionCache, are in [doc
 
 ## Architecture
 
-MissionCache's load-bearing piece is the `mcp-missioncache` MCP server. Around it sit six standalone components you can install or skip independently:
+MissionCache's load-bearing piece is the `mcp-missioncache` MCP server. Around it sit five standalone components you can install or skip independently:
 
 | Component | Purpose | Installs via |
 |---|---|---|
-| `mcp-missioncache` | MCP server (project state, file ops, time tracking, iteration logging) | Bundled with the Claude plugin; `pipx install mcp-missioncache` for other tools |
+| `mcp-missioncache` | MCP server (project state, file ops, time tracking) | Bundled with the Claude plugin; `pipx install mcp-missioncache` for other tools |
 | `missioncache` Claude plugin | Slash commands as `/missioncache:*`, lifecycle hooks (SessionStart, PreCompact, Stop, UserPromptSubmit), rules | Claude Code plugin marketplace |
 | `missioncache-db` | SQLite layer at `~/.missioncache/tasks.db` | `pip install missioncache-db` |
-| `missioncache-auto` | Autonomous execution CLI (Claude Code only) | `pip install missioncache-auto` |
 | `missioncache-dashboard` | Local FastAPI + vanilla JS web UI at `localhost:8787`, DuckDB analytics layer (Claude Code only) | Runs as a launchd/systemd service |
 | `missioncache-statusline` | Optional multi-line terminal display (Claude Code only) | Bundled with `missioncache-dashboard`, wired into `~/.claude/settings.json` |
 | `missioncache-extension` | VSCode / Grok Build (Cursor) extension: status bar with the active project and progress, sidebar with tasks, Next Steps and Waiting on (Claude Code not required, reads through the `missioncache-db` CLI) | Open VSX and VS Marketplace (not published yet), or the `.vsix` from the repo |
 
-<!-- DIAGRAM: plugin + MCP server + db + auto + dashboard + statusline component graph -->
+<!-- DIAGRAM: plugin + MCP server + db + dashboard + statusline component graph -->
 
-The MCP server plus `missioncache-db` is the minimum viable install (and the only piece needed for Codex / OpenCode / VSCode). Everything else is opt-in, and each component can be used on its own if you only need that piece. `missioncache-db` and `missioncache-auto` are pip-installable packages you can depend on from your own scripts.
+The MCP server plus `missioncache-db` is the minimum viable install (and the only piece needed for Codex / OpenCode / VSCode). Everything else is opt-in, and each component can be used on its own if you only need that piece. `missioncache-db` is a pip-installable package you can depend on from your own scripts.
 
 ### Data storage
 
@@ -300,8 +279,6 @@ Every destination, and what is sent to it, is listed in [docs/privacy.md](docs/p
 | `/missioncache:save` | Persist progress before session end or compaction |
 | `/missioncache:done` | Mark a project as completed and archive |
 | `/missioncache:rename` | Rename the current project |
-| `/missioncache:prompts` | Regenerate optimized prompts for subtasks |
-| `/missioncache:mode` | Assign workflow mode (interactive or autonomous) to tasks |
 | `/missioncache:brief` | Cross-project brief: what is urgent, what is waiting, which sessions are live, and a schedule for today |
 | `/missioncache:lead` | Make this session the lead that keeps the brief live across every project |
 | `/missioncache:unlead` | End the lead role and its update loop |
@@ -315,7 +292,6 @@ Every destination, and what is sent to it, is listed in [docs/privacy.md](docs/p
 - [Dashboard](docs/dashboard.md): the views, settings, and what to do when something looks wrong
 - [Statusline](docs/statusline.md): what each line shows and how to change it
 - [Forks](docs/forks.md): projects that share one context
-- [MissionCache Auto](docs/missioncache-auto.md): running tasks on their own
 - [Editor extension](docs/extension.md): status bar and sidebar for VSCode
 - [CLI](docs/cli.md): the `missioncache-db` commands
 - [Comparison](docs/comparison.md): MissionCache next to the other tools, misses included

@@ -1,6 +1,6 @@
 # MCP Tools
 
-This document covers the MissionCache MCP server: the 45 tools that expose MissionCache's task database, MissionCache files, time tracking, and planning surfaces to Claude Code over the Model Context Protocol. It is the layer that makes `/missioncache:new`, `/missioncache:load`, and the rest of the slash commands work - the command files are thin wrappers that tell Claude which MCP tools to call in what order, and this doc is the reference for everything those tools do.
+This document covers the MissionCache MCP server: the 41 tools that expose MissionCache's task database, MissionCache files, time tracking, and project-management items to Claude Code over the Model Context Protocol. It is the layer that makes `/missioncache:new`, `/missioncache:load`, and the rest of the slash commands work - the command files are thin wrappers that tell Claude which MCP tools to call in what order, and this doc is the reference for everything those tools do.
 
 It assumes you have read [`architecture.md`](./architecture.md) for the shared vocabulary (`tasks.db`, `~/.missioncache/active/<project>/`, `full_path`, heartbeats and sessions, the repo model). If a term in this doc is not defined here, it is defined there.
 
@@ -34,8 +34,6 @@ from .app import mcp  # noqa: F401
 from . import tools_tasks     # noqa: F401
 from . import tools_docs      # noqa: F401
 from . import tools_tracking  # noqa: F401
-from . import tools_iteration # noqa: F401
-from . import tools_planning  # noqa: F401
 from . import tools_active    # noqa: F401
 from . import tools_pm        # noqa: F401
 
@@ -43,7 +41,7 @@ def main():
     mcp.run(transport="stdio")
 ```
 
-All the logic lives in those seven `tools_*` modules. Every tool function is an `async def` decorated with `@mcp.tool()` that takes `Annotated[...]` parameters with `Field(description=...)` for MCP schema generation and returns a `dict`. That return shape is important - tools never raise across the MCP boundary; they catch `MissionCacheError` and return `e.to_dict()`, and they catch everything else and return `{"error": True, "message": str(e)}`. Claude always sees a dict, never an exception.
+All the logic lives in those five `tools_*` modules. Every tool function is an `async def` decorated with `@mcp.tool()` that takes `Annotated[...]` parameters with `Field(description=...)` for MCP schema generation and returns a `dict`. That return shape is important - tools never raise across the MCP boundary; they catch `MissionCacheError` and return `e.to_dict()`, and they catch everything else and return `{"error": True, "message": str(e)}`. Claude always sees a dict, never an exception.
 
 ### Why async, why dicts
 
@@ -51,19 +49,17 @@ The `async def` signature is required by FastMCP even though MissionCache's tool
 
 The `dict` return is also a FastMCP quirk. Tools could return Pydantic models directly, and they do internally (`ListTasksResult`, `TaskDetail`, etc. in `models.py`), but then call `.model_dump()` before returning. This is the cheapest way to get a stable JSON-serializable shape without depending on FastMCP's schema inference. The models are still useful as internal contracts - you get type checking, field validation, and one place to update when the shape changes.
 
-### The seven modules
+### The five modules
 
 | Module | Tools | Purpose |
 |--------|-------|---------|
 | `tools_tasks.py` | 11 | Task lifecycle: list, get, create, complete, reopen, rename, update fields and notes |
 | `tools_docs.py` | 7 | MissionCache files: create, get, update context, get digest, update tasks, get progress, move between projects |
 | `tools_tracking.py` | 7 | Time tracking and repository management |
-| `tools_iteration.py` | 3 | Iteration log integration (used by missioncache-auto and the iteration loop) |
-| `tools_planning.py` | 7 | Parallel agent execution plans |
 | `tools_active.py` | 2 | Active-task pointer for the statusline: set/clear in-progress checklist tasks |
-| `tools_pm.py` | 8 | Project management: action items, stakeholders, tickets, project due date, cross-project portfolio, event log |
+| `tools_pm.py` | 14 | Project management: action items, stakeholders, tickets, project due date, cross-project portfolio, event log, plus the lead board and relay tools |
 
-**Total: 45 tools.** The rest of this doc walks through them module by module. The style is reference-oriented: each tool gets a brief "when to use this", its parameter list with types and defaults, and what comes back on success. Error behavior is uniform across tools and covered in the [error handling](#error-handling) section instead of being repeated per tool.
+**Total: 41 tools.** The rest of this doc walks through them module by module. The style is reference-oriented: each tool gets a brief "when to use this", its parameter list with types and defaults, and what comes back on success. Error behavior is uniform across tools and covered in the [error handling](#error-handling) section instead of being repeated per tool.
 
 ## Task lifecycle tools (`tools_tasks.py`)
 
@@ -194,7 +190,7 @@ Updates are stored in the `task_updates` table (one row per call) and surfaced v
 
 **Returns:** `RenameTaskResult` with `name` (the canonical stored name - display this, not the typed input), `old_name`, `normalized` (whether trim/lowercase changed the input), `full_path`, `files_renamed`, `h1_rewritten`, `sessions_updated`, `forks_relinked` (the forks whose `**Fork of:**` header now names the new name), and `warnings`. On a real rename (`changed: true`) it also carries `live_sessions` under the NEW name - a rename moves the context file out from under any live peer session, which then needs to reload its paths.
 
-Refuses with `ALREADY_EXISTS` when another project holds the target name (in the DB or on disk), with `INVALID_STATE` while a missioncache-auto run is in progress, and with `VALIDATION_ERROR` for legacy nested subtasks (rename the parent instead). Fork children are full projects and rename normally - only nested `active/<parent>/<subtask>/` directories are refused.
+Refuses with `ALREADY_EXISTS` when another project holds the target name (in the DB or on disk), and with `VALIDATION_ERROR` for legacy nested subtasks (rename the parent instead). Fork children are full projects and rename normally - only nested `active/<parent>/<subtask>/` directories are refused.
 
 ### `update_task`
 
@@ -452,137 +448,6 @@ The `formatted` string is `"1h 23m"`-style output from `db.format_duration`. The
 
 Scanning walks `~/.missioncache/active/` and `~/.missioncache/completed/` under each repo's MissionCache paths, creates missing DB rows, and updates `full_path` for existing ones. It does not delete DB rows for tasks whose files are gone - that cleanup is manual.
 
-## Iteration log tools (`tools_iteration.py`)
-
-These tools are a thin wrapper around `iteration_log.py`, which writes to `<project>-auto-log.md`. They exist so MissionCache Auto and the sequential iteration loop can log their progress without having to duplicate file-writing logic. You will rarely call them manually.
-
-### `log_iteration`
-
-**When to use:** You completed one iteration of a long-running task and want to record what happened to the auto log.
-
-**Parameters:**
-- `task_id: int | None = None` or `project_name: str | None = None` - One required.
-- `iteration: int = 1` - Iteration number.
-- `status: str = "SUCCESS"` - One of `"SUCCESS"`, `"FAILED"`, `"BLOCKED"`.
-- `task_title: str | None = None` - Title of the task being worked on (for the log entry header).
-- `what_done: list[str] | None = None` - Bullet list of things attempted.
-- `files_modified: list[str] | None = None` - List of paths touched.
-- `validation: dict | None = None` - Validation results as `{"check_name": "PASS" | "FAIL"}`.
-- `error_details: str | None = None` - Error text for FAILED iterations.
-- `next_steps: list[str] | None = None` - Suggested next steps for retries.
-
-**Returns:** `{"success": True, "task_name": str, "iteration": int, "status": str, "log_file": str}`.
-
-### `log_iteration_completion`
-
-**When to use:** The iteration loop finished (either successfully or by timing out) and you want to write the final summary entry.
-
-**Parameters:**
-- `task_id: int | None = None` or `project_name: str | None = None` - One required.
-- `total_iterations: int = 1` - How many iterations ran.
-- `duration_seconds: int = 0` - Total wall clock duration.
-- `timed_out: bool = False` - `True` for timeout, `False` for success.
-
-**Returns:** `{"success": True, "task_name": str, "completed": bool, "timed_out": bool, "total_iterations": int, "duration_seconds": int}`.
-
-### `get_iteration_status`
-
-**When to use:** You want to know where an iteration loop left off without reading the log file by hand.
-
-**Parameters:**
-- `task_id: int | None = None` or `project_name: str | None = None` - One required.
-
-**Returns:** `{"task_name": str, "iteration_log": {...}, "prompts": {...}}`. The `iteration_log` dict has the parsed state from the auto-log file (iteration count, last status, completed/timed_out flags). The `prompts` dict has status info from `prompts/` if it exists.
-
-## Planning tools (`tools_planning.py`)
-
-These are the newest set of tools and they serve a different use case than everything above: instead of tracking a single project's progress, they coordinate *parallel subagent execution* via the Claude `Task` tool. The workflow is (1) create a plan, (2) register each agent with its dependencies, (3) ask the orchestrator for ready agents, (4) spawn them in parallel, (5) each subagent reports back via `update_agent_status`, (6) mark the plan complete when done.
-
-This is orthogonal to MissionCache Auto's parallel mode - MissionCache Auto uses multiprocessing and spawns its own Claude CLI subprocesses, whereas these tools let an orchestrating Claude drive a parallel agent swarm via the existing Task tool in a single conversation. They write to the DB (the `plans`, `agent_executions`, `agent_dependencies` tables) and the dashboard can surface them, but the plan tables are considered scoped follow-up territory and some of the DB-layer code for them is still sitting dormant in `analytics_db.py` (see the `missioncache-release` context file for the cleanup plan).
-
-If you are not building a parallel-agent orchestrator, you do not need any of these. If you are, they give you the primitives.
-
-### `create_plan`
-
-**Parameters:**
-- `name: str` - Plan name/description.
-- `task_id: int | None = None` - Optional association with a MissionCache task.
-- `metadata: str | None = None` - Optional JSON string. Parsed with `json.loads`; invalid JSON returns a `VALIDATION_ERROR`.
-
-**Returns:** `{"plan_id": int, "name": str, "task_id": int | None, "status": "draft"}`.
-
-Plans start in `draft` state and transition to `running` as soon as any agent is running.
-
-### `register_agent_execution`
-
-**Parameters:**
-- `plan_id: int` - Plan to register under.
-- `agent_id: str` - Short identifier like `"01"`, `"02"`. Used for dependency refs.
-- `agent_name: str` - Human-readable name for display.
-- `prompt: str` - The task/prompt text this agent will execute.
-- `dependencies: list[str] | None = None` - List of `agent_id`s this agent depends on. Agents with satisfied dependencies become ready to run.
-- `max_attempts: int = 3` - Retry budget for this agent.
-
-**Returns:** `{"execution_id": int, "plan_id": int, "agent_id": str, "agent_name": str, "dependencies": list, "dependency_records": list[int], "max_attempts": int}`.
-
-### `update_agent_status`
-
-**When to use:** A subagent finished (or failed) and is reporting back. This is the callback the subagent includes in its own prompt instructions (via `spawn_parallel_agents`).
-
-**Parameters:**
-- `plan_id: int`, `agent_id: str` - Identify which agent is updating.
-- `status: str` - One of `"pending"`, `"running"`, `"completed"`, `"failed"`, `"blocked"`.
-- `result: str | None = None` - Result text for completed agents.
-- `error_message: str | None = None` - Error text for failed agents.
-
-**Returns:** `{"updated": True, "plan_id": int, "agent_id": str, "status": str}`.
-
-After the update, the tool calls `_update_plan_counters()` to recompute the plan's status based on all its agents. A plan is `completed` when every agent is in a terminal state (`completed`, `failed`, or `skipped`) with no failures; `failed` if any agent failed; `running` if any agent is running.
-
-### `get_plan_status`
-
-**Parameters:**
-- `plan_id: int` - Required.
-
-**Returns:** `{"plan": dict, "agents": list[dict], "summary": {"total", "pending", "blocked", "running", "completed", "failed"}}`.
-
-This is the status snapshot for a plan - the plan metadata, every agent's current state, and a count breakdown by status.
-
-### `get_ready_agents`
-
-**When to use:** You are the orchestrator and you want the list of agents that can run next.
-
-**Parameters:**
-- `plan_id: int` - Required.
-
-**Returns:** `{"ready_agents": list[dict], "count": int}`. Each ready agent has `agent_id`, `agent_name`, `prompt`, `execution_id`.
-
-An agent is ready if its status is `pending` and all its dependencies are `completed`. Note: **failed dependencies do not block**. If agent `02` depends on `01` and `01` failed, `02` is still ready to run. This is intentional - the plan can complete partially and you have to deal with the failures yourself if you care about strict cascade blocking.
-
-### `spawn_parallel_agents`
-
-**When to use:** You want the actual `Task` tool invocation arguments for every ready agent in a plan. This is the tool the orchestrator calls when it is about to invoke `Task` for each agent.
-
-**Parameters:**
-- `plan_id: int` - Required.
-- `subagent_type: str = "general-purpose"` - The `Task` tool's `subagent_type` to use for every spawned agent. If your plan has heterogeneous agent types, you will need to call `get_ready_agents` yourself and build the Task calls by hand.
-
-**Returns:** `{"ready_count": int, "task_calls": list[dict], "instructions": str, "plan_id": int, "plan_name": str}`.
-
-Each entry in `task_calls` has `subagent_type`, `description`, `prompt`, `run_in_background: True`. The `prompt` for each agent is wrapped with explicit `update_agent_status` call instructions so the subagent knows how to report completion. The `instructions` field is a human-readable reminder that you should dispatch every Task call in a single message to get true parallelism (multiple tool calls in one message run concurrently; multiple messages serialize).
-
-### `complete_plan`
-
-**When to use:** Every agent has finished and you want to finalize the plan's `completed_at` timestamp.
-
-**Parameters:**
-- `plan_id: int` - Required.
-- `status: str = "completed"` - Must be `"completed"` or `"failed"`.
-
-**Returns:** `{"plan_id": int, "status": str, "completed": True}`.
-
-Most plans will auto-transition via `_update_plan_counters`, but this tool is the explicit way to finalize a plan regardless of its automatic state.
-
 ## Active-task pointer tools (`tools_active.py`)
 
 These two tools drive the statusline's `Task:` field: a per-session pointer file recording which checklist items from a project's `-tasks.md` are currently in progress. The pointer is scoped by session ID so concurrent Claude sessions don't clobber each other's display.
@@ -731,7 +596,7 @@ Every tool in the server follows the same error-handling pattern, which is worth
 
 ### Success shape
 
-On success, a tool returns a JSON dict. Keys vary by tool, but there is no top-level `"success": true` marker on every response - some tools include it for convenience (`create_missioncache_files`, `update_context_file`, `log_iteration`), others don't (`list_active_tasks`, `get_task`). The presence of an `"error"` key is the reliable way to tell success from failure.
+On success, a tool returns a JSON dict. Keys vary by tool, but there is no top-level `"success": true` marker on every response - some tools include it for convenience (`create_missioncache_files`, `update_context_file`), others don't (`list_active_tasks`, `get_task`). The presence of an `"error"` key is the reliable way to tell success from failure.
 
 ### Error shape
 
@@ -831,7 +696,7 @@ Two patterns show up when fetching time:
 
 If you have a new operation that belongs in the MCP server, the pattern is:
 
-1. **Pick the right module.** Task lifecycle goes in `tools_tasks.py`, file ops in `tools_docs.py`, time/repo in `tools_tracking.py`, iteration log in `tools_iteration.py`, planning in `tools_planning.py`, active-task pointer in `tools_active.py`. If it does not fit any of these, consider whether it belongs in the server at all before creating a new module.
+1. **Pick the right module.** Task lifecycle goes in `tools_tasks.py`, file ops in `tools_docs.py`, time/repo in `tools_tracking.py`, active-task pointer in `tools_active.py`, action items, stakeholders, tickets and the lead board in `tools_pm.py`. If it does not fit any of these, consider whether it belongs in the server at all before creating a new module.
 2. **Write the signature.**
    ```python
    @mcp.tool()
@@ -896,17 +761,10 @@ The thing that makes this server pleasant to extend is that tools are flat, inde
 
 **Fix:** Call `process_heartbeats` manually, or wait for the next PreCompact / Stop hook. See `architecture.md`'s invariants for the full guarantee.
 
-### "Plan agents report status but plan status doesn't update"
-
-**Cause:** `_update_plan_counters` only runs inside `update_agent_status`. If you are mutating the DB directly (e.g., via `sqlite3` or through `missioncache_db` internals), the plan counter sync is skipped.
-
-**Fix:** Always go through `update_agent_status` for status updates. If you need to bulk-update a plan, consider making a new MCP tool that takes a list of (agent_id, status) pairs and loops through `update_agent_status` - don't bypass it.
-
 ## Where to go from here
 
 - [`architecture.md`](./architecture.md) - if you need the big picture on `tasks.db`, the hook model, or what `full_path` means.
 - [`internals/dashboard.md`](./internals/dashboard.md) - if you want to see how the tools' return shapes get rendered in the UI.
-- [`internals/missioncache-auto.md`](./internals/missioncache-auto.md) - if you are specifically curious about how `log_iteration` / `get_iteration_status` fit into an autonomous run.
 - `mcp-server/src/mcp_missioncache/tools_*.py` - the source. Each file is flat and independent; if you know which module owns a tool from the prefix, you can jump straight there.
 - `mcp-server/src/mcp_missioncache/models.py` - the full Pydantic models for every typed return. The canonical source for "what fields does this tool give me".
 - `mcp-server/src/mcp_missioncache/errors.py` - the full error code enum and exception types. Useful when writing a new tool or adding new error cases.

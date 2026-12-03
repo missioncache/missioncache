@@ -19,7 +19,7 @@ cd missioncache
 uvx missioncache-install --local
 ```
 
-`missioncache-install --local` is the maintainer workflow: it pip-installs `missioncache-db`, `missioncache-auto`, and `missioncache-dashboard` in editable mode from the clone, wires the `missioncache-statusline` entry point into `~/.claude/settings.json`, registers the plugin via a local marketplace, installs the dashboard service (launchd on macOS, systemd on Linux), and symlinks the rule files and user-level slash commands into `~/.claude/`. Edits to the clone are reflected live - no reinstall needed except for plugin-cache refreshes (see `CLAUDE.md`'s Quick Reference).
+`missioncache-install --local` is the maintainer workflow: it pip-installs `missioncache-db` and `missioncache-dashboard` in editable mode from the clone, wires the `missioncache-statusline` entry point into `~/.claude/settings.json`, registers the plugin via a local marketplace, installs the dashboard service (launchd on macOS, systemd on Linux), and symlinks the rule files and user-level slash commands into `~/.claude/`. Edits to the clone are reflected live - no reinstall needed except for plugin-cache refreshes (see `CLAUDE.md`'s Quick Reference).
 
 The same tool in its default mode (`uvx missioncache-install`) is what end users run - it pulls the packages from PyPI instead. Exercising both is how you validate a public-release change.
 
@@ -39,7 +39,7 @@ make test        # full suite, verbose
 make test-fast   # stop at first failure, quiet
 ```
 
-This runs the component test suites under `mcp-server`, `missioncache-db`, `missioncache-auto`, `missioncache-dashboard`, and `hooks` (statusline tests now live under `missioncache-dashboard/tests/`). The `missioncache-install` suite lives in `missioncache-install/tests/` and is run separately (`cd missioncache-install && python3.11 -m pytest`). `main` should be fully green - if a test fails locally that isn't caused by your changes, please open an issue.
+This runs the component test suites under `mcp-server`, `missioncache-db`, `missioncache-dashboard`, and `hooks` (statusline tests now live under `missioncache-dashboard/tests/`). The `missioncache-install` suite lives in `missioncache-install/tests/` and is run separately (`cd missioncache-install && python3.11 -m pytest`). `main` should be fully green - if a test fails locally that isn't caused by your changes, please open an issue.
 
 The editor extension (`missioncache-extension/`, TypeScript) is not part of `make test`. Build and check it with:
 

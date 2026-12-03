@@ -13,7 +13,6 @@ Open **http://localhost:8787**. The full install starts it for you and keeps it 
 | **Sessions** | Go back to a Claude Code session you closed. Copy its resume command, keep it, rename it or remove it. |
 | **Projects** | Find any project, active or done, and open its files. |
 | **Activity** | See how much time you spent, per day, per project, per repo. |
-| **Auto** | Watch a `missioncache-auto` run as it happens. |
 
 ### Attention
 
@@ -34,13 +33,15 @@ Claude Code sessions that closed show up here with their name, folder and a **Co
 - **Search** looks in both lists at once, by name, project or folder. Esc clears it.
 - **transcript gone** means Claude Code already deleted the conversation (after its `cleanupPeriodDays`). A Closed entry like that drops out. A project entry stays, and its command loads the project instead.
 
-A session that ends without saying so, for example when you close its tab, shows up the next time the list is read. Sessions started by MissionCache Auto are not listed.
+A session that ends without saying so, for example when you close its tab, shows up the next time the list is read.
 
 On a Mac with iTerm2, or on Windows with Windows Terminal, a card at the top shows how to get the same lists beside your terminal. See [Terminal panels](terminal-panels.md).
 
 ### Projects
 
-Two tables, active and completed. Search, filter by category or repo, and click a row to open the project page. The page has tabs for an overview, the tasks, the context, the plan, the action items, and a graph of which tasks run by hand and which run on auto.
+Two tables, active and completed. Search, filter by category or repo, and click a row to open the project page. The page has tabs for an overview, the tasks, the context, the plan, the action items, and **Structure**.
+
+**Structure** lists the numbered tasks from your tasks file, each marked Done, Blocked by #N or Ready. Task N waits for task N-1, and a graph above the list shows that chain.
 
 The page reads your files on every open, so an edit you make in your editor shows up after a refresh.
 
@@ -49,10 +50,6 @@ The page reads your files on every open, so an edit you make in your editor show
 Today's time, an hourly chart, a timeline of your sessions, and a heatmap of the last weeks.
 
 The time counts every Claude Code session, even ones where no project was loaded. Those show up as **Untracked**. The **All / Tracked only** switch hides them.
-
-### Auto
-
-A graph of each running `missioncache-auto` job: every task, its state, and what it waits for. Open a run to follow its log live.
 
 ## Settings
 
@@ -90,7 +87,6 @@ If you move it to another port, set `MISSIONCACHE_DASHBOARD_URL` in your shell s
 | `http://localhost:8787/#projects` | Projects |
 | `http://localhost:8787/#project/<name>` | One project's page |
 | `http://localhost:8787/#activity` | Activity |
-| `http://localhost:8787/#auto` | Auto |
 
 The statusline uses these. Click the project name in your terminal and the page opens.
 
