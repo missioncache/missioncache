@@ -13,7 +13,7 @@ import missioncache_db  # type: ignore[import-not-found]
 from . import project_files
 from .config import settings
 from .db import Task, get_db
-from .errors import TaskNotFoundError, ValidationError
+from .errors import ValidationError
 from .models import TaskDetail, TaskProgress, TaskSummary
 
 logger = logging.getLogger(__name__)
@@ -395,31 +395,6 @@ def _validate_path(
                 f"{field_name} must be within {root}", field=field_name
             )
     return resolved
-
-
-def _resolve_task_dir(
-    db, task_id: int | None, task_name: str | None
-) -> tuple[Path, str]:
-    """Resolve task directory and name from task_id or task_name.
-
-    Returns:
-        Tuple of (task_dir, task_name).
-
-    Raises:
-        TaskNotFoundError: If task cannot be found.
-    """
-    task = None
-    if task_id:
-        task = db.get_task(task_id)
-    elif task_name:
-        task = db.get_task_by_name(task_name)
-
-    if not task:
-        identifier = task_id if task_id is not None else (task_name or "unknown")
-        raise TaskNotFoundError(identifier)
-
-    task_dir = settings.root / task.full_path
-    return task_dir, task.name
 
 
 def _task_to_summary(

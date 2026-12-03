@@ -157,25 +157,6 @@ class TestRenameTaskMCPErrorMapping:
         assert result.get("error") is True
         assert result["code"] == "ALREADY_EXISTS"
 
-    def test_running_auto_returns_INVALID_STATE(self, isolated_orbit):
-        tmp, root_dir = isolated_orbit
-        tid = _seed(root_dir, "with-auto", tmp / "repo")
-        db = db_module.get_db()
-        with db.connection() as conn:
-            conn.execute(
-                "INSERT INTO auto_executions (task_id, status, started_at) "
-                "VALUES (?, 'running', datetime('now'))",
-                (tid,),
-            )
-            conn.commit()
-
-        result = asyncio.run(
-            tools_tasks.rename_task(new_name="post-auto", project_name="with-auto")
-        )
-        assert result.get("error") is True
-        assert result["code"] == "INVALID_STATE"
-
-
 class TestRenameLiveSessionsContract:
     """A rename moves the context file out from under any live peer session, so
     it carries the cross-session notification contract - looked up by the NEW

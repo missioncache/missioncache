@@ -7,7 +7,6 @@ from pydantic import Field
 
 from missioncache_db import (
     CATEGORIES,
-    AutoRunActiveError,
     FilesystemCollisionError,
     NameCollisionError,
 )
@@ -678,7 +677,6 @@ async def rename_task(
     Refuses to rename when:
     - Another project in the same repo has the target name (ALREADY_EXISTS)
     - The target MissionCache directory already exists on disk (ALREADY_EXISTS)
-    - A missioncache-auto run is in progress on the project (INVALID_STATE)
     - The task is a subtask (VALIDATION_ERROR; rename the parent instead)
     """
     db = get_db()
@@ -704,8 +702,6 @@ async def rename_task(
             raise MissionCacheError(ErrorCode.ALREADY_EXISTS, str(e))
         except FilesystemCollisionError as e:
             raise MissionCacheError(ErrorCode.ALREADY_EXISTS, str(e))
-        except AutoRunActiveError as e:
-            raise InvalidStateError(str(e), current_state="auto-running")
         except ValueError as e:
             # Validation, missing task, subtask refusal, unexpected
             # full_path - all surface as VALIDATION_ERROR with the

@@ -664,8 +664,8 @@ class TestAtomicWrites:
         self, tmp_path, sample_tasks_md_hierarchical
     ):
         """N concurrent update_tasks_file calls each marking a different
-        task complete must all land. Mirrors the missioncache-auto parallel path
-        where multiple workers report progress on disjoint subtasks.
+        task complete must all land, as when parallel workers report progress
+        on disjoint subtasks.
         """
         import threading
 

@@ -2,7 +2,7 @@
 MissionCache MCP Server - Fast task management for Claude Code.
 
 Slim entry point. Tool implementations live in split modules
-(tools_tasks, tools_docs, tools_tracking, tools_iteration, tools_planning).
+(tools_tasks, tools_docs, tools_tracking, tools_active, tools_pm).
 Importing them registers their tools with the shared mcp instance from app.py.
 """
 
@@ -15,8 +15,6 @@ from .app import mcp  # noqa: F401
 from . import tools_tasks  # noqa: F401
 from . import tools_docs  # noqa: F401
 from . import tools_tracking  # noqa: F401
-from . import tools_iteration  # noqa: F401
-from . import tools_planning  # noqa: F401
 from . import tools_active  # noqa: F401
 from . import tools_pm  # noqa: F401
 
