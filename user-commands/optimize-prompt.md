@@ -234,7 +234,7 @@ Skills can be invoked directly with `/skill-name` or auto-activate via keywords.
 
 ## Making Agent Usage Prescriptive (for Task Prompts)
 
-When generating prompts for autonomous execution (e.g., Ralph, MissionCache tasks), agents must be **required**, not just "available". Otherwise Claude may skip agent invocation for straightforward-seeming tasks.
+When generating prompts for autonomous execution (e.g., Ralph, `/loop`, `/goal`), agents must be **required**, not just "available". Otherwise Claude may skip agent invocation for straightforward-seeming tasks.
 
 ### Pattern for Task Prompts
 

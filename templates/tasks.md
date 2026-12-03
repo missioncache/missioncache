@@ -7,15 +7,11 @@
 
 ---
 
-## Task Numbering Format (MissionCache Auto Compatible)
+## Task Numbering Format
 
-Tasks use numbered format for prompt alignment:
+Number every task. The dashboard's Structure tab lists only numbered tasks, and shows each one waiting on the task numbered before it:
 - Flat: `- [ ] 1. Task description`
 - Hierarchical: `- [ ] 1.1. Subtask description`
-
-Prompts match by number:
-- `task-01-prompt.md` → `- [ ] 1. ...`
-- `task-01-02-prompt.md` → `- [ ] 1.2. ...`
 
 ---
 

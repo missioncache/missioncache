@@ -111,11 +111,6 @@ mcp__plugin_missioncache_pm__rename_task(
 Pass `task_id` instead when Step 2's directory lookup returned one.
 -->
 
-Pre-launch check: do not run this when an `missioncache-auto` execution is
-active for this project. The MCP tool refuses with INVALID_STATE in that
-case; if the user sees that error, surface it and tell them to stop the
-auto run first.
-
 ### Step 4: Report the result to the user
 
 The response always carries the canonical stored name in `result.name` -

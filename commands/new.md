@@ -7,8 +7,6 @@ argument-hint: "[project-name] [--jira TICKET]"
 
 Create development documentation for a new feature or project. This command creates the plan, context, and tasks files - everything you need to start working interactively.
 
-`/missioncache:prompts` is a separate, optional step that generates per-subtask prompts optimized for autonomous parallel execution via `missioncache-auto`. Most interactive workflows do not need it.
-
 To create a project UNDER an existing one - sharing the parent's context as a common knowledge layer while keeping its own tasks - use `/missioncache:fork` instead.
 
 ## Workflow
@@ -263,15 +261,13 @@ If the probe emits a line, include it as a **Dashboard** entry in the confirmati
 **Dashboard:** http://localhost:8787/#projects?task=my-feature *(only if Step 5 emitted a line)*
 
 **Next step:** Start working on task 1. The plan, context, and tasks files have everything you need.
-
-**Optional - only for autonomous execution:** If you'll run this project via `missioncache-auto` (parallel workers), run `/missioncache:prompts my-feature` to generate per-subtask prompts with agent/skill recommendations. Skip this step for interactive work - it generates prompt files you won't read.
 ```
 
 ---
 
 ## For Non-Coding Projects
 
-Non-coding projects don't need prompts:
+Non-coding projects skip the codebase research:
 
 1. Ask for project name and optional JIRA ticket
 
