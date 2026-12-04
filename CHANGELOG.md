@@ -17,6 +17,20 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 - The installer warns when more than one missioncache-statusline is on your PATH, and names the one Claude Code runs. (missioncache-install)
 - Opening the dashboard straight on Settings, or reloading there, no longer leaves it stuck behind "Loading dashboard...". (missioncache-dashboard)
 - The Windows terminal panels log stays small: it is rotated at startup once past 1 MB and prints each kind of error's traceback once. (missioncache-dashboard)
+- The statusline shows the prompt cache: warm until a clock time, or cold with what the next turn re-sends, plus misses and their cause. (missioncache-dashboard)
+- A statusline source that fails, such as Codex, usage, the latest release or an addon, waits before retrying instead of retrying on every refresh. (missioncache-dashboard)
+- Codex usage works again after its API began sending no rate limits. (missioncache-dashboard)
+- A failed Claude status check shows nothing instead of OK. (missioncache-dashboard)
+- A subagent's compaction no longer writes a snapshot into your project, or prints the project block into the subagent. (plugin)
+- A forked Claude Code session no longer warns about its parent as a parallel session, and is offered a project when it has none. (plugin)
+- After a compaction the lead checks for its running brief loop before offering to start another. (plugin)
+- Peer messages, task notices and loop wakeups no longer count as work time or trigger reminders. (plugin)
+- Compaction snapshots name the last prompt you typed, not a peer message or task notice. (plugin)
+- Time between two heartbeats is no longer lost when they are counted in different batches. (missioncache-db, missioncache-dashboard)
+- The Stop hook reminder about updating your files is removed. (plugin)
+- The heartbeat hook no longer holds up your prompt. (plugin)
+- MCP tool results are sent as compact JSON, so they take less context. (mcp-missioncache)
+- The dashboard service writes no access log, and logs a sync only when something changed. (missioncache-dashboard)
 
 ## 2026-12-02.1
 
