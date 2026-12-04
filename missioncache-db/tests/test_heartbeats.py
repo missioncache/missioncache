@@ -437,3 +437,168 @@ class TestGetBatchTaskTimes:
 
         result = db.get_batch_task_times([task.id], period="week")
         assert result[task.id] == 300
+
+
+# ── batch boundaries ─────────────────────────────────────────────────────
+
+
+def _now_past_midnight():
+    """Now, or 00:10 today in the first ten minutes of the day, so a test's
+    heartbeats a few minutes apart never straddle midnight."""
+    now = datetime.now()
+    return max(now, now.replace(hour=0, minute=10, second=0, microsecond=0))
+
+
+class TestBatchBoundary:
+    """Spec: the maintainer's 2026-12-03 decision. Time must
+    not depend on when process_heartbeats happens to run: two heartbeats
+    within the idle timeout count the gap between them whether they are
+    aggregated in one batch or in two."""
+
+    def _insert(self, db, task_id, when, claude_session=None):
+        with db.connection() as conn:
+            conn.execute(
+                "INSERT INTO heartbeats (task_id, timestamp, processed, session_id) "
+                "VALUES (?, ?, 0, ?)",
+                (task_id, when.isoformat(), claude_session),
+            )
+            conn.commit()
+
+    def test_a_session_is_not_carried_past_midnight(self, task_with_id):
+        """Daily totals count a session on its start date, so 00:01 starts
+        the new day's own session."""
+        db, task = task_with_id
+        midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        self._insert(db, task.id, midnight - timedelta(seconds=60))
+        db.process_heartbeats()
+        self._insert(db, task.id, midnight + timedelta(seconds=60))
+        db.process_heartbeats()
+
+        sessions = self._sessions(db, task.id)
+        assert len(sessions) == 2
+        assert sessions[1]["start_time"].startswith(midnight.date().isoformat())
+
+    def test_another_claude_session_starts_its_own_row(self, task_with_id):
+        """The dashboard leaves a transcript out of the untracked timeline by
+        the Claude session id on its row, so a restarted Claude session must
+        not extend the old one's row."""
+        db, task = task_with_id
+        now = _now_past_midnight()
+        self._insert(db, task.id, now - timedelta(seconds=120), "claude-a")
+        db.process_heartbeats()
+        self._insert(db, task.id, now, "claude-b")
+        db.process_heartbeats()
+
+        assert [r["session_id"] for r in self._sessions(db, task.id)] == ["claude-a", "claude-b"]
+
+    def test_a_row_that_ended_before_the_last_heartbeat_is_not_reopened(self, task_with_id):
+        """After the clock moved back, the latest row by id can end before
+        the task's last heartbeat. It is not that heartbeat's row, so it is
+        not stretched to the next one."""
+        db, task = task_with_id
+        now = _now_past_midnight()
+        self._insert(db, task.id, now - timedelta(seconds=120))
+        db.process_heartbeats()
+        with db.connection() as conn:
+            conn.execute(
+                "INSERT INTO sessions (task_id, start_time, end_time, duration_seconds, heartbeat_count) "
+                "VALUES (?, ?, ?, 60, 1)",
+                (task.id, (now - timedelta(hours=2)).isoformat(),
+                 (now - timedelta(hours=2) + timedelta(seconds=60)).isoformat()),
+            )
+            conn.commit()
+        self._insert(db, task.id, now)
+        db.process_heartbeats()
+
+        assert [r["duration_seconds"] for r in self._sessions(db, task.id)][1] == 60
+
+    def test_the_same_claude_session_continues(self, task_with_id):
+        db, task = task_with_id
+        now = _now_past_midnight()
+        self._insert(db, task.id, now - timedelta(seconds=120), "claude-a")
+        db.process_heartbeats()
+        self._insert(db, task.id, now, "claude-a")
+        db.process_heartbeats()
+
+        sessions = self._sessions(db, task.id)
+        assert len(sessions) == 1 and sessions[0]["duration_seconds"] == 120
+
+    def _sessions(self, db, task_id):
+        with db.connection() as conn:
+            return conn.execute(
+                "SELECT * FROM sessions WHERE task_id = ? ORDER BY id", (task_id,)
+            ).fetchall()
+
+    def test_gap_across_batches_counts_like_one_batch(self, task_with_id):
+        db, task = task_with_id
+        now = _now_past_midnight()
+        self._insert(db, task.id, now - timedelta(seconds=120))
+        db.process_heartbeats()
+        self._insert(db, task.id, now)
+        db.process_heartbeats()
+
+        sessions = self._sessions(db, task.id)
+        assert len(sessions) == 1
+        assert sessions[0]["duration_seconds"] == 120
+        assert sessions[0]["heartbeat_count"] == 2
+
+    def test_gap_past_idle_timeout_still_starts_a_new_session(self, task_with_id):
+        db, task = task_with_id
+        idle = db.idle_timeout_seconds
+        now = _now_past_midnight()
+        self._insert(db, task.id, now - timedelta(seconds=idle + 60))
+        db.process_heartbeats()
+        self._insert(db, task.id, now)
+        db.process_heartbeats()
+
+        assert len(self._sessions(db, task.id)) == 2
+
+    def _run(self, tmp_path, name, events, split_after):
+        """Insert (task_name, seconds_ago) events in order, processing after
+        the indexes in split_after and once at the end. Returns totals."""
+        db = TaskDB(db_path=tmp_path / f"{name}.db")
+        db.initialize()
+        tasks = {}
+        now = _now_past_midnight()
+        for i, (task_name, ago) in enumerate(events):
+            if task_name not in tasks:
+                tasks[task_name] = db.create_task(task_name)
+            self._insert(db, tasks[task_name].id, now - timedelta(seconds=ago))
+            if i in split_after:
+                db.process_heartbeats()
+        db.process_heartbeats()
+        totals = {n: db.get_task_time(t.id) for n, t in tasks.items()}
+        counts = {n: len(self._sessions(db, t.id)) for n, t in tasks.items()}
+        db.close()
+        return totals, counts
+
+    def test_other_project_in_between_still_continues(self, tmp_path):
+        """Inside one batch a task's gap is credited even when another
+        project's heartbeat sits between (parallel sessions), so the
+        boundary credits it too: one session, the 90 s gap, and no tail
+        while the session is still warm. (One batch would also add a tail
+        here, because it closes a warm session on a task switch. That tail
+        depends on which task ids share the batch, so it is not the
+        reference: a session carries at most one tail.)"""
+        # 90 s, not 120: the tail is 120 s, so a 120 s gap would also be the
+        # total of a new session closed with its tail.
+        events = [("task-a", 90), ("task-b", 60), ("task-a", 0)]
+        totals, counts = self._run(tmp_path, "two", events, split_after={1})
+        assert counts["task-a"] == 1
+        assert totals["task-a"] == 90
+
+    def test_task_switch_tail_is_not_counted_twice(self, tmp_path):
+        """A session closed by a task switch gets a tail. Continued in the
+        next batch and closed by a switch again, it must still carry one."""
+        events = [("task-a", 200), ("task-b", 190), ("task-a", 100), ("task-b", 90)]
+        one = self._run(tmp_path, "one", events, split_after=set())
+        two = self._run(tmp_path, "two", events, split_after={1})
+        assert one == two
+
+    def test_same_total_however_it_is_batched(self, tmp_path):
+        """Four heartbeats a minute apart are three minutes of work, whether
+        they are processed after each one, all at once, or in two batches."""
+        events = [("t", 240), ("t", 180), ("t", 120), ("t", 60)]
+        for name, split_after in (("each", {0, 1, 2}), ("once", set()), ("two", {1})):
+            totals, counts = self._run(tmp_path, name, events, split_after)
+            assert (totals["t"], counts["t"]) == (180, 1), name

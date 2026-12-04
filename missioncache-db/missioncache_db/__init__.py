@@ -131,7 +131,6 @@ logger = logging.getLogger(__name__)
 # targeted (cross-machine import into a throwaway root, tests). This is an
 # INTERNAL mechanism, deliberately undocumented: it is not a supported way to
 # relocate a user's data dir, and the service launchers do not propagate it.
-# Mirrors the SHADOW_TRACKED_FOLDER override.
 #
 # The override must be ABSOLUTE, and a relative one is refused rather than
 # resolved. A relative value means a different physical directory per process,
@@ -157,7 +156,7 @@ logger = logging.getLogger(__name__)
 #   3. Code that must stay importable without this package - the hooks - does a
 #      function-level `from missioncache_db import MISSIONCACHE_ROOT` inside the
 #      try/except that already guards its other imports. Also read at call time,
-#      so it honors a patched root. See hooks/task_tracker.py, stop.py,
+#      so it honors a patched root. See hooks/task_tracker.py,
 #      pre_compact.py and session_start.py.
 #
 # Sanctioned exceptions, each for a stated reason: missioncache_dashboard's
@@ -1455,9 +1454,6 @@ def check_legacy_paths() -> None:
             "  rmdir ~/.claude/orbit 2>/dev/null",
         ]
     raise MissionCacheMigrationRequired("\n".join(lines))
-
-# Non-git folder to track with shadow repo (only this folder gets shadow commits)
-SHADOW_TRACKED_FOLDER = Path(os.environ.get("MISSIONCACHE_SHADOW_FOLDER", str(Path.home() / "work")))
 
 DEFAULT_CONFIG = {
     "idle_timeout_seconds": 300,  # 5 minutes
@@ -4120,7 +4116,7 @@ class TaskDB:
             return Task.from_row(rows[0])
         if len(rows) > 1:
             # The one place that KNOWS the binding is ambiguous. Leave a
-            # breadcrumb every consumer inherits (heartbeats, stop,
+            # breadcrumb every consumer inherits (heartbeats, pre_compact,
             # session_start) - stderr is invisible to the MCP stdio
             # protocol and hooks tolerate it, and the alternative is time
             # tracking silently vanishing with no trace anywhere.
@@ -4166,56 +4162,8 @@ class TaskDB:
         """Record a heartbeat, auto-detecting the task from cwd and session."""
         task = self.find_task_for_cwd(cwd, session_id)
         if task:
-            hb_id = self.record_heartbeat(task.id, session_id, context)
-
-            # Trigger shadow commit for non-git folders
-            self._maybe_shadow_commit(cwd, task.id, session_id)
-
-            return hb_id
+            return self.record_heartbeat(task.id, session_id, context)
         return None
-
-    def _maybe_shadow_commit(
-        self, cwd: Union[str, Path], task_id: int, session_id: Optional[str] = None
-    ) -> None:
-        """Trigger shadow commit if cwd is under the tracked non-git folder."""
-        try:
-            cwd_path = Path(cwd).resolve()
-            tracked = SHADOW_TRACKED_FOLDER.resolve()
-
-            # Only trigger for paths under the tracked folder
-            if not (cwd_path == tracked or tracked in cwd_path.parents):
-                return
-
-            # Don't commit if it's actually a git repo
-            if self._is_git_repo(cwd_path):
-                return
-
-            # Import here to avoid circular imports
-            from shadow_repo import ShadowRepoManager
-
-            mgr = ShadowRepoManager()
-            result = mgr.sync_and_commit(
-                str(tracked),  # Always commit from the root tracked folder
-                task_id=task_id,
-                session_id=session_id,
-            )
-
-            if result:
-                # Log silently - don't spam output
-                pass
-
-        except Exception:
-            # Shadow commits are best-effort, don't break heartbeat on failure
-            pass
-
-    def _is_git_repo(self, path: Union[str, Path]) -> bool:
-        """Check if a path is inside a git repository."""
-        path = Path(path)
-        while path != path.parent:
-            if (path / ".git").exists():
-                return True
-            path = path.parent
-        return False
 
     def process_heartbeats(self) -> int:
         """Process unprocessed heartbeats into sessions."""
@@ -4269,6 +4217,17 @@ class TaskDB:
                     current_session_id = None
                     last_heartbeat_time = None
                     session_start_time = None
+
+                # The task's first heartbeat in this batch may continue the
+                # session the previous batch left open. Without this, a
+                # batch boundary dropped the gap a single batch would have
+                # credited (2.5% of tracked time, measured 2026-12-03).
+                if current_session_id is None:
+                    resumed = self._reopen_latest_session(
+                        conn, current_task_id, hb_time, hb["session_id"], idle_timeout
+                    )
+                    if resumed:
+                        current_session_id, last_heartbeat_time = resumed
 
                 # Check if we need a new session
                 if current_session_id is None:
@@ -4328,6 +4287,68 @@ class TaskDB:
             conn.commit()
 
         return processed_count
+
+    def _reopen_latest_session(
+        self,
+        conn: sqlite3.Connection,
+        task_id: int,
+        hb_time: datetime,
+        claude_session_id: Optional[str],
+        idle_timeout: int,
+    ) -> Optional[Tuple[int, datetime]]:
+        """Reopen the task's latest session when ``hb_time`` falls within the
+        idle timeout of the task's last processed heartbeat.
+
+        Returns the session id and that heartbeat's time, or None. The tail a
+        previous batch added when it closed the session (``end_time`` past
+        the last heartbeat) is taken back, so the session ends up as one
+        batch would have built it. Two cases differ from one batch, on
+        purpose: a session is not carried past midnight, and not under
+        another Claude session id (see the checks below). Inside a batch both
+        still continue, as they always have.
+        """
+        # "processed + 0" keeps SQLite on the (task_id, timestamp) index. On
+        # "processed = 1" it picks the processed index and walks every
+        # processed heartbeat until it reaches this task's newest.
+        row = conn.execute(
+            "SELECT MAX(timestamp) AS last FROM heartbeats "
+            "WHERE task_id = ? AND processed + 0 = 1",
+            (task_id,),
+        ).fetchone()
+        if not row or not row["last"]:
+            return None
+        last = datetime.fromisoformat(row["last"])
+        if not 0 <= (hb_time - last).total_seconds() <= idle_timeout:
+            return None
+        # Daily totals count a session on its start date, so a session is
+        # not carried past midnight: the new day starts its own.
+        if hb_time.date() != last.date():
+            return None
+        session = conn.execute(
+            "SELECT id, end_time, session_id FROM sessions WHERE task_id = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        if not session:
+            return None
+        # The dashboard leaves a transcript out of the untracked timeline by
+        # the Claude session id its session row carries. Continuing a row
+        # under another id would show the new session's work twice.
+        if claude_session_id and session["session_id"] and claude_session_id != session["session_id"]:
+            return None
+        # The row must be the one that heartbeat closed: a row that ends
+        # before it (the clock moved back) belongs to something else.
+        if session["end_time"] and datetime.fromisoformat(session["end_time"]) < last:
+            return None
+        if session["end_time"]:
+            tail = (datetime.fromisoformat(session["end_time"]) - last).total_seconds()
+            if tail > 0:
+                conn.execute(
+                    "UPDATE sessions SET duration_seconds = MAX(0, duration_seconds - ?) "
+                    "WHERE id = ?",
+                    (int(tail), session["id"]),
+                )
+        return session["id"], last
 
     def _start_session(
         self,

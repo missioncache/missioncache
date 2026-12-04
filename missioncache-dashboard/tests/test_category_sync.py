@@ -348,3 +348,135 @@ class TestTaxonomyFrontendSync:
             f"TASK_ICON_COLORS keys drifted from CATEGORIES: "
             f"missing={set(CATEGORIES) - colors}, extra={colors - set(CATEGORIES)}"
         )
+
+
+class TestContinuedSessionSync:
+    """A later heartbeat batch can continue a task's latest session, which
+    changes that SQLite row after the mirror copied it. The dashboard reads
+    the mirror, so the change must reach it, or the continued time never
+    shows."""
+
+    def test_continued_session_reaches_the_mirror(self, synced_pair):
+        from datetime import datetime, timedelta
+
+        source, target = synced_pair
+        task = source.create_task("continued")
+        # Never two minutes either side of midnight: a session is not
+        # continued into a new day.
+        now = datetime.now()
+        now = max(now, now.replace(hour=0, minute=10, second=0, microsecond=0))
+
+        def beat(when):
+            with source.connection() as conn:
+                conn.execute(
+                    "INSERT INTO heartbeats (task_id, timestamp, processed) VALUES (?, ?, 0)",
+                    (task.id, when.isoformat()),
+                )
+                conn.commit()
+            source.process_heartbeats()
+
+        beat(now - timedelta(seconds=120))
+        target.sync_from_sqlite()
+        beat(now)
+        result = target.sync_from_sqlite()
+
+        with target.connection() as conn:
+            rows = conn.execute(
+                "SELECT duration_seconds, heartbeat_count, end_time FROM sessions "
+                "WHERE task_id = ?",
+                (task.id,),
+            ).fetchall()
+        assert [(d, c) for d, c, _ in rows] == [(120, 2)]
+        assert rows[0][2] == now
+        assert result.get("sessions_updated") == 1
+
+    def test_a_row_continued_then_followed_by_a_new_one_still_syncs(self, synced_pair):
+        """One batch can continue the mirrored session and then start the
+        next one after an idle gap. The continued row is then no longer the
+        task's latest, and must still reach the mirror."""
+        from datetime import datetime, timedelta
+
+        source, target = synced_pair
+        task = source.create_task("rolled-over")
+        start = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+
+        def insert(when):
+            with source.connection() as conn:
+                conn.execute(
+                    "INSERT INTO heartbeats (task_id, timestamp, processed) VALUES (?, ?, 0)",
+                    (task.id, when.isoformat()),
+                )
+                conn.commit()
+
+        insert(start)
+        source.process_heartbeats()
+        target.sync_from_sqlite()
+        insert(start + timedelta(seconds=120))
+        insert(start + timedelta(seconds=120 + source.idle_timeout_seconds + 60))
+        source.process_heartbeats()
+        target.sync_from_sqlite()
+
+        with target.connection() as conn:
+            rows = conn.execute(
+                "SELECT duration_seconds, heartbeat_count FROM sessions "
+                "WHERE task_id = ? ORDER BY id",
+                (task.id,),
+            ).fetchall()
+        with source.connection() as conn:
+            expected = [
+                tuple(r) for r in conn.execute(
+                    "SELECT duration_seconds, heartbeat_count FROM sessions "
+                    "WHERE task_id = ? ORDER BY id",
+                    (task.id,),
+                ).fetchall()
+            ]
+        assert len(expected) == 2 and expected[0][1] == 2
+        assert rows == expected
+
+    def test_a_quiet_tick_updates_nothing(self, synced_pair):
+        source, target = synced_pair
+        task = source.create_task("quiet")
+        with source.connection() as conn:
+            conn.execute(
+                "INSERT INTO sessions (task_id, start_time, duration_seconds, heartbeat_count) "
+                "VALUES (?, datetime('now'), 60, 1)",
+                (task.id,),
+            )
+            conn.commit()
+        target.sync_from_sqlite()
+        assert "sessions_updated" not in target.sync_from_sqlite()
+
+
+class TestSessionUpdateFailures:
+    def test_a_bad_row_is_counted_and_new_sessions_still_sync(self, synced_pair):
+        """One row that cannot be copied must not stop every new session
+        after it, on every sync."""
+        source, target = synced_pair
+        broken = source.create_task("broken")
+        healthy = source.create_task("healthy")
+        with source.connection() as conn:
+            conn.execute(
+                "INSERT INTO sessions (task_id, start_time, duration_seconds, heartbeat_count) "
+                "VALUES (?, datetime('now'), 60, 1)",
+                (broken.id,),
+            )
+            conn.commit()
+        target.sync_from_sqlite()
+        with source.connection() as conn:
+            conn.execute(
+                "UPDATE sessions SET duration_seconds = 90, heartbeat_count = 2, "
+                "end_time = 'not-a-time' WHERE task_id = ?",
+                (broken.id,),
+            )
+            conn.execute(
+                "INSERT INTO sessions (task_id, start_time, duration_seconds, heartbeat_count) "
+                "VALUES (?, datetime('now'), 30, 1)",
+                (healthy.id,),
+            )
+            conn.commit()
+
+        result = target.sync_from_sqlite()
+
+        assert result.get("error") is None
+        assert result["session_updates_sync_failed"] == 1
+        assert result["sessions_synced"] == 1

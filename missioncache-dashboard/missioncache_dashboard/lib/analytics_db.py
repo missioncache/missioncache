@@ -584,7 +584,17 @@ class AnalyticsDB:
                 result["tasks_sync_failed"] = tasks_failed
 
             # Sync sessions (incremental - only new sessions)
+            # Before the new rows are copied: see the method's docstring. One
+            # read transaction over both, so a heartbeat batch that commits
+            # between them cannot continue a row the refresh already read.
+            sqlite_conn.execute("BEGIN")
+            sessions_updated, updates_failed = self._refresh_continued_sessions_from_sqlite(sqlite_conn)
+            if sessions_updated:
+                result["sessions_updated"] = sessions_updated
+            if updates_failed:
+                result["session_updates_sync_failed"] = updates_failed
             sessions_synced, sessions_failed = self._sync_sessions_from_sqlite(sqlite_conn)
+            sqlite_conn.commit()
             result["sessions_synced"] = sessions_synced
             if sessions_failed:
                 result["sessions_sync_failed"] = sessions_failed
@@ -863,6 +873,60 @@ class AnalyticsDB:
                     print(f"[SYNC WARNING] Failed to sync session {row_dict.get('id')}: {e}")
 
         return synced, failed
+
+    def _refresh_continued_sessions_from_sqlite(self, sqlite_conn) -> tuple[int, int]:
+        """Copy changed numbers of the sessions a heartbeat batch may have
+        continued since the last sync. Returns (updated, failed).
+
+        A batch can continue only the session that was its task's latest, and
+        at the last sync that was the mirror's latest for the task. So the
+        mirror's latest row per task is compared, and this runs before the
+        new rows are copied: a batch can continue a row and then start the
+        next one after an idle gap, and the continued row is no longer the
+        latest in SQLite.
+        """
+        with self.connection() as conn:
+            mirror = {
+                row[0]: (row[1], row[2])
+                for row in conn.execute(
+                    "SELECT id, duration_seconds, heartbeat_count FROM sessions "
+                    "WHERE id IN (SELECT MAX(id) FROM sessions GROUP BY task_id)"
+                ).fetchall()
+            }
+        if not mirror:
+            return 0, 0
+        placeholders = ",".join("?" * len(mirror))
+        latest = {
+            r["id"]: r
+            for r in sqlite_conn.execute(
+                f"SELECT id, end_time, duration_seconds, heartbeat_count FROM sessions "
+                f"WHERE id IN ({placeholders})",
+                list(mirror),
+            ).fetchall()
+        }
+        changed = failed = 0
+        with self.connection() as conn:
+            for sid, src in latest.items():
+                if mirror[sid] == (src["duration_seconds"], src["heartbeat_count"]):
+                    continue
+                # One bad row is counted, not raised: raising would also stop
+                # the copy of every new session after it, on every sync.
+                try:
+                    conn.execute(
+                        "UPDATE sessions SET end_time = ?, duration_seconds = ?, "
+                        "heartbeat_count = ? WHERE id = ?",
+                        (
+                            datetime.fromisoformat(src["end_time"]) if src["end_time"] else None,
+                            src["duration_seconds"],
+                            src["heartbeat_count"],
+                            sid,
+                        ),
+                    )
+                    changed += 1
+                except Exception as e:
+                    failed += 1
+                    print(f"[SYNC WARNING] Failed to update session {sid}: {e}")
+        return changed, failed
 
     def get_sqlite_stats(self) -> dict:
         """Get current session/heartbeat stats directly from SQLite."""
