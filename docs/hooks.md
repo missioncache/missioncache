@@ -1,6 +1,6 @@
 # Hooks
 
-This document covers the five lifecycle events MissionCache hooks into Claude Code: `SessionStart`, `UserPromptSubmit`, `PreCompact`, `Stop` and `SessionEnd`. Together they are what makes MissionCache's context preservation and time tracking work without the user having to think about them. When you open a Claude Code session inside a MissionCache-tracked repo, the plugin knows what project you are on, records your activity, saves your context before compaction, and reminds you to update your files before you walk away - all of that is hooks.
+This document covers the four lifecycle events MissionCache hooks into Claude Code: `SessionStart`, `UserPromptSubmit`, `PreCompact` and `SessionEnd`. Together they are what makes MissionCache's context preservation and time tracking work without the user having to think about them. When you open a Claude Code session inside a MissionCache-tracked repo, the plugin knows what project you are on, records your activity, saves your context before compaction, and closes the session's entry in the resume lists when you exit - all of that is hooks.
 
 It assumes you have read [`architecture.md`](./architecture.md) for the shared vocabulary (`tasks.db`, heartbeats, sessions, `hooks-state.db`, `full_path`, the `find_task_for_cwd` resolution order). If a term in this doc is not defined here, it is defined there.
 
@@ -16,7 +16,7 @@ Claude Code's hook API lets a plugin register shell commands to run at specific 
 {
   "hooks": {
     "UserPromptSubmit": [{"hooks": [
-      {"type": "command", "command": "uv", "args": ["run", "--quiet", "--no-project", "--frozen", "--python", ">=3.11", "python", "${CLAUDE_PLUGIN_ROOT}/hooks/activity_tracker.py"], "timeout": 5},
+      {"type": "command", "command": "uv", "args": ["run", "--quiet", "--no-project", "--frozen", "--python", ">=3.11", "python", "${CLAUDE_PLUGIN_ROOT}/hooks/activity_tracker.py"], "timeout": 5, "async": true},
       {"type": "command", "command": "uv", "args": ["run", "--quiet", "--no-project", "--frozen", "--python", ">=3.11", "python", "${CLAUDE_PLUGIN_ROOT}/hooks/task_tracker.py"], "timeout": 5},
       {"type": "command", "command": "uv", "args": ["run", "--quiet", "--no-project", "--frozen", "--python", ">=3.11", "python", "${CLAUDE_PLUGIN_ROOT}/hooks/session_title.py"], "timeout": 5}
     ]}],
@@ -28,19 +28,16 @@ Claude Code's hook API lets a plugin register shell commands to run at specific 
     ]}],
     "SessionEnd": [{"hooks": [
       {"type": "command", "command": "uv", "args": ["run", "--quiet", "--no-project", "--frozen", "--python", ">=3.11", "python", "${CLAUDE_PLUGIN_ROOT}/hooks/session_end.py"]}
-    ]}],
-    "Stop": [{"hooks": [
-      {"type": "command", "command": "uv", "args": ["run", "--quiet", "--no-project", "--frozen", "--python", ">=3.11", "python", "${CLAUDE_PLUGIN_ROOT}/hooks/stop.py"], "timeout": 10}
     ]}]
   }
 }
 ```
 
-Each hook is a standalone Python script. Claude Code spawns them as subprocesses with the specified timeout, pipes event data in on stdin as JSON, and reads stdout (for context injection) and stderr (for user-visible reminders). The scripts never persist - they start, do their one job, and exit.
+Each hook is a standalone Python script. Claude Code spawns them as subprocesses with the specified timeout, pipes event data in on stdin as JSON, and reads stdout (for context injection). The scripts never persist - they start, do their one job, and exit.
 
-The launcher is `uv run --quiet --no-project --frozen --python ">=3.11" python <script>` rather than a bare `python3` for three reasons. `uv` is already a hard dependency (the plugin spawns its MCP server via `uvx`), and it is a real `.exe` on Windows - a requirement of exec form, which cannot spawn `.cmd`/`.bat` shims. Exec form passes each argument verbatim with no shell tokenization, so a plugin cache path containing spaces (the default under `C:\Users\<name>\...` for some usernames) cannot break the command. And `--python ">=3.11"` guarantees a modern interpreter everywhere: uv resolves a suitable Python (downloading one on first use if the machine has none), so the hooks stop depending on a `python3` name that most Windows Python installs lack. The installer pre-warms this resolution (`missioncache-install` runs `uv run --no-project --python ">=3.11" python -V` at plugin-install time) so the one-time interpreter download never races a hook's 5-second timeout. `--frozen` does nothing beside `--no-project`: it is there because the Claude plugin directory refuses a `uv run` without `--locked` or `--frozen`. `--quiet` hides the warning uv prints about that, and leaves the hook's own stderr alone. The hooks find `missioncache_db` themselves: each script makes the plugin's bundled `missioncache-db/` directory importable - six insert it into `sys.path`, `activity_tracker.py` passes it as `PYTHONPATH` to the `missioncache_db heartbeat-auto` subprocess it spawns - so the interpreter uv picks needs nothing pip-installed.
+The launcher is `uv run --quiet --no-project --frozen --python ">=3.11" python <script>` rather than a bare `python3` for three reasons. `uv` is already a hard dependency (the plugin spawns its MCP server via `uvx`), and it is a real `.exe` on Windows - a requirement of exec form, which cannot spawn `.cmd`/`.bat` shims. Exec form passes each argument verbatim with no shell tokenization, so a plugin cache path containing spaces (the default under `C:\Users\<name>\...` for some usernames) cannot break the command. And `--python ">=3.11"` guarantees a modern interpreter everywhere: uv resolves a suitable Python (downloading one on first use if the machine has none), so the hooks stop depending on a `python3` name that most Windows Python installs lack. The installer pre-warms this resolution (`missioncache-install` runs `uv run --no-project --python ">=3.11" python -V` at plugin-install time) so the one-time interpreter download never races a hook's 5-second timeout. `--frozen` does nothing beside `--no-project`: it is there because the Claude plugin directory refuses a `uv run` without `--locked` or `--frozen`. `--quiet` hides the warning uv prints about that, and leaves the hook's own stderr alone. The hooks find `missioncache_db` themselves: each script makes the plugin's bundled `missioncache-db/` directory importable - five insert it into `sys.path`, `activity_tracker.py` passes it as `PYTHONPATH` to the `missioncache_db heartbeat-auto` subprocess it spawns - so the interpreter uv picks needs nothing pip-installed.
 
-Seven hooks, five events: `UserPromptSubmit` runs *three* scripts (activity_tracker, task_tracker and session_title) in sequence because they have separate concerns but all trigger on the same event. The rest are one-to-one.
+Six hooks, four events: `UserPromptSubmit` runs *three* scripts (activity_tracker, task_tracker and session_title) because they have separate concerns but all trigger on the same event. Claude Code runs the hooks of one event in parallel. `activity_tracker` is `async`, since it prints nothing: the prompt does not wait for it. The rest are one-to-one.
 
 ### Event-to-hook map
 
@@ -51,7 +48,6 @@ Seven hooks, five events: `UserPromptSubmit` runs *three* scripts (activity_trac
 | `UserPromptSubmit` | `task_tracker.py` | 5s | Detect task-vs-context divergence and emit a reminder if Claude is forgetting to flip checkboxes |
 | `UserPromptSubmit` | `session_title.py` | 5s | Name the session after the project it is bound to, so other sessions can address it |
 | `PreCompact` | `pre_compact.py` | 30s | Save the recent turns to the journal and leave a one-line Pre-Compact Snapshot pointer in Recent Changes |
-| `Stop` | `stop.py` | 10s | If files were edited during the session, remind the user to run `/missioncache:save` |
 | `SessionEnd` | `session_end.py` | 1.5s by default, shared by every SessionEnd hook (the user can raise it with `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS`, a plugin cannot) | Close the session's entry in the resume lists, into Saved or Closed |
 
 `session_start.py` and `session_title.py` also record the session as seen in the resume lists (`missioncache_db.resume_sessions`), on every start and every prompt. Sessions started by the retired `missioncache-auto` are skipped (see [the `MISSIONCACHE_AUTO_MODE` signal](#the-missioncache_auto_mode-signal)).
@@ -89,6 +85,8 @@ The fallback is keyed on `CLAUDE_SESSION_ID`, which Claude Code does **not** inj
    - Writes `projects/<session-id>.json` with the project name and task id, for the statusline and task resolution.
    - Prints a markdown context block to stdout - this is the "Active Task Detected" banner Claude sees at the top of the session - with the task name, status, time invested, JIRA key, and the path to the MissionCache files.
    - Includes a `/missioncache:load` tip and a task-tracking discipline reminder telling Claude to use `mcp__plugin_missioncache_pm__update_tasks_file` instead of the built-in TaskCreate tool for MissionCache tasks.
+A SessionStart that carries `agent_id` belongs to a subagent that compacted, and the hook returns at once: the project block is for the main session. A `fork` source (a session forked from another) is handled like `resume` and `compact`: the hook leaves its own parent out of the parallel-session warning, and an unbound fork gets the hint to bind.
+
 4. **Skip silently on failure.** If `missioncache_db` cannot be imported (minimal install, not set up yet, whatever), the hook bails out quietly. Nothing on stdout, nothing in stderr, Claude's session proceeds as if no hook ran. Rules installation still runs independently - it does not depend on `missioncache_db` at all.
 
 **State files written:**
@@ -146,9 +144,11 @@ Without this, `should_skip()` would crash on `prompt.strip()` and the hook would
 
 **Subagent detection:** `if data.get("agent_id"): return` - when the hook fires inside a spawned subagent's context, it skips recording. Subagents are short-lived and their activity is already attributable to the parent session; recording heartbeats for them would double-count time.
 
+**Turns nobody typed:** the payload's `source` says who submitted the prompt. Only `user` and `sdk` (and a missing field, from Claude Code versions that do not send it) record a heartbeat. A loop or scheduled wakeup, a polled event or a system turn is skipped, so time is counted only for turns a person started.
+
 ## UserPromptSubmit: `task_tracker.py`
 
-**When:** Every user prompt, same trigger as `activity_tracker.py`. The two run in sequence but do not share any state - they are independent concerns on the same event.
+**When:** Every user prompt, same trigger as `activity_tracker.py`. Claude Code runs the two in parallel, and they share no state - they are independent concerns on the same event.
 
 **What it does:** Detects a specific failure mode: Claude has been appending findings to `<project>-context.md` under `### Task N` headings but forgetting to flip the corresponding `- [ ] N.` checkbox in `<project>-tasks.md`. When this divergence is detected, the hook prints a reminder to stdout that Claude sees as part of the prompt context.
 
@@ -166,7 +166,7 @@ The rationale is embedded in the module docstring and worth quoting:
 
 Both reminders are one line on purpose. They land in the context on every save that leaves the tasks file behind, and most of those saves finished nothing, so a long reminder costs context for no gain. The note that Claude Code's built-in `TaskCreate` is not the MissionCache tasks file lives once in the `session_start` output instead of in every reminder.
 
-**Same skip patterns as activity_tracker**, same subagent guard, same list-vs-string prompt flattening. These two hooks mirror each other in structure because they run back-to-back and share the same input shape.
+**Same skip patterns as activity_tracker**, same subagent guard, same `source` filter, same list-vs-string prompt flattening. These two hooks mirror each other in structure because they fire on the same event and share the same input shape.
 
 **Why this is not a feature of the MCP tool:** The divergence check has to run *on every prompt*, not on every `update_tasks_file` call. You can only detect "Claude forgot to flip the checkbox" by looking at the state of the two files on a schedule, and the only schedule Claude Code exposes to plugins is the hook event stream. Putting the check in an MCP tool would mean Claude has to proactively ask "am I drifting?" which is exactly the thing it forgets to do.
 
@@ -206,10 +206,10 @@ Both reminders are one line on purpose. They land in the context on every save t
 
 **What it does:**
 
-1. Find the active task via `find_task_for_cwd`. If no task, return.
+1. Return at once when the payload carries `agent_id`: a subagent compacting writes nothing into the project. Otherwise find the active task via `find_task_for_cwd`. If no task, return.
 2. Find the context file under `~/.missioncache/<task.full_path>/<task.name>-context.md` (or the bare `context.md` fallback for subtask layouts).
 3. Update the "Last Updated" timestamp line.
-4. Read the last few user prompts and assistant replies out of the JSONL transcript, truncate each to `MAX_TURN_CHARS`, and format them into a `**Pre-Compact Snapshot**` body.
+4. Read the last few user prompts and assistant replies out of the JSONL transcript (prompts nobody typed are left out: peer messages, task notices, interruption markers and compaction summaries), truncate each to `MAX_TURN_CHARS`, and format them into a `**Pre-Compact Snapshot**` body.
 5. Sanitize that body (see below) and append it to `<name>-journal.md` as a `### <timestamp>` entry, creating the journal with its header if needed.
 6. Prepend one line to Recent Changes as a `### <timestamp>` subsection via `context_health.prepend_recent_changes`: the last prompt, cut to 120 characters, and a pointer to the journal. The journal is written first, under the same lock, so the pointer never names text that is not there.
 7. Write the context file back.
@@ -226,25 +226,6 @@ The hook does not enforce the Recent Changes cap - that lives in `update_context
 **Why not save more aggressively:** You might expect the PreCompact hook to write a richer snapshot - a synthesized "Next Steps" section, a learnings summary, a `Recent Changes` block populated with what actually happened. It does not, because generating that content requires talking to Claude, and PreCompact is not the right moment for that: Claude is about to compact *because it is out of context*, and there is no budget for synthesizing a summary. The hook only does mechanical things that do not require the LLM.
 
 The richer save path is `/missioncache:save`, which is a slash command the user (or Claude) invokes explicitly. PreCompact is the backstop that ensures even a forgotten `/missioncache:save` leaves *some* trace in the context file.
-
-## Stop: `stop.py`
-
-**When:** Claude has finished responding to the user's prompt and Claude Code is about to return control to the terminal (the "stop" event). Runs once per message exchange, after Claude's reply is already shown.
-
-**What it does:** Checks whether Claude made any file edits during the exchange. If yes, and there is an active MissionCache task with MissionCache files on disk, prints a reminder to stderr:
-
-```
----
-**MissionCache Reminder:** You made file edits while working on **<task-name>**.
-Consider running `/missioncache:save` to save context before ending your session.
----
-```
-
-**How it detects edits:** The hook reads the transcript file at `input_data["transcript_path"]` (Claude Code's per-session JSONL log) and grep-strings for `"tool_use"` co-occurring with `"Write"` or `"Edit"`. This is intentionally approximate - a proper parser would be more expensive and the goal is just "did anything get written?", not a precise edit count. A false positive (reminder fires when nothing was actually modified) is annoying but harmless; a false negative (no reminder when edits happened) misses the point of the hook.
-
-**Why stderr:** Stop hook output goes to stderr specifically because Claude Code treats stderr from Stop hooks as *user-facing* messages - they are shown to the human in the terminal after Claude's reply, not injected back into Claude's context. This is the right channel for a "remember to save" nudge, because it is meant for the human, not Claude. Compare with UserPromptSubmit and SessionStart, which write to stdout specifically to land in Claude's context.
-
-**The stop hook does not fail the stop event.** If anything inside the try block crashes, the bare `except Exception: pass` swallows it. Stop hooks that fail can apparently cause weird Claude Code behavior, and a reminder failing is not worth breaking the session over.
 
 ## SessionEnd: `session_end.py`
 
@@ -306,7 +287,7 @@ The retired `missioncache-auto` CLI set `MISSIONCACHE_AUTO_MODE=1` in the enviro
 
 If you have a new event you want to hook into, the pattern is straightforward:
 
-1. **Add the hook command in `hooks/hooks.json`.** Pick the event (`SessionStart`, `UserPromptSubmit`, `PreCompact`, `Stop`, or another event Claude Code supports). Copy an existing exec-form entry (`"command": "uv"` plus the `args` list) and change only the script filename, with a reasonable `timeout`. Hooks that already have multiple scripts (like `UserPromptSubmit`) take a list; new events need a new top-level key.
+1. **Add the hook command in `hooks/hooks.json`.** Pick the event (`SessionStart`, `UserPromptSubmit`, `PreCompact`, `SessionEnd`, or another event Claude Code supports). Copy an existing exec-form entry (`"command": "uv"` plus the `args` list) and change only the script filename, with a reasonable `timeout`. Hooks that already have multiple scripts (like `UserPromptSubmit`) take a list; new events need a new top-level key.
 2. **Create the script under `hooks/<your_hook>.py`.**
    ```python
    #!/usr/bin/env python3
@@ -328,7 +309,7 @@ If you have a new event you want to hook into, the pattern is straightforward:
            return
        # ... do work ...
    ```
-3. **Decide stdout vs stderr.** stdout goes back into Claude's context (for SessionStart and UserPromptSubmit - Claude sees it before or with the next prompt). stderr is shown to the human in the terminal (for Stop, mainly). Pick based on who the message is for.
+3. **Decide stdout vs stderr.** stdout goes back into Claude's context (for SessionStart and UserPromptSubmit - Claude sees it before or with the next prompt). stderr from a hook that exits 0 is shown to nobody, Claude included, so a message meant to be read goes on stdout.
 4. **Never raise across the hook boundary.** Wrap everything in try/except with swallowing `pass` at the outermost level. A hook crash may or may not break the parent event depending on Claude Code's tolerance for non-zero exits, but in any case it is never worth failing the session over a telemetry hook.
 5. **Never block longer than the timeout.** Honor the timeout you declared in `hooks.json`. If your hook does I/O, make sure the I/O itself has a shorter timeout than the hook (e.g., `timeout=3` on a subprocess inside a 5-second hook).
 6. **Reinstall the plugin.** `claude plugins install missioncache@local` and restart Claude Code. The hook registry is re-read on plugin load.
@@ -371,11 +352,12 @@ Watch for import errors or exceptions. (On macOS/Linux a plain `echo '{}' | pyth
 
 ### "Heartbeats aren't being recorded"
 
-**Cause:** Four possibilities. In order of likelihood:
+**Cause:** Five possibilities. In order of likelihood:
 1. The hook is timing out. `activity_tracker.py` has a 5-second budget and spawns a 2-second subprocess - if the SQLite lock is contended beyond 2s, the subprocess gets killed.
 2. `tasks.db` is locked or corrupted. Check `sqlite3 ~/.missioncache/tasks.db "SELECT count(*) FROM heartbeats"`.
 3. `find_task_for_cwd` returned no task, so there is nothing to attribute a heartbeat to.
 4. The prompt matched a skip pattern (slash command, shell command, one-word control).
+5. Nobody typed the turn: a loop or scheduled wakeup, or another session's message, records no heartbeat.
 
 **Fix:** Run `activity_tracker.py` in isolation with a representative stdin payload and capture the output. Check the session transcript JSONL (`~/.claude/projects/<sanitized-cwd>/<session-id>.jsonl`) for hook stderr breadcrumbs and missioncache-db errors. For contention issues, the answer is almost always "wait and retry" - lock contention that exceeds the 2-second budget is rare enough to ignore.
 
@@ -391,12 +373,6 @@ Watch for import errors or exceptions. (On macOS/Linux a plain `echo '{}' | pyth
 
 **Fix:** This is by design. If you want to save state on manual compaction, run `/missioncache:save` explicitly before `/compact`. (There is no hook for `/compact` - it is not a plugin-observable event.)
 
-### "Stop reminder fires when I didn't actually edit anything"
-
-**Cause:** The edit detection is a string grep on the transcript file for `"tool_use"` co-occurring with `"Write"` or `"Edit"`. If the transcript includes a tool use that *mentioned* those tool names (for instance, Claude reading a doc about the Write tool), the grep fires a false positive.
-
-**Fix:** Ignore the reminder. It is annoying but harmless. A proper fix would require parsing the JSONL transcript and inspecting actual tool invocations, which is more work than the reminder is worth.
-
 ### "Rules in `~/.claude/rules/` aren't getting updated after a plugin upgrade"
 
 **Cause:** The file in `~/.claude/rules/` does not start with the `<!-- missioncache-plugin:managed` marker, so `install_bundled_rules` treats it as user-owned and leaves it alone.
@@ -407,7 +383,7 @@ Watch for import errors or exceptions. (On macOS/Linux a plain `echo '{}' | pyth
 
 **Cause:** The pytest mocking pattern in `hooks/tests/` is `patch.dict('sys.modules', {'missioncache_db': MagicMock()}) + importlib.reload(mod)`. This only works if the import is lazy (inside `main()`) or if the `sys.path` bootstrap is the first thing that runs.
 
-**Fix:** Move the `missioncache_db` import inside `main()` so reload sees the mock. If you are adding a new hook, follow the lazy-import pattern used in `session_title.py`, `session_start.py`, `pre_compact.py`, `stop.py`, and `task_tracker.py`. Only `activity_tracker.py` uses a non-lazy pattern, and even that one calls `missioncache_db` via subprocess rather than `import`.
+**Fix:** Move the `missioncache_db` import inside `main()` so reload sees the mock. If you are adding a new hook, follow the lazy-import pattern used in `session_title.py`, `session_start.py`, `pre_compact.py`, and `task_tracker.py`. Only `activity_tracker.py` uses a non-lazy pattern, and even that one calls `missioncache_db` via subprocess rather than `import`.
 
 ## Where to go from here
 

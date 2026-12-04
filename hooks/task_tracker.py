@@ -79,6 +79,12 @@ _LAST_UPDATED_RE = re.compile(
 # at 128. Do not assume the three are interchangeable.
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,256}$")
 
+
+# UserPromptSubmit sources for turns nobody typed (Claude Code 2.1.334). A
+# deny-list, so a source added later still records rather than going silent.
+_MACHINE_SOURCES = {"system", "loop_wakeup", "schedule_wakeup", "poll_event"}
+
+
 def should_skip(prompt: str) -> bool:
     """Return True if this prompt shouldn't trigger divergence checks."""
     trimmed = prompt.strip()
@@ -251,6 +257,12 @@ def main() -> None:
     if data.get("agent_id"):
         return
 
+    # A turn nobody typed (peer message, task notice, loop or schedule
+    # wakeup) is not work on the project. Payloads may omit the field while
+    # it rolls out, and an absent field keeps the old behaviour.
+    if data.get("source") in _MACHINE_SOURCES:
+        return
+
     raw_prompt = data.get("prompt", "")
     if isinstance(raw_prompt, list):
         raw_prompt = " ".join(
@@ -279,15 +291,14 @@ def main() -> None:
         # comes from missioncache_db rather than a hand-rolled
         # `Path.home() / ".missioncache"`, which would ignore the
         # MISSIONCACHE_ROOT override the rest of the process honors. Imported in
-        # the function, like stop.py and pre_compact.py, so the value is read at
+        # the function, like pre_compact.py, so the value is read at
         # call time and the hook stays importable without the package.
         missioncache_dir = MISSIONCACHE_ROOT / task.full_path
 
         # Two supported filename layouts:
         # - Top-level tasks: `{task.name}-tasks.md` / `{task.name}-context.md`
         # - Subtasks (nested under a parent task dir): `tasks.md` / `context.md`
-        # Mirrors the candidate lists in mcp-server/src/mcp_missioncache/helpers.py
-        # and hooks/stop.py.
+        # Mirrors the candidate lists in mcp-server/src/mcp_missioncache/helpers.py.
         tasks_file = next(
             (
                 f

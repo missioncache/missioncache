@@ -1,4 +1,4 @@
-"""Integration tests for session_start, pre_compact, and stop hooks.
+"""Integration tests for session_start, pre_compact, and the prompt hooks.
 
 Tests mock missioncache_db and use tmp_path for file I/O.
 """
@@ -303,6 +303,66 @@ class TestSessionStartStrictBinding:
         # It must call get_active_tasks scoped to the matched repo, not globally.
         mock_db.get_active_tasks.assert_called_once_with(7)
 
+    def test_fork_emits_hint_when_unbound(self, tmp_path, monkeypatch, capsys):
+        """Spec: a fork (source "fork" since Claude Code 2.1.214) is a
+        continuation like resume, so an unbound fork gets the same bind hint."""
+        self._redirect_state(monkeypatch, tmp_path)
+        cwd = tmp_path / "repo"
+        cwd.mkdir(parents=True)
+        monkeypatch.chdir(cwd)
+        monkeypatch.setattr("os.getcwd", lambda: str(cwd))
+        monkeypatch.delenv("CLAUDE_SESSION_ID", raising=False)
+        _patch_stdin_payload(monkeypatch, {"session_id": "fork-sid", "source": "fork"})
+
+        mod = self._reload_module()
+        import missioncache_db  # type: ignore[import-not-found]
+
+        mock_db = MagicMock()
+        mock_db.find_task_for_cwd.return_value = None
+        mock_db.get_repos.return_value = [
+            SimpleNamespace(id=7, path=str(cwd), short_name="repo")
+        ]
+        mock_db.get_active_tasks.return_value = [SimpleNamespace(name="billing-migration")]
+        monkeypatch.setattr(missioncache_db, "TaskDB", lambda: mock_db)
+        mod.main()
+
+        out = capsys.readouterr().out
+        assert "billing-migration" in out
+        assert "/missioncache:load" in out
+
+    def test_subagent_session_start_prints_nothing(self, tmp_path, monkeypatch, capsys):
+        """Spec: Claude Code 2.1.323 sends agent_id on the post-compaction
+        SessionStart of a subagent, with the parent's session id. The
+        parent's project block and pointers are not the subagent's, so the
+        hook must stay silent and write nothing for it."""
+        self._redirect_state(monkeypatch, tmp_path)
+        cwd = tmp_path / "repo"
+        cwd.mkdir(parents=True)
+        monkeypatch.chdir(cwd)
+        monkeypatch.setattr("os.getcwd", lambda: str(cwd))
+        monkeypatch.delenv("CLAUDE_SESSION_ID", raising=False)
+        _patch_stdin_payload(
+            monkeypatch,
+            {"session_id": "parent-sid", "source": "compact", "agent_id": "agent-1"},
+        )
+
+        mod = self._reload_module()
+        import missioncache_db  # type: ignore[import-not-found]
+
+        mock_db = MagicMock()
+        mock_db.find_task_for_cwd.return_value = SimpleNamespace(
+            id=1, name="alpha", status="active", jira_key=None, full_path=None
+        )
+        mock_db.get_task_time.return_value = 0
+        mock_db.format_duration.return_value = "0m"
+        monkeypatch.setattr(missioncache_db, "TaskDB", lambda: mock_db)
+        mod.main()
+
+        assert capsys.readouterr().out == ""
+        assert not mock_db.find_task_for_cwd.called
+        pointer_dir = tmp_path / ".claude" / "hooks" / "state" / "cwd-session"
+        assert not pointer_dir.exists() or not any(pointer_dir.iterdir())
+
     def test_compact_emits_hint_when_unbound(self, tmp_path, monkeypatch, capsys):
         """A compact normally keeps the same session_id, so a bound session
         resolves via find_task_for_cwd and skips this branch. But if a
@@ -487,7 +547,7 @@ class TestGetSessionContextValidation:
         )
 
         mod = self._reload_module()
-        sid, source, _tp = mod.get_session_context()
+        sid, source, _tp, _aid = mod.get_session_context()
         assert sid is None
         # source still propagates - the source field is documented as a
         # plain enum string and isn't a security boundary.
@@ -508,7 +568,7 @@ class TestGetSessionContextValidation:
         )
 
         mod = self._reload_module()
-        sid, _source, _tp = mod.get_session_context()
+        sid, _source, _tp, _aid = mod.get_session_context()
         assert sid is None
 
     def test_rejects_non_string_session_id(self, monkeypatch):
@@ -526,7 +586,7 @@ class TestGetSessionContextValidation:
         )
 
         mod = self._reload_module()
-        sid, _source, _tp = mod.get_session_context()
+        sid, _source, _tp, _aid = mod.get_session_context()
         assert sid is None
 
     def test_accepts_uuid_shaped_session_id(self, monkeypatch):
@@ -548,7 +608,7 @@ class TestGetSessionContextValidation:
         )
 
         mod = self._reload_module()
-        sid, source, _tp = mod.get_session_context()
+        sid, source, _tp, _aid = mod.get_session_context()
         assert sid == "00000000-0000-0000-0000-000000000000"
         assert source == "resume"
 
@@ -573,7 +633,7 @@ class TestGetSessionContextValidation:
         )
 
         mod = self._reload_module()
-        sid, source, _tp = mod.get_session_context()
+        sid, source, _tp, _aid = mod.get_session_context()
         assert sid == "stdin-sid"
         assert source == "resume"
 
@@ -593,7 +653,7 @@ class TestGetSessionContextValidation:
         )
 
         mod = self._reload_module()
-        sid, source, _tp = mod.get_session_context()
+        sid, source, _tp, _aid = mod.get_session_context()
         assert sid is None
         assert source == "resume"
 
@@ -609,7 +669,7 @@ class TestGetSessionContextValidation:
         _patch_stdin_payload(monkeypatch, {"source": "resume"})
 
         mod = self._reload_module()
-        sid, source, _tp = mod.get_session_context()
+        sid, source, _tp, _aid = mod.get_session_context()
         assert sid == "env-sid"
         assert source == "resume"
 
@@ -625,7 +685,7 @@ class TestGetSessionContextValidation:
         # No stdin payload - exercise the env-var-only path.
 
         mod = self._reload_module()
-        sid, _source, _tp = mod.get_session_context()
+        sid, _source, _tp, _aid = mod.get_session_context()
         assert sid is None
 
 
@@ -670,7 +730,7 @@ class TestPreCompact:
         # files through the repo, and it no longer reads repos at all.
         return task_dir, ctx_file, mock_task
 
-    def _run(self, monkeypatch, mock_db, transcript_path=None, tmp_path=None, session_id=None):
+    def _run(self, monkeypatch, mock_db, transcript_path=None, tmp_path=None, session_id=None, extra=None):
         """Reload pre_compact with stdin payload and mock missioncache_db.
 
         The mock carries the REAL context_health module: the hook routes its
@@ -687,6 +747,7 @@ class TestPreCompact:
         payload = {"transcript_path": str(transcript_path) if transcript_path else "", "cwd": "/fake/cwd"}
         if session_id:
             payload["session_id"] = session_id
+        payload.update(extra or {})
         monkeypatch.setattr("sys.stdin", StringIO(json.dumps(payload)))
         with patch.dict(
             "sys.modules",
@@ -728,6 +789,75 @@ class TestPreCompact:
         assert "**Last Updated:**" in content
         # New snapshot marker (replaces the legacy "Auto-saved before compaction")
         assert "Pre-Compact Snapshot" in content
+
+    def test_subagent_compaction_writes_nothing(self, tmp_path, monkeypatch):
+        """Spec: Claude Code 2.1.323 sends agent_id on PreCompact when a
+        subagent compacts, with the parent's session id. The snapshot would
+        be the parent's and land in the parent's project, so nothing is
+        written (three such snapshots landed in a real project on 2026-12-03)."""
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        _task_dir, ctx_file, mock_task = self._setup_task(tmp_path)
+        before = ctx_file.read_text()
+
+        mock_db = MagicMock()
+        mock_db.find_task_for_cwd.return_value = mock_task
+        self._run(monkeypatch, mock_db, tmp_path=tmp_path, extra={"agent_id": "agent-7"})
+
+        assert ctx_file.read_text() == before
+        assert not (ctx_file.parent / "compact-task-journal.md").exists()
+        mock_db.find_task_for_cwd.assert_not_called()
+
+    def test_last_prompt_is_what_the_user_typed(self, tmp_path, monkeypatch):
+        """The snapshot's "Last prompt" names the last prompt the person
+        typed. Peer-session messages, task notices and the compaction summary
+        are turns nobody typed (a 2026-12-03 snapshot named a peer agent's
+        message). Record shapes are the ones Claude Code 2.1.335
+        writes: a typed prompt carries origin kind "human", a peer message
+        rowSource "recorded" and no origin. Shapes were counted across 1,295
+        local transcripts on 2026-12-04, older versions included."""
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        _task_dir, ctx_file, mock_task = self._setup_task(tmp_path)
+        transcript = tmp_path / "transcript.jsonl"
+        transcript.write_text("\n".join(json.dumps(r) for r in [
+            {"type": "user", "message": {"role": "user", "content": "legacy typed prompt"}},
+            {"type": "user", "origin": {"kind": "human"},
+             "message": {"role": "user", "content": "plan the release"}},
+            {"type": "user", "rowSource": "recorded",
+             "message": {"role": "user", "content": "Another Claude session sent a message: PEER-XYZ"}},
+            {"type": "user", "rowSource": "recorded", "origin": {"kind": "task-notification"},
+             "message": {"role": "user", "content": "<task-notification>TASK-XYZ"}},
+            {"type": "user", "isCompactSummary": True,
+             "message": {"role": "user", "content": "This session is being continued SUMMARY-XYZ"}},
+            # Before Claude Code 2.1.332 a peer message carried neither field.
+            {"type": "user",
+             "message": {"role": "user", "content": "Another Claude session sent a message: OLDPEER-XYZ"}},
+            {"type": "user", "rowSource": "harness",
+             "message": {"role": "user", "content": "[Request interrupted by user] INTERRUPT-XYZ"}},
+            # A prompt submitted by a plugin on the person's Run is kept.
+            {"type": "user", "origin": {"kind": "plugin"},
+             "message": {"role": "user", "content": "PLUGIN-RUN prompt"}},
+            {"type": "user", "origin": {"kind": "human"},
+             "message": {"role": "user", "content": "plan the release"}},
+            # Marked only by their fields, with text no prefix matches, and
+            # last, so "Last prompt" shows whether the fields are read.
+            {"type": "user", "rowSource": "recorded",
+             "message": {"role": "user", "content": "FIELD-PEER please rebase"}},
+            {"type": "user", "origin": {"kind": "task-notification"},
+             "message": {"role": "user", "content": "FIELD-TASK job finished"}},
+        ]))
+
+        mock_db = MagicMock()
+        mock_db.find_task_for_cwd.return_value = mock_task
+        self._run(monkeypatch, mock_db, transcript_path=transcript, tmp_path=tmp_path)
+
+        content = ctx_file.read_text()
+        assert 'Last prompt: "plan the release"' in content
+        journal = (ctx_file.parent / "compact-task-journal.md").read_text()
+        assert "legacy typed prompt" in journal
+        assert "PLUGIN-RUN prompt" in journal
+        for noise in ("PEER-XYZ", "TASK-XYZ", "SUMMARY-XYZ", "OLDPEER-XYZ", "INTERRUPT-XYZ",
+                      "FIELD-PEER", "FIELD-TASK"):
+            assert noise not in journal
 
     def test_snapshot_includes_recent_user_and_assistant_turns(
         self, tmp_path, monkeypatch
@@ -1029,116 +1159,6 @@ class TestPreCompact:
             "retry success must not leave a sticky error"
         )
 
-
-# ── stop ──────────────────────────────────────────────────────────────────
-
-
-class TestStop:
-    def _run_stop(self, monkeypatch, stdin_data, mock_db):
-        """Helper to run stop.main() with given stdin and mock DB."""
-        monkeypatch.setattr("sys.stdin", StringIO(json.dumps(stdin_data)))
-
-        with patch.dict("sys.modules", {"missioncache_db": MagicMock(TaskDB=lambda: mock_db)}):
-            import importlib
-            import hooks.stop as mod
-
-            importlib.reload(mod)
-            mod.main()
-
-    def test_detects_edits_shows_reminder(self, tmp_path, monkeypatch, capsys):
-        """stop shows missioncache reminder when transcript contains Write/Edit tool uses.
-
-        Uses the real Claude Code transcript shape: a top-level ``assistant``
-        record whose ``message.content`` is a list of blocks, one a compact-JSON
-        ``tool_use`` block. Written with compact separators (no space after the
-        colon) to match how Claude Code serializes transcripts.
-        """
-        transcript = tmp_path / "transcript.jsonl"
-        transcript.write_text(
-            # A record with an explicit null message must not abort the scan:
-            # ``rec.get("message", {})`` returns None here (the key exists), so
-            # a naive ``.get("content")`` chain would AttributeError and the
-            # outer except would silently skip the reminder. The Edit below it
-            # must still be seen.
-            json.dumps({"type": "user", "message": None}, separators=(",", ":"))
-            + "\n"
-            + json.dumps(
-                {
-                    "type": "assistant",
-                    "message": {
-                        "content": [
-                            {"type": "text", "text": "editing now"},
-                            {"type": "tool_use", "id": "t1", "name": "Edit", "input": {}},
-                        ]
-                    },
-                },
-                separators=(",", ":"),
-            )
-            + "\n"
-            + json.dumps(
-                {
-                    "type": "assistant",
-                    "message": {
-                        "content": [
-                            {"type": "tool_use", "id": "t2", "name": "Write", "input": {}},
-                        ]
-                    },
-                },
-                separators=(",", ":"),
-            )
-            + "\n"
-        )
-
-        orbit_dir = tmp_path / ".claude" / "orbit" / "active" / "stop-task"
-        orbit_dir.mkdir(parents=True)
-        (orbit_dir / "stop-task-context.md").write_text("# Context")
-
-        mock_task = SimpleNamespace(
-            id=1, name="stop-task", full_path="active/stop-task"
-        )
-        mock_db = MagicMock()
-        mock_db.find_task_for_cwd.return_value = mock_task
-
-        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
-
-        self._run_stop(
-            monkeypatch,
-            {"transcript_path": str(transcript), "cwd": str(tmp_path)},
-            mock_db,
-        )
-
-        err = capsys.readouterr().err
-        assert "stop-task" in err
-        assert "missioncache:save" in err.lower() or "MissionCache Reminder" in err
-
-    def test_no_reminder_when_no_edits(self, tmp_path, monkeypatch, capsys):
-        """stop does not show reminder when transcript has no Write/Edit tool uses."""
-        transcript = tmp_path / "transcript.jsonl"
-        transcript.write_text(
-            json.dumps(
-                {
-                    "type": "assistant",
-                    "message": {
-                        "content": [
-                            {"type": "tool_use", "id": "r1", "name": "Read", "input": {}},
-                        ]
-                    },
-                },
-                separators=(",", ":"),
-            )
-            + "\n"
-        )
-
-        mock_db = MagicMock()
-
-        self._run_stop(
-            monkeypatch,
-            {"transcript_path": str(transcript), "cwd": str(tmp_path)},
-            mock_db,
-        )
-
-        err = capsys.readouterr().err
-        assert "MissionCache Reminder" not in err
 
 
 # ── task_tracker ──────────────────────────────────────────────────────────
@@ -1445,6 +1465,32 @@ class TestTaskTracker:
 
         assert capsys.readouterr().out == ""
         mock_db.find_task_for_cwd.assert_not_called()
+
+    @pytest.mark.parametrize("source", ["system", "loop_wakeup", "schedule_wakeup", "poll_event"])
+    def test_skip_turns_nobody_typed(self, monkeypatch, capsys, source):
+        """Spec: UserPromptSubmit `source` (types for 2.1.334) marks peer
+        messages, task notices and wakeups as machine-injected. Those turns
+        are not the user working on the project, so no reminder fires."""
+        mock_db = MagicMock()
+        self._run_tracker(
+            monkeypatch,
+            {"session_id": "s1", "cwd": "/tmp", "prompt": "hello", "source": source},
+            mock_db,
+        )
+        assert capsys.readouterr().out == ""
+        mock_db.find_task_for_cwd.assert_not_called()
+
+    @pytest.mark.parametrize("source", ["user", "sdk", None, "some_future_source"])
+    def test_typed_turns_still_checked(self, monkeypatch, source):
+        """A typed prompt, an SDK prompt, a payload without the field (it is
+        still rolling out) or a source added later keeps today's behaviour."""
+        mock_db = MagicMock()
+        mock_db.find_task_for_cwd.return_value = None
+        payload = {"session_id": "s1", "cwd": "/tmp", "prompt": "hello"}
+        if source:
+            payload["source"] = source
+        self._run_tracker(monkeypatch, payload, mock_db)
+        mock_db.find_task_for_cwd.assert_called()
 
     def test_skip_empty_prompt(self, monkeypatch, capsys):
         """Skips divergence check for empty prompts."""
@@ -2596,6 +2642,46 @@ class TestParallelSessionDetection:
         assert "Parallel MissionCache Session Warning" in out
         assert "- `beta`" in out
 
+    # ── fork: a forked session continues its parent's conversation ───────
+
+    def test_fork_does_not_warn_about_its_own_parent(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """Spec: since Claude Code 2.1.214 a fork starts with source "fork"
+        (hooks.md SessionStart sources). The parent it forked from is the
+        conversation being continued, exactly as on resume, so it is not a
+        parallel session to warn about."""
+        self._redirect_state(monkeypatch, tmp_path)
+        cwd = tmp_path / "fork-repo"
+        cwd.mkdir()
+        monkeypatch.chdir(cwd)
+        monkeypatch.setattr("os.getcwd", lambda: str(cwd))
+        monkeypatch.delenv("CLAUDE_SESSION_ID", raising=False)
+
+        self._seed_project_state(
+            tmp_path, [("fork-sid", "alpha"), ("parent-sid", "beta")]
+        )
+        self._seed_transcript(tmp_path, cwd, "parent-sid")
+
+        mod = self._reload_module()
+        monkeypatch.setattr(mod, "_resolve_session_pid", lambda: None)
+        self._seed_pid_record(tmp_path, "parent-sid", os.getpid(), start_time=None)
+        # The parent owned this cwd until the fork started.
+        mod.write_cwd_session_pointer("parent-sid")
+        _patch_stdin_payload(
+            monkeypatch, {"session_id": "fork-sid", "source": "fork"}
+        )
+
+        import missioncache_db  # type: ignore[import-not-found]
+
+        mock_db = MagicMock()
+        mock_db.find_task_for_cwd.return_value = None
+        mock_db.get_repos.return_value = []
+        monkeypatch.setattr(missioncache_db, "TaskDB", lambda: mock_db)
+        mod.main()
+
+        assert "Parallel MissionCache Session Warning" not in capsys.readouterr().out
+
     # ── Codex P1: exclude resumed-from session from parallel detection ────
 
 
@@ -2765,6 +2851,27 @@ class TestActivityTracker:
         mod.main()
 
         assert recorded["argv"] == [sys.executable, "-m", "missioncache_db", "heartbeat-auto"]
+
+    @pytest.mark.parametrize(
+        "source,expect_heartbeat",
+        [("system", False), ("loop_wakeup", False), ("schedule_wakeup", False),
+         ("poll_event", False), ("user", True), (None, True), ("some_future_source", True)],
+    )
+    def test_heartbeat_only_for_typed_turns(self, monkeypatch, source, expect_heartbeat):
+        """Spec: UserPromptSubmit `source` (types for 2.1.334): `system` and
+        the wakeups are machine-injected turns, so they record no time. An
+        absent field (still rolling out) keeps recording."""
+        calls: list = []
+        monkeypatch.setattr(
+            subprocess, "run",
+            lambda argv, **kw: calls.append(argv) or SimpleNamespace(returncode=0, stdout=b"", stderr=b""),
+        )
+        payload = {"prompt": "do something real", "session_id": "sid-x", "cwd": "/tmp"}
+        if source:
+            payload["source"] = source
+        self._feed_stdin(monkeypatch, payload)
+        self._reload_module().main()
+        assert bool(calls) is expect_heartbeat
 
     def test_subprocess_env_carries_bundled_missioncache_db_on_pythonpath(self, monkeypatch):
         """PYTHONPATH passed to the subprocess must contain the bundled
@@ -3661,7 +3768,12 @@ class TestLeadSessionStartReminder:
         # session on a timer nobody agreed to.
         assert "offer to restart" in out.lower()
         assert "do not schedule it" in out.lower()
-        assert "/missioncache:brief --delta" not in out
+        # Claude Code restores unexpired scheduled tasks on resume
+        # (scheduled-tasks docs), so the loop may still be running. The
+        # reminder must send the lead to CronList before offering a restart,
+        # or a second loop doubles every tick.
+        assert "CronList" in out
+        assert "loop ended" not in out.lower()
 
     def test_resume_reminds_the_lead(self, tmp_path, monkeypatch, capsys):
         import missioncache_db  # type: ignore[import-not-found]
@@ -3808,3 +3920,40 @@ class TestResumeListHooks:
             import hooks.session_end as mod
 
             mod.main()
+
+
+# ── hooks.json ────────────────────────────────────────────────────────────
+
+
+class TestHooksManifest:
+    """The manifest Claude Code reads. Spec: hooks.md (an `async` hook does
+    not hold the event, and Claude never sees stderr from a hook that exits
+    0) and the maintainer's 2026-12-03 decision: the heartbeat hook prints
+    nothing, so it runs async, and the Stop reminder nobody saw is gone."""
+
+    MANIFEST = Path(__file__).resolve().parent.parent / "hooks.json"
+
+    def _commands(self):
+        data = json.loads(self.MANIFEST.read_text())
+        for event, groups in data["hooks"].items():
+            for group in groups:
+                for hook in group["hooks"]:
+                    yield event, hook
+
+    def test_heartbeat_hook_is_async(self):
+        hooks = [h for _e, h in self._commands() if h["args"][-1].endswith("activity_tracker.py")]
+        assert len(hooks) == 1 and hooks[0].get("async") is True
+
+    def test_hooks_that_print_context_are_not_async(self):
+        # Output of an async hook never reaches Claude, so these must stay sync.
+        for _e, h in self._commands():
+            if not h["args"][-1].endswith("activity_tracker.py"):
+                assert not h.get("async"), h["args"][-1]
+
+    def test_no_stop_hook_and_every_script_exists(self):
+        data = json.loads(self.MANIFEST.read_text())
+        assert "Stop" not in data["hooks"]
+        hooks_dir = self.MANIFEST.parent
+        for _e, h in self._commands():
+            script = h["args"][-1].replace("${CLAUDE_PLUGIN_ROOT}/hooks/", "")
+            assert (hooks_dir / script).is_file(), script

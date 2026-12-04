@@ -117,7 +117,7 @@ When the user asks you to have a project's session do something ("tell api-gatew
 
 ### Step 7: After Compaction or Resume
 
-The role and the delta cursor live in the database, not in this conversation. A scheduled loop does not: a compaction or a resume ends it, and the next tick picks up from the cursor. After either, the session-start hook prints a `## Lead session` reminder. When you see it, say in one line that the role is still active and that the delta loop is not running, and offer to restart it, asking again how often and for how long. Do not reschedule it yourself, do not assume the pace or the window it ran with before, and do not run a brief unasked.
+The role and the delta cursor live in the database, not in this conversation. Claude Code restores unexpired scheduled tasks on resume, so the delta loop may still be there. After a compaction or a resume, the session-start hook prints a `## Lead session` reminder. When you see it, check `CronList` for a `/missioncache:brief --delta` task first. If one is there, say in one line that the role and its loop are still active, and schedule nothing. If none is, say in one line that the role is still active and that the delta loop is not running, and offer to restart it, asking again how often and for how long. Do not reschedule it yourself, do not assume the pace or the window it ran with before, and do not run a brief unasked.
 
 ## Example Output
 

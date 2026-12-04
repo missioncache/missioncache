@@ -495,8 +495,13 @@ def write_session_project(task_name: str, session_id: str, task_id: int | None =
     write_session_binding(session_id, task_name, task_id=task_id)
 
 
-def get_session_context() -> tuple[str | None, str | None, str | None]:
-    """Get ``(session_id, source, transcript_path)`` from stdin JSON or env var.
+# Sources that continue an earlier conversation, so its own session is not
+# a parallel one. A fork starts a new session id from an existing one.
+_CONTINUATION_SOURCES = ("resume", "compact", "fork")
+
+
+def get_session_context() -> tuple[str | None, str | None, str | None, str | None]:
+    """Get ``(session_id, source, transcript_path, agent_id)`` from stdin JSON or env var.
 
     **stdin is the authority for ``session_id``.** The value Claude Code
     puts on this hook's stdin IS the identity of the event being handled;
@@ -537,6 +542,7 @@ def get_session_context() -> tuple[str | None, str | None, str | None]:
     session_id = os.environ.get("CLAUDE_SESSION_ID")
     source: str | None = None
     transcript_path: str | None = None
+    agent_id: str | None = None
     try:
         if sys.stdin is None:
             # pythonw / detached launchers close stdin entirely; the hook
@@ -555,6 +561,7 @@ def get_session_context() -> tuple[str | None, str | None, str | None]:
             # below - fail closed, never a silent fall-through to env.
             session_id = data.get("session_id") or session_id
             source = data.get("source")
+            agent_id = data.get("agent_id")
             raw_transcript = data.get("transcript_path")
             if isinstance(raw_transcript, str) and raw_transcript:
                 transcript_path = raw_transcript
@@ -564,7 +571,7 @@ def get_session_context() -> tuple[str | None, str | None, str | None]:
         pass
     if not _is_valid_session_id(session_id):
         session_id = None
-    return session_id, source, transcript_path
+    return session_id, source, transcript_path, agent_id
 
 
 def _resume_hint_for_cwd(db, cwd: str) -> str | None:
@@ -614,7 +621,13 @@ def _resume_hint_for_cwd(db, cwd: str) -> str | None:
 def main():
     """Check for active task and output context."""
     # Write term-session mapping BEFORE MissionCacheDB (independent of task detection)
-    session_id, source, transcript_path = get_session_context()
+    session_id, source, transcript_path, agent_id = get_session_context()
+    # A subagent that compacts fires SessionStart with the parent's session
+    # id and its own agent_id (Claude Code 2.1.323). Acting on it would print
+    # the parent's project block into the subagent and move the parent's
+    # pointers, so a subagent gets nothing.
+    if agent_id:
+        return
     if session_id:
         write_term_session_mapping(session_id)
         # Record THIS session's process pid so a later SessionStart can tell
@@ -633,14 +646,14 @@ def main():
         # Detect other sessions whose transcripts in this cwd were touched
         # in the last few minutes, to warn about parallel work in the same
         # codebase (statusline confusion, git conflicts, heartbeat
-        # misrouting). On resume/compact, exclude the resumed-from session:
+        # misrouting). On resume/compact/fork, exclude the session continued from:
         # its transcript is often still fresh, but it is the conversation
         # being continued, not a competing parallel session.
         transcript_dir = Path(transcript_path).parent if transcript_path else None
         parallel_sids = _detect_parallel_sessions(
             Path.cwd(), session_id, transcript_dir=transcript_dir
         )
-        if source in ("resume", "compact"):
+        if source in _CONTINUATION_SOURCES:
             prev_sid_from_pointer = _read_cwd_pointer_sid(Path.cwd())
             if prev_sid_from_pointer:
                 parallel_sids = [
@@ -709,12 +722,16 @@ def main():
                     print(
                         "\n## Lead session\n\n"
                         "This session is the designated MissionCache lead "
-                        "(`/missioncache:lead`). Any delta-brief loop ended with "
-                        "the compaction. Tell the user the role is still active "
-                        "and offer to restart it, asking again how often to "
-                        "check and for how long. Do not schedule it, do not "
-                        "assume the previous pace or window, and do not run a "
-                        "brief unasked. `/missioncache:unlead` ends the "
+                        "(`/missioncache:lead`). A delta-brief loop may have "
+                        "survived: Claude Code restores unexpired scheduled "
+                        "tasks on resume. Check `CronList` for a "
+                        "`/missioncache:brief --delta` task first. If one is "
+                        "there, tell the user the role and its loop are still "
+                        "active. If none is, tell the user the role is still "
+                        "active and offer to restart the loop, asking again how "
+                        "often to check and for how long. Do not schedule it, "
+                        "do not assume the previous pace or window, and do not "
+                        "run a brief unasked. `/missioncache:unlead` ends the "
                         "role.\n"
                     )
             except Exception:
@@ -778,8 +795,8 @@ def main():
             # Output context (stdout goes to Claude's context)
             print(output)
 
-        elif source in ("resume", "compact") and session_id:
-            # Continuation (resume/compact) with no project bound. Normally a
+        elif source in _CONTINUATION_SOURCES and session_id:
+            # Continuation (resume/compact/fork) with no project bound. Normally a
             # compact keeps the same session_id, so a bound session resolves
             # above via find_task_for_cwd and never reaches here; this branch
             # fires only when the session genuinely has no binding. We no

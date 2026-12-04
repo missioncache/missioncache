@@ -227,7 +227,7 @@ MissionCache's load-bearing piece is the `mcp-missioncache` MCP server. Around i
 | Component | Purpose | Installs via |
 |---|---|---|
 | `mcp-missioncache` | MCP server (project state, file ops, time tracking) | Bundled with the Claude plugin; `pipx install mcp-missioncache` for other tools |
-| `missioncache` Claude plugin | Slash commands as `/missioncache:*`, lifecycle hooks (SessionStart, PreCompact, Stop, UserPromptSubmit), rules | Claude Code plugin marketplace |
+| `missioncache` Claude plugin | Slash commands as `/missioncache:*`, lifecycle hooks (SessionStart, UserPromptSubmit, PreCompact, SessionEnd), rules | Claude Code plugin marketplace |
 | `missioncache-db` | SQLite layer at `~/.missioncache/tasks.db` | `pip install missioncache-db` |
 | `missioncache-dashboard` | Local FastAPI + vanilla JS web UI at `localhost:8787`, DuckDB analytics layer (Claude Code only) | Runs as a launchd/systemd service |
 | `missioncache-statusline` | Optional multi-line terminal display (Claude Code only) | Bundled with `missioncache-dashboard`, wired into `~/.claude/settings.json` |

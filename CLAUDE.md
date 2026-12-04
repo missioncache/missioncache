@@ -30,7 +30,6 @@
 | `hooks/hooks.json` | Hook definitions |
 | `hooks/session_start.py` | SessionStart hook |
 | `hooks/pre_compact.py` | PreCompact hook |
-| `hooks/stop.py` | Stop hook |
 | `hooks/activity_tracker.py` | UserPromptSubmit hook (heartbeat recording) |
 | `hooks/task_tracker.py` | UserPromptSubmit hook (missioncache task-tracking divergence reminder) |
 | `hooks/session_title.py` | UserPromptSubmit hook (names the session after its bound project, so peers can address it) |

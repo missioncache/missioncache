@@ -249,6 +249,35 @@ def _extract_text(content):
     return "\n".join(texts)
 
 
+# Turns Claude Code injects that nobody typed. Current transcripts mark them
+# with an origin kind or a rowSource. Older ones carry neither, so the text
+# Claude Code wraps them in is matched as well.
+_MACHINE_ORIGIN_KINDS = {"task-notification"}
+_MACHINE_ROW_SOURCES = {"recorded", "harness"}
+_MACHINE_TEXT_PREFIXES = (
+    "Another Claude session sent a message",
+    "<teammate-message",
+    "<cross-session-message",
+    "<task-notification",
+    "[Request interrupted",
+    "<local-command-stdout",
+    "<bash-stdout",
+)
+
+
+def _is_typed_prompt(rec, text):
+    """True unless the user record is a turn nobody typed: a peer message, a
+    task notice, an interruption marker or a compaction summary."""
+    if rec.get("isMeta") or rec.get("isCompactSummary"):
+        return False
+    origin = rec.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") in _MACHINE_ORIGIN_KINDS:
+        return False
+    if rec.get("rowSource") in _MACHINE_ROW_SOURCES:
+        return False
+    return not text.lstrip().startswith(_MACHINE_TEXT_PREFIXES)
+
+
 def _read_recent_turns(transcript_path):
     """Return (user_prompts, assistant_replies), each capped at MAX_TURNS."""
     user_prompts: list[str] = []
@@ -268,9 +297,9 @@ def _read_recent_turns(transcript_path):
                 except json.JSONDecodeError:
                     continue
                 rtype = rec.get("type")
-                if rtype == "user" and not rec.get("isMeta"):
+                if rtype == "user":
                     text = _extract_text(rec.get("message", {}).get("content", ""))
-                    if text.strip():
+                    if text.strip() and _is_typed_prompt(rec, text):
                         user_prompts.append(text)
                 elif rtype == "assistant":
                     text = _extract_text(rec.get("message", {}).get("content", ""))
@@ -414,6 +443,11 @@ def _read_stdin_payload():
 def main():
     """Save context before compaction."""
     payload = _read_stdin_payload()
+    # A subagent that compacts fires PreCompact with the parent's session id
+    # and its own agent_id (Claude Code 2.1.323). Its snapshot would land in
+    # the parent's project files, so a subagent writes nothing.
+    if payload.get("agent_id"):
+        return
     transcript_path = payload.get("transcript_path")
     cwd = payload.get("cwd") or os.getcwd()
     session_id = payload.get("session_id") or os.environ.get("CLAUDE_SESSION_ID")

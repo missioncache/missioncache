@@ -19,7 +19,7 @@ Everything else is either a producer (hooks write heartbeats, MCP tools create f
 |-----------|-----------|--------------|--------------|
 | MCP server | `mcp-server/` | Exposes 41 tools to Claude Code over stdio for managing projects, files, time, and project-management items | One subprocess per Claude Code session, started on demand via `uvx` |
 | missioncache-db | `missioncache-db/` | SQLite schema, data classes, and all direct DB operations. Every other component calls into this instead of opening the DB themselves | In-process library - embedded by MCP server, hooks, and dashboard |
-| Hooks | `hooks/` | Short-lived Python scripts Claude Code invokes on session lifecycle events (prompt submitted, session started, context compacting, session stopped) | One shot per event. Seven hooks on five events, each with a timeout budget between 5 and 30 seconds, except SessionEnd, which gets 1.5 seconds by default |
+| Hooks | `hooks/` | Short-lived Python scripts Claude Code invokes on session lifecycle events (prompt submitted, session started, context compacting, session ended) | One shot per event. Six hooks on four events, each with a timeout budget between 5 and 30 seconds, except SessionEnd, which gets 1.5 seconds by default |
 | Commands | `commands/` | Slash command markdown files that describe workflows to Claude. They do not run code - Claude reads them and decides which MCP tools to call | Parsed by Claude Code on plugin load, rendered when user types `/missioncache:<name>` |
 | Dashboard | `missioncache-dashboard/` | FastAPI backend plus an HTML frontend (one page and a shared script) at `http://localhost:8787` for visualizing time, tasks, and sessions | One persistent process, usually managed by launchd |
 | iTerm2 panels | `missioncache-dashboard/missioncache_dashboard/iterm/`, with the HTTP side and pages in `panels/` | Optional macOS daemon, `missioncache-iterm`, installed with `--iterm-panels`. It serves the Recent Sessions and Saved Tabs panels on `127.0.0.1:8791`, registers them and three key-binding functions with iTerm2 over its Python API, and reads and writes the resume lists through missioncache-db | One persistent process under the `com.missioncache.iterm` LaunchAgent, restarted when iTerm2 reconnects |
@@ -94,11 +94,7 @@ Claude Code fires `PreCompact` when it is about to compress the conversation to 
 
 This is the load-bearing piece of MissionCache's memory story. Without it, the context file would go stale between sessions and Claude would lose the thread on resume. The time budget is larger than the other hooks because heartbeat processing is not free on large DBs.
 
-### 5. Session stop
-
-`hooks/stop.py` runs when the session ends. It reads the transcript file Claude Code points it at, checks whether any `Write` or `Edit` tool calls happened during the session, and if there is an active task with MissionCache files, prints a stderr reminder to run `/missioncache:save`. It does not touch the DB - its job is purely to nudge the user.
-
-### 6. Dashboard reflection
+### 5. Dashboard reflection
 
 Separately from the per-session flow above, the dashboard is a persistent process reading from a DuckDB copy of the SQLite DB. At startup (or on explicit `GET /api/sync`) it copies tables from `~/.missioncache/tasks.db` into `~/.missioncache/tasks.duckdb`, which it then uses for fast aggregate queries. The dashboard also reads MissionCache files directly from disk to render task modals, and it reads `~/.claude/projects/<cwd>/*.jsonl` files (Claude Code's own transcript store) to render untracked activity.
 
@@ -284,7 +280,7 @@ If you are iterating against a marketplace-installed copy instead, push your cha
 
 ### 2. Add a new hook
 
-Decide which Claude Code hook event you want to react to. The supported events are documented in Claude Code's hook reference - MissionCache currently uses four: `SessionStart`, `UserPromptSubmit` (three hooks), `PreCompact`, `Stop`.
+Decide which Claude Code hook event you want to react to. The supported events are documented in Claude Code's hook reference - MissionCache currently uses four: `SessionStart`, `UserPromptSubmit` (three hooks), `PreCompact`, `SessionEnd`.
 
 Write a Python script in `hooks/` that:
 
@@ -305,7 +301,7 @@ Add it to `hooks/hooks.json` under the corresponding event:
 ]
 ```
 
-Multiple hooks on the same event run in the order they are listed. They share no state other than what they write to disk. If you need to coordinate with another hook, use a file under `~/.claude/hooks/state/`.
+Claude Code runs the hooks of one event in parallel, so no hook can rely on another having run first. They share no state other than what they write to disk. If you need to coordinate with another hook, use a file under `~/.claude/hooks/state/`.
 
 Reinstall the plugin and restart Claude Code for the hook definition changes to take effect.
 

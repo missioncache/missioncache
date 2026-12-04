@@ -32,6 +32,11 @@ SKIP_PATTERNS = [
 ]
 
 
+# UserPromptSubmit sources for turns nobody typed (Claude Code 2.1.334). A
+# deny-list, so a source added later still records rather than going silent.
+_MACHINE_SOURCES = {"system", "loop_wakeup", "schedule_wakeup", "poll_event"}
+
+
 def should_skip(prompt: str) -> bool:
     trimmed = prompt.strip()
     return any(p.search(trimmed) for p in SKIP_PATTERNS)
@@ -45,6 +50,12 @@ def main():
 
     # Skip in subagent context
     if data.get("agent_id"):
+        return
+
+    # A turn nobody typed (peer message, task notice, loop or schedule
+    # wakeup) is not work on the project. Payloads may omit the field while
+    # it rolls out, and an absent field keeps the old behaviour.
+    if data.get("source") in _MACHINE_SOURCES:
         return
 
     raw_prompt = data.get("prompt", "")
