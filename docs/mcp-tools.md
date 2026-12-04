@@ -26,7 +26,7 @@ MissionCache ships a single MCP server, registered in `plugin.json` as:
 
 The server name is `pm` (for "project management"), and combined with the plugin name (`missioncache`), Claude Code exposes every tool under the prefix `mcp__plugin_missioncache_pm__<tool_name>`. So the Python function `list_active_tasks` in `mcp-server/src/mcp_missioncache/tools_tasks.py` is callable from Claude as `mcp__plugin_missioncache_pm__list_active_tasks`.
 
-The server itself is a [FastMCP](https://github.com/modelcontextprotocol/python-sdk) application. The entry point (`server.py`) is a short file that does nothing but import the tool modules to trigger their `@mcp.tool()` decorators:
+The server itself is a [FastMCP](https://github.com/modelcontextprotocol/python-sdk) application. The entry point (`server.py`) is a short file. It imports the tool modules to trigger their `@mcp.tool()` decorators, then adjusts every registered tool: an argument the tool does not declare is refused, and a dict result is sent as compact JSON text:
 
 ```python
 from .app import mcp  # noqa: F401
@@ -387,7 +387,7 @@ Heartbeats are raw timestamps - they don't become time on a task until `process_
 
 ### `process_heartbeats`
 
-**When to use:** You want to flush accumulated heartbeats into `sessions` rows, which is what the dashboard actually reads for time totals. The MissionCache PreCompact and Stop hooks call this automatically, but you can call it on demand after a batch of work.
+**When to use:** You want to flush accumulated heartbeats into `sessions` rows, which is what the dashboard actually reads for time totals. The MissionCache PreCompact hook calls this automatically, but you can call it on demand after a batch of work.
 
 **Parameters:** None.
 
@@ -759,7 +759,7 @@ The thing that makes this server pleasant to extend is that tools are flat, inde
 
 **Cause:** `record_heartbeat` writes to `heartbeats` (unprocessed) but `get_task_time` reads from `sessions` (processed). The aggregation step in between only happens when `process_heartbeats` runs.
 
-**Fix:** Call `process_heartbeats` manually, or wait for the next PreCompact / Stop hook. See `architecture.md`'s invariants for the full guarantee.
+**Fix:** Call `process_heartbeats` manually, or wait for the next PreCompact hook. See `architecture.md`'s invariants for the full guarantee.
 
 ## Where to go from here
 

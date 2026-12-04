@@ -76,3 +76,44 @@ def test_a_misspelled_argument_fails_instead_of_being_dropped(tmp_path):
             )
         )
     assert ctx.read_text() == "# demo - Context\n"
+
+
+def test_tool_results_go_out_as_compact_json(tmp_path):
+    """Spec: the maintainer's 2026-12-03 decision. Indented JSON was a sixth
+    of all tool output. The wire text is compact JSON, with no
+    output schema and no second structured copy, and it parses to the same
+    dict the function returns."""
+    import json
+
+    # A path outside the data root: the tool answers with its error dict,
+    # which is a dict result like any other.
+    ctx = tmp_path / "demo-context.md"
+    ctx.write_text("# demo - Context\n")
+    result = asyncio.run(
+        server.mcp.call_tool("update_context_file", {"context_file": str(ctx), "next_steps_add": ["two"]})
+    )
+    text = result.content[0].text
+    payload = json.loads(text)
+    assert isinstance(payload, dict) and payload
+    assert text == json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    assert result.structured_content is None
+
+
+def test_no_tool_publishes_an_output_schema():
+    tools = server.mcp._tool_manager.list_tools()
+    assert tools
+    for tool in tools:
+        assert tool.fn_metadata.output_schema is None, tool.name
+
+
+def test_tool_functions_still_return_dicts_when_called_directly(tmp_path):
+    """Tests and in-process callers use the functions, not the wire, and
+    the compact text is applied only on the wire."""
+    from mcp_missioncache import tools_docs
+
+    result = asyncio.run(
+        tools_docs.update_context_file(
+            context_file=str(tmp_path / "demo-context.md"), next_steps_add=["x"]
+        )
+    )
+    assert isinstance(result, dict) and result

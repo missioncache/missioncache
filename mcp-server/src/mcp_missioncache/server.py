@@ -6,7 +6,11 @@ Slim entry point. Tool implementations live in split modules
 Importing them registers their tools with the shared mcp instance from app.py.
 """
 
+import functools
+import inspect
 import logging
+
+import pydantic_core
 
 # Import shared mcp instance
 from .app import mcp  # noqa: F401
@@ -35,6 +39,45 @@ def _forbid_unknown_arguments():
 
 
 _forbid_unknown_arguments()
+
+
+def _compact(fn):
+    """Wrap a tool body so a dict or list result goes out as compact JSON.
+
+    The SDK turns a returned dict into text with ``indent=2``, which was
+    a sixth of all MissionCache tool output, measured 2026-12-03. A
+    string result is sent as it is, with no output schema and no second,
+    structured copy. Every client already parses the text as JSON.
+    """
+
+    @functools.wraps(fn)
+    async def wrapper(**kwargs):
+        result = fn(**kwargs)
+        if inspect.isawaitable(result):
+            result = await result
+        if isinstance(result, (dict, list)):
+            return pydantic_core.to_json(result, fallback=str).decode()
+        return result
+
+    return wrapper
+
+
+def _compact_tool_output():
+    """Send every tool's result as compact JSON text.
+
+    Done here, on the registered tools, so the functions themselves still
+    return dicts to the code and tests that call them directly. Tools with an
+    output schema are left alone: their structured result is validated
+    against it.
+    """
+    for tool in mcp._tool_manager.list_tools():
+        if tool.fn_metadata.output_schema is not None:
+            continue
+        tool.fn = _compact(tool.fn)
+        tool.is_async = True
+
+
+_compact_tool_output()
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
