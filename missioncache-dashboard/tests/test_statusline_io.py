@@ -128,7 +128,8 @@ class TestGetHealthStatusCache:
     def test_expired_cache_not_returned(self, tmp_path, monkeypatch):
         """When cache is expired, the function does NOT return stale data.
 
-        It attempts an HTTP fetch (which we let fail), falling back to [{"service": "OK"}].
+        It attempts an HTTP fetch (which we let fail). A failed check is
+        unknown, so nothing is shown, never "OK" (decided 2026-12-03).
         """
         cache_file = tmp_path / "health-cache.json"
         stale_data = {
@@ -145,8 +146,8 @@ class TestGetHealthStatusCache:
         )
 
         result = mod.get_health_status()
-        # Should NOT contain the stale incident
-        assert result == [{"service": "OK"}]
+        # Should NOT contain the stale incident, and must not claim OK
+        assert result == []
 
     def test_cached_model_notice_filtered_when_toggle_off(self, tmp_path, monkeypatch):
         """A fresh cache holding a model-suspension incident is filtered on

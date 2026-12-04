@@ -87,6 +87,8 @@ Each future is collected with a 3-second `timeout` and wrapped in try/except. On
 | `~/.claude/scripts/codex-usage-cache.json` | 300s | Codex usage API (`chatgpt.com/backend-api/wham/usage`) |
 | `~/.claude/hooks/state/version-cache.json` | (until version bump) | GitHub release date lookup for the installed Claude Code version |
 
+A failed fetch is cached too: the cache file gets a fresh timestamp and the last good value, so a failing source is tried again after its TTL instead of on every render. Usage numbers are kept this way for at most 30 minutes after they were fetched, then dropped. A failed release check is retried after 30 minutes. A failed status check shows nothing, never "OK".
+
 On cache hit, the future returns instantly from a file read. On cache miss, the network call happens inside the thread pool, gated by 2-3 second timeouts inside each `urllib.request.urlopen` call. The net effect is that almost every render is fast, with the occasional slow render when a cache expires.
 
 **The version cache is persistent** rather than TTL-based - once we know when version 1.0.50 was released, that date never changes. The cache file maps `version -> iso_timestamp` and grows a few bytes per Claude Code update. No eviction.
@@ -204,12 +206,13 @@ Always renders dir; git cell is only shown inside a git repo.
 - **Elapsed** - from `cost.total_duration_ms`, formatted as `Hh MMm` or `Mm SSs`.
 - **Now** - `datetime.now().strftime("%a %b %-d, %-I:%M%p")` lowercased. No timezone handling because the statusline is local-time only.
 - **Context** - `ctx_percent`, then the tokens in use and the window size when stdin carries `current_usage` and `context_window_size`. Moved here from the K8s row, in place of the old Edits cell.
+- **Cache** - `format_prompt_cache` on stdin's `prompt_cache` object: the hit ratio and the expiry time while the cache is warm, or "cold" and what the next turn re-sends, plus the miss count and the last miss's cause. Hidden until caching is observed, and behind the `statusline.prompt_cache` setting. The cause string comes from stdin, so control characters are stripped before it is drawn.
 
 ### Line 5: K8s + Version + Health
 
 - **K8s** - `get_k8s_context()` runs `kubectl config current-context`. Cell is empty if `kubectl` is not installed or returns nothing.
 - **Version** - `claude --version` + a GitHub releases API lookup for the release date. Shows age as `(Nd)` after the version. Color is green if the version has been reviewed (`/whats-new` ran for it) or yellow if not - the "reviewed" state lives in `~/.claude/cache/whats-new-version`.
-- **Health** - incidents from `https://status.claude.com/api/v2/incidents.json`, filtered to the services in the `statusline.claude_status_services` setting (default `Code`, `Claude API`), and shown only while `statusline.claude_status` is on. Unresolved incidents render with a colored status label; resolved-within-recent-hours render with a green checkmark and muted color; otherwise shows `Claude Status: OK`.
+- **Health** - incidents from `https://status.claude.com/api/v2/incidents.json`, filtered to the services in the `statusline.claude_status_services` setting (default `Code`, `Claude API`), and shown only while `statusline.claude_status` is on. Unresolved incidents render with a colored status label; resolved-within-recent-hours render with a green checkmark and muted color; a successful check with no incidents shows `Claude Status: OK`, and a failed check shows nothing.
 
 ### Line 6: Usage
 

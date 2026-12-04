@@ -426,6 +426,7 @@ class TestLoadStatuslineConfig:
             "claude_status_services": ["Code", "Claude API"],
             "model_suspensions": False,
             "addons_after_status": False,
+            "prompt_cache": True,
         }
 
     def test_partial_config_fills_defaults(self, tmp_path, monkeypatch):

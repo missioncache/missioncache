@@ -24,6 +24,7 @@ Configuration:
 
 import base64
 import json
+import math
 import os
 import platform
 import re
@@ -223,6 +224,7 @@ ICONS = {
     "pr_changes": "\U0001f534",
     "pr_draft": "⚪",
     "pr": "\U0001f535",
+    "cache": "\U0001f4be",
 }
 
 PIPE = f"  {COLORS['pipe']}\u2502{RESET}  "
@@ -289,6 +291,8 @@ _DEFAULT_STATUSLINE_CONFIG = {
     # as the footer. Opt in to push them below it when the addons carry the
     # information you scan for first and status is the afterthought.
     "addons_after_status": False,
+    # Prompt cache state from stdin (Claude Code 2.1.251+). No network call.
+    "prompt_cache": True,
 }
 
 
@@ -336,6 +340,10 @@ USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 
 CODEX_USAGE_CACHE = SCRIPTS_DIR / "codex-usage-cache.json"
 CODEX_USAGE_TTL = 60
+# How old the last good usage numbers (Claude or Codex) may be and still be
+# shown while the API fails. Past this they are dropped rather than shown as
+# current.
+_USAGE_KEEP_MAX = 1800
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 CODEX_AUTH_FILE = Path.home() / ".codex" / "auth.json"
 CODEX_CONFIG_FILE = Path.home() / ".codex" / "config.toml"
@@ -581,6 +589,7 @@ def parse_input(raw: str) -> dict:
                 f"\nmodel object: {json.dumps(data.get('model', {}), indent=2)}\n"
                 f"Full data keys: {list(data.keys())}\n"
                 f"\ncost object: {json.dumps(data.get('cost', {}), indent=2)}\n"
+                f"\nprompt_cache object: {json.dumps(data.get('prompt_cache'), indent=2)}\n"
             )
         except OSError:
             pass
@@ -646,7 +655,72 @@ def parse_input(raw: str) -> dict:
         "effort_level": effort_level,
         "thinking_enabled": thinking_enabled,
         "pr": data.get("pr"),
+        "prompt_cache": data.get("prompt_cache"),
     }
+
+
+_MISS_CAUSE_WORDS = {
+    "tools_changed": "tools changed",
+    "system_prompt_changed": "system prompt changed",
+    "ttl_expired_5m": "idle past 5m",
+    "likely_server_side": "server side",
+}
+
+
+_LATEST_SANE_EPOCH = 1e11  # year 5138: past it, fromtimestamp() can fail
+
+
+def _finite(v):
+    """A real, finite number, or None."""
+    return v if isinstance(v, (int, float)) and math.isfinite(v) else None
+
+
+def format_prompt_cache(pc: object, now: float | None = None) -> tuple[str, bool] | None:
+    """The prompt cache cell's value, and whether it warns.
+
+    Reads the stdin ``prompt_cache`` object (statusline docs, "Prompt cache
+    fields"). What sits in the cache is the conversation, whose size the
+    Context cell already shows, so this shows the cache's state: warm with
+    its hit ratio and the clock time it expires, or cold with what the next
+    turn re-caches, plus the last miss and its cause. A clock time, not a
+    countdown: Claude Code re-runs the statusline when a warm cache reaches
+    ``expires_at``, so the cell turns cold without a refresh timer.
+
+    Returns None when there is nothing to show: no object yet (before the
+    first response, or Claude Code before 2.1.251) or no caching observed.
+    """
+    if not isinstance(pc, dict) or not pc.get("caching_observed"):
+        return None
+    now = time.time() if now is None else now
+    # A value that int() or fromtimestamp() cannot take would make the whole
+    # statusline fall back, so it is treated as missing.
+    expires_at = _finite(pc.get("expires_at"))
+    if expires_at is not None and not 0 < expires_at < _LATEST_SANE_EPOCH:
+        expires_at = None
+    warm = bool(pc.get("warm")) and (expires_at is None or expires_at > now)
+    if warm:
+        hit = _finite(pc.get("hit_ratio"))
+        text = f"{int(hit * 100)}%" if hit is not None and 0 <= hit <= 1 else "warm"
+        if expires_at is not None:
+            text += f" until {_format_wall_time(expires_at)}"
+    else:
+        recache = pc.get("recache_tokens_if_cold")
+        text = "cold"
+        if isinstance(recache, int) and recache > 0:
+            text += f", next turn re-caches {_fmt_window(recache)}"
+    misses = pc.get("misses")
+    if isinstance(misses, int) and misses > 0:
+        text += f", {misses} miss" + ("" if misses == 1 else "es")
+        cause = pc.get("last_miss_cause")
+        causes = cause.get("causes") if isinstance(cause, dict) else None
+        if isinstance(causes, list) and causes and isinstance(causes[0], str):
+            # An unknown cause is shown as sent, minus control characters
+            # (it reaches the terminal) and cut to a cell's width.
+            words = _MISS_CAUSE_WORDS.get(causes[0]) or _ADDON_CTRL_RE.sub(
+                "", causes[0].replace("_", " "))[:30]
+            if words:
+                text += f" (last: {words})"
+    return text, not warm
 
 
 # ============ SESSION STATE ============
@@ -1112,6 +1186,7 @@ _LATEST_RELEASE_TTL = 21600  # 6 hours - kept long because GitHub's
 # NAT with multiple users running this plugin can exhaust the quota fast at
 # tighter TTLs. Releases don't happen multiple times per hour anyway, so a
 # stale "latest" indicator is a non-issue.
+_LATEST_RELEASE_RETRY = 1800  # a failed check is tried again after 30 minutes
 
 
 def get_version_info(running: str) -> tuple[str, str]:
@@ -1141,17 +1216,20 @@ def get_version_info(running: str) -> tuple[str, str]:
     latest_version = ""
     latest_date: datetime | None = None
     latest_entry = cache.get("__latest__")
+    fresh = False
     if isinstance(latest_entry, dict):
+        latest_version = latest_entry.get("version", "") or ""
+        pub_str = latest_entry.get("published_at", "")
+        if isinstance(pub_str, str) and pub_str:
+            try:
+                latest_date = datetime.fromisoformat(pub_str)
+            except ValueError:
+                latest_version, latest_date = "", None
         checked_at = latest_entry.get("checked_at", 0)
-        if isinstance(checked_at, (int, float)) and time.time() - checked_at < _LATEST_RELEASE_TTL:
-            latest_version = latest_entry.get("version", "") or ""
-            pub_str = latest_entry.get("published_at", "")
-            if isinstance(pub_str, str) and pub_str:
-                try:
-                    latest_date = datetime.fromisoformat(pub_str)
-                except ValueError:
-                    latest_version, latest_date = "", None
-    if not latest_version:
+        ttl = _LATEST_RELEASE_RETRY if latest_entry.get("failed") else _LATEST_RELEASE_TTL
+        fresh = isinstance(checked_at, (int, float)) and time.time() - checked_at < ttl
+    if not fresh:
+        tag = pub = ""
         try:
             req = urllib.request.Request(
                 "https://api.github.com/repos/anthropics/claude-code/releases/latest",
@@ -1159,19 +1237,23 @@ def get_version_info(running: str) -> tuple[str, str]:
             )
             with urllib.request.urlopen(req, timeout=2) as resp:
                 data = json.loads(resp.read())
-                tag = data.get("tag_name", "").lstrip("v")
-                pub = data.get("published_at", "")
-                if tag and pub:
-                    latest_version = tag
-                    latest_date = datetime.fromisoformat(pub.replace("Z", "+00:00"))
-                    cache["__latest__"] = {
-                        "version": latest_version,
-                        "published_at": latest_date.isoformat(),
-                        "checked_at": time.time(),
-                    }
-                    _atomic_write_json(cache_file, cache)
+            tag = data.get("tag_name", "").lstrip("v")
+            pub = data.get("published_at", "")
+            if tag and pub:
+                latest_date = datetime.fromisoformat(pub.replace("Z", "+00:00"))
+                latest_version = tag
         except Exception:
-            pass
+            tag = pub = ""
+        # A failure is stamped too, marked failed and with the last known
+        # release kept, so it is tried again after _LATEST_RELEASE_RETRY
+        # instead of on every render.
+        cache["__latest__"] = {
+            "version": latest_version,
+            "published_at": latest_date.isoformat() if latest_date else "",
+            "checked_at": time.time(),
+            "failed": not (tag and pub),
+        }
+        _atomic_write_json(cache_file, cache)
 
     # Only a newer tagged release gets an arrow. A running version ahead of
     # the cached latest usually means the cache predates a release (it lives
@@ -1241,8 +1323,9 @@ def _apply_health_filters(incidents: list[dict]) -> list[dict]:
 def get_health_status() -> list[dict]:
     """Return list of health incident dicts.
     An entry with service='OK' means all clear.
-    Returns [] immediately when the Claude status line is disabled in config,
-    so the HTTP call to status.claude.com is skipped entirely."""
+    Returns [] when the last check failed (unknown is never shown as OK), and
+    immediately when the Claude status line is disabled in config, so the
+    HTTP call to status.claude.com is skipped entirely."""
     if not STATUSLINE_CONFIG["claude_status"]:
         return []
     # Check cache
@@ -1250,6 +1333,8 @@ def get_health_status() -> list[dict]:
         try:
             cache = json.loads(HEALTH_CACHE.read_text(encoding="utf-8"))
             if time.time() - cache.get("timestamp", 0) < HEALTH_TTL and "incidents" in cache:
+                if cache["incidents"] is None:
+                    return []  # the last check failed: status unknown, show nothing
                 return _apply_health_filters(cache["incidents"])
         except (json.JSONDecodeError, OSError):
             pass
@@ -1259,7 +1344,8 @@ def get_health_status() -> list[dict]:
         with urllib.request.urlopen(HEALTH_URL, timeout=3) as r:
             data = json.loads(r.read())
             now = datetime.now(timezone.utc)
-            for inc in data.get("incidents", []):
+            # A 200 without the field (an error body) is a failed check, not "no incidents".
+            for inc in data["incidents"]:
                 affected = []
                 for comp in inc.get("components", []):
                     cid = comp.get("id")
@@ -1310,7 +1396,10 @@ def get_health_status() -> list[dict]:
                     except Exception:
                         pass
     except Exception:
-        pass
+        # A failed check (timeout, 429, bad JSON) says nothing about Claude's
+        # health. Cache it as unknown for the TTL and show nothing, never OK.
+        _atomic_write_json(HEALTH_CACHE, {"timestamp": time.time(), "incidents": None})
+        return []
 
     # Cache the raw (unfiltered, OK-fallback-free) incident list so the
     # model_suspensions toggle applies on the next render without waiting for
@@ -1445,10 +1534,12 @@ def get_usage_data() -> dict | None:
         try:
             cached_at = datetime.fromisoformat(cached["cached_at"])
             if (datetime.now(timezone.utc) - cached_at).total_seconds() < USAGE_TTL:
+                if cached.get("data") is None:
+                    return {"is_oauth": True}
                 return _parse_usage_response(cached["data"])
         except Exception:
             pass
-    stale_data = cached.get("data") if cached else None
+    stale_data, stale_fetched = _kept_on_failure(cached, "data")
 
     token = _get_oauth_token()
     if not token:
@@ -1465,16 +1556,33 @@ def get_usage_data() -> dict | None:
         )
         with urllib.request.urlopen(req, timeout=3) as resp:
             data = json.loads(resp.read().decode())
-        _atomic_write_json(USAGE_CACHE, {
-            "cached_at": datetime.now(timezone.utc).isoformat(),
-            "data": data,
-        })
+        now = datetime.now(timezone.utc).isoformat()
+        _atomic_write_json(USAGE_CACHE, {"cached_at": now, "fetched_at": now, "data": data})
         return _parse_usage_response(data)
     except Exception:
-        # API failed (429, timeout, etc.) - fall back to stale cache if available
+        # API failed (429, timeout, etc.). Stamp the failure and keep the last
+        # numbers, so the call is retried after the TTL, not on every render.
+        _atomic_write_json(USAGE_CACHE, {
+            "cached_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": stale_fetched,
+            "data": stale_data,
+        })
         if stale_data:
             return _parse_usage_response(stale_data)
         return {"is_oauth": True}
+
+
+def _kept_on_failure(cached: dict | None, key: str) -> tuple[object, str | None]:
+    """The last good value under ``key`` and when it was fetched, or
+    ``(None, None)`` once it is older than _USAGE_KEEP_MAX."""
+    if not isinstance(cached, dict) or cached.get(key) is None:
+        return None, None
+    fetched = cached.get("fetched_at") or cached.get("cached_at")
+    try:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(fetched)).total_seconds()
+    except Exception:
+        return None, None
+    return (cached[key], fetched) if age < _USAGE_KEEP_MAX else (None, None)
 
 
 # ============ CODEX USAGE ============
@@ -1485,15 +1593,17 @@ def get_codex_usage() -> dict | None:
     if not CODEX_ENABLED or not CODEX_AUTH_FILE.exists():
         return None
 
-    # Check cache
+    # Check cache (read once, reuse for the stale fallback)
+    cache = None
     if CODEX_USAGE_CACHE.exists():
         try:
             cache = json.loads(CODEX_USAGE_CACHE.read_text(encoding="utf-8"))
             cached_at = datetime.fromisoformat(cache["cached_at"])
             if (datetime.now(timezone.utc) - cached_at).total_seconds() < CODEX_USAGE_TTL:
-                return cache["parsed"]
+                return cache.get("parsed") or {"codex_installed": True}
         except Exception:
             pass
+    stale, stale_fetched = _kept_on_failure(cache, "parsed")
 
     # Read auth token
     try:
@@ -1521,7 +1631,9 @@ def get_codex_usage() -> dict | None:
         if plan:
             result["plan_type"] = plan.title()
 
-        rl = data.get("rate_limit", {})
+        # The endpoint may send "rate_limit": null (seen 2026-12-03). That
+        # means no windows to show, not a failed call.
+        rl = data.get("rate_limit") or {}
         pw = rl.get("primary_window")
         if pw:
             result["session_pct"] = str(int(pw.get("used_percent", 0)))
@@ -1531,21 +1643,18 @@ def get_codex_usage() -> dict | None:
             result["weekly_pct"] = str(int(sw.get("used_percent", 0)))
             result["weekly_reset"] = _format_unix_reset(sw.get("reset_at"))
 
-        # Cache
-        _atomic_write_json(CODEX_USAGE_CACHE, {
-            "cached_at": datetime.now(timezone.utc).isoformat(),
-            "parsed": result,
-        })
+        now = datetime.now(timezone.utc).isoformat()
+        _atomic_write_json(CODEX_USAGE_CACHE, {"cached_at": now, "fetched_at": now, "parsed": result})
         return result
     except Exception:
-        # API failed - try returning expired cache
-        if CODEX_USAGE_CACHE.exists():
-            try:
-                cache = json.loads(CODEX_USAGE_CACHE.read_text(encoding="utf-8"))
-                return cache["parsed"]
-            except Exception:
-                pass
-        return {"codex_installed": True}
+        # API failed. Stamp the failure and keep the last value, so the call
+        # is retried after the TTL, not on every render.
+        _atomic_write_json(CODEX_USAGE_CACHE, {
+            "cached_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": stale_fetched,
+            "parsed": stale,
+        })
+        return stale or {"codex_installed": True}
 
 
 # ============ SUBSCRIPTION DETECTION ============
@@ -2003,10 +2112,12 @@ def get_addon_value(addon: dict) -> dict | None:
     try:
         out = run_cmd(addon["command"], timeout=addon["timeout"])
     except Exception:
-        return stale
+        out = None
     parsed = _parse_addon_output(out)
     if parsed is None:
-        return stale
+        # Stamp the failure and keep the last value, so a failing command
+        # runs again after its TTL, not on every render.
+        parsed = stale
     try:
         _atomic_write_json(cache, {
             "cached_at": datetime.now(timezone.utc).isoformat(),
@@ -2276,7 +2387,7 @@ def _run() -> None:
     if _is_fast_mode():
         line3.append(f"{COLORS['fast_mode']}\u26a1 Fast mode activated{RESET}")
 
-    # Line 4: Session - Elapsed + Context
+    # Line 4: Session - Elapsed + Context + Cache
     line4 = [
         _item(COLORS["time"], ICONS["duration"], "Elapsed", info["duration_str"]),
     ]
@@ -2300,6 +2411,14 @@ def _run() -> None:
         line4.append(_item(COLORS["ctx_est"], ICONS["context"], "Context", f"{ctx_val} (Estimated)"))
     else:
         line4.append(_item(COLORS["ctx"], ICONS["context"], "Context", ctx_val))
+    if STATUSLINE_CONFIG["prompt_cache"]:
+        cache_cell = format_prompt_cache(info.get("prompt_cache"))
+        if cache_cell:
+            cache_text, cache_warns = cache_cell
+            line4.append(_item(
+                COLORS["ctx_warn"] if cache_warns else COLORS["tokens"],
+                ICONS["cache"], "Cache", cache_text,
+            ))
 
     # Line Health: Version + Claude Status (appears after Codex, or in place of
     # it). Last Action moved to the top row alongside Project.
@@ -2477,7 +2596,7 @@ def _run() -> None:
     for i, widths in enumerate(all_widths):
         is_line_health = i == len(all_widths) - 1
         is_line2 = i == 1
-        # Context is the Session row's last cell, and with "(Compact ...)" it
+        # Context is the Session row's second cell, and with "(Compact ...)" it
         # can be about 48 columns, which would widen column 2 of every row.
         is_line4 = i == 3
         if is_line_health:

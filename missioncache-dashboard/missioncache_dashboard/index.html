@@ -6616,6 +6616,7 @@
                                     <label class="settings-toggle"><input type="checkbox" id="statuslineToggleSubUsage"><span>Claude subscription usage</span></label>
                                     <label class="settings-toggle"><input type="checkbox" id="statuslineToggleSubType"><span>Claude subscription type</span></label>
                                     <label class="settings-toggle"><input type="checkbox" id="statuslineToggleStatus"><span>Claude status</span></label>
+                                    <label class="settings-toggle"><input type="checkbox" id="statuslineTogglePromptCache"><span>Prompt cache</span></label>
                                 </div>
                                 <label class="settings-toggle" style="margin-top:12px"><input type="checkbox" id="statuslineToggleUsageApi" onchange="statuslineUsageApiTouched = true"><span>Model weekly limit and extra credits</span></label>
                                 <p class="settings-hint">The weekly limit of a model that has its own cap (today that is Fable), and your extra credits. The statusline asks Anthropic for them with the Claude sign-in already on this machine. MissionCache does not keep the sign-in, and it goes to Anthropic only. Off, the usage line still shows session and weekly, when Claude Code sends them.</p>
@@ -9823,6 +9824,7 @@ function renderAttention(data) {
             statuslineUsageApiTouched = false;
             document.getElementById('statuslineToggleUsageApi').checked = cfg.usage_api === true;
             document.getElementById('statuslineToggleStatus').checked = cfg.claude_status !== false;
+            document.getElementById('statuslineTogglePromptCache').checked = cfg.prompt_cache !== false;
             // Defaults OFF: only checked when explicitly enabled in config.
             document.getElementById('statuslineToggleModelSuspensions').checked = cfg.model_suspensions === true;
             document.getElementById('statuslineToggleAddonsAfterStatus').checked = cfg.addons_after_status === true;
@@ -9864,6 +9866,7 @@ function renderAttention(data) {
                     ...(statuslineUsageApiTouched
                         ? { usage_api: document.getElementById('statuslineToggleUsageApi').checked } : {}),
                     claude_status: document.getElementById('statuslineToggleStatus').checked,
+                    prompt_cache: document.getElementById('statuslineTogglePromptCache').checked,
                     claude_status_services: services,
                     model_suspensions: document.getElementById('statuslineToggleModelSuspensions').checked,
                     addons_after_status: document.getElementById('statuslineToggleAddonsAfterStatus').checked,

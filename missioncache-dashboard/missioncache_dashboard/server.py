@@ -150,6 +150,18 @@ _history_cache: dict[int, dict] = {}  # Keyed by days parameter
 _history_cache_timestamp: dict[int, datetime] = {}
 
 
+def _sync_worth_logging(result: dict) -> bool:
+    """True when a sync result says something: new or updated sessions, a
+    failure or an error. tasks_synced counts every task on every tick, so it alone is not
+    news (it was 23.5% of an 81 MB log)."""
+    return (
+        result.get("sessions_synced", 0) > 0
+        or result.get("sessions_updated", 0) > 0
+        or "error" in result
+        or any(k.endswith("_sync_failed") for k in result)
+    )
+
+
 async def background_sync():
     """Background task to sync SQLite to DuckDB periodically."""
     while True:
@@ -157,7 +169,7 @@ async def background_sync():
             await asyncio.sleep(SYNC_INTERVAL_SECONDS)
             db = get_db()
             result = db.sync_from_sqlite()
-            if result.get("sessions_synced", 0) > 0 or result.get("tasks_synced", 0) > 0:
+            if _sync_worth_logging(result):
                 print(f"[Sync] Synced from SQLite: {result}")
         except asyncio.CancelledError:
             break
@@ -321,6 +333,32 @@ class _LocalRequestsOnly:
         return None
 
 
+class _LogErrorResponses:
+    """Print one line for each answer of 400 or above.
+
+    The access log is off (every hook POST wrote a line), and with it went
+    the only trace of a request the dashboard refused or failed. It sits
+    inside _LocalRequestsOnly, which must stay outermost, so the guard's own
+    refusals (a foreign host or origin) are not printed.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_logged(message):
+            if message["type"] == "http.response.start" and message["status"] >= 400:
+                print(f"[HTTP {message['status']}] {scope['method']} {scope['path']}", flush=True)
+            await send(message)
+
+        await self.app(scope, receive, send_logged)
+
+
+app.add_middleware(_LogErrorResponses)
 app.add_middleware(_LocalRequestsOnly)
 
 
@@ -1979,6 +2017,7 @@ class StatuslinePayload(BaseModel):
     addons_after_status: bool = False
     # Same reason, and the same merge: an older tab that omits it changes nothing.
     usage_api: bool = True
+    prompt_cache: bool = True
 
 
 _ADDON_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
@@ -3537,4 +3576,4 @@ if __name__ == "__main__":
     import uvicorn
 
     port = int(os.environ.get("MISSIONCACHE_DASHBOARD_PORT", "8787"))
-    uvicorn.run(app, host="127.0.0.1", port=port)
+    uvicorn.run(app, host="127.0.0.1", port=port, access_log=False)

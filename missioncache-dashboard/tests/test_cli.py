@@ -497,7 +497,7 @@ class TestCmdServePortPrecedence:
 
         captured = {}
         fake_uvicorn = types.ModuleType("uvicorn")
-        fake_uvicorn.run = lambda app, host, port: captured.update(port=port)
+        fake_uvicorn.run = lambda app, host, port, **kw: captured.update(port=port, **kw)
         monkeypatch.setitem(_sys.modules, "uvicorn", fake_uvicorn)
         if env is None:
             monkeypatch.delenv("MISSIONCACHE_DASHBOARD_PORT", raising=False)
@@ -509,6 +509,19 @@ class TestCmdServePortPrecedence:
 
     def test_flag_wins(self, monkeypatch):
         assert self._run_and_capture_port(monkeypatch, ["serve", "--port", "9001"], env="9002") == 9001
+
+    def test_serve_writes_no_access_log(self, monkeypatch):
+        """Spec: the maintainer's 2026-12-03 decision. Nothing rotates the service log, and
+        the access log was 59% of its 81 MB. Errors still print."""
+        import sys as _sys
+        import types
+
+        captured = {}
+        fake_uvicorn = types.ModuleType("uvicorn")
+        fake_uvicorn.run = lambda app, **kw: captured.update(kw)
+        monkeypatch.setitem(_sys.modules, "uvicorn", fake_uvicorn)
+        cli.cmd_serve(cli.build_parser().parse_args(["serve"]))
+        assert captured["access_log"] is False
 
     def test_env_used_when_no_flag(self, monkeypatch):
         assert self._run_and_capture_port(monkeypatch, ["serve"], env="9003") == 9003

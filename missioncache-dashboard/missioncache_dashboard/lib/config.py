@@ -20,7 +20,8 @@ Schema (all keys optional; missing keys use defaults):
           "claude_status":          true,
           "claude_status_services": ["Code", "Claude API"],
           "model_suspensions":      false,
-          "addons_after_status":    false
+          "addons_after_status":    false,
+          "prompt_cache":           true
       }
     }
 
@@ -47,6 +48,7 @@ _DEFAULT_STATUSLINE: dict[str, Any] = {
     "claude_status_services": ["Code", "Claude API"],
     "model_suspensions": False,
     "addons_after_status": False,
+    "prompt_cache": True,
 }
 
 DEFAULTS: dict[str, Any] = {

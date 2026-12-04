@@ -151,6 +151,7 @@ class TestStatuslineConfig:
             "claude_status_services": ["Code", "Claude API"],
             "model_suspensions": False,
             "addons_after_status": False,
+            "prompt_cache": True,
         }
 
 

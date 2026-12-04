@@ -670,7 +670,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
     # explicit choice that `or` would silently drop back to the env/default.
     flag_port = getattr(args, "port", None)
     port = flag_port if flag_port is not None else _env_port()
-    uvicorn.run("missioncache_dashboard.server:app", host="127.0.0.1", port=port)
+    # No access log: the hook POSTs alone wrote about 2,900 lines a day into a
+    # log nothing rotates. Answers of 400 and above still print one line
+    # each (server._LogErrorResponses).
+    uvicorn.run(
+        "missioncache_dashboard.server:app", host="127.0.0.1", port=port, access_log=False
+    )
     return 0
 
 
