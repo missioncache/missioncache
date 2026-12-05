@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-05
+
 - The statusline context percentage counts against the full window again, and the compact warning follows Claude Code's auto-compact window. (missioncache-dashboard)
 - missioncache-auto is removed, with the dashboard's Auto view, and `--update` uninstalls it. For autonomous runs, use Claude Code's `/loop` or `/goal`. (missioncache-install, missioncache-dashboard, missioncache-db)
 - `/missioncache:prompts` and `/missioncache:mode` are removed. Updating Codex, OpenCode or VSCode also deletes their copies. (plugin, missioncache-install)
@@ -23,7 +25,7 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 - Codex usage works again after its API began sending no rate limits. (missioncache-dashboard)
 - A failed Claude status check never shows OK. An open incident stays on screen for up to 30 minutes. (missioncache-dashboard)
 - A subagent's compaction no longer writes a snapshot into your project, or prints the project block into the subagent. (plugin)
-- A forked Claude Code session warns about its parent only when the parent still runs in another terminal, and is offered a project when it has none. (plugin)
+- A forked session warns about its parent only when the parent runs in another terminal, and is offered a project when it has none. (plugin)
 - After a compaction the lead checks for its running brief loop before offering to start another. (plugin)
 - Peer messages, task notices and loop wakeups no longer count as work time or trigger reminders. (plugin)
 - Compaction snapshots name the last prompt you typed, not a peer message or task notice. (plugin)
@@ -32,6 +34,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 - The heartbeat hook no longer holds up your prompt. (plugin)
 - MCP tool results are sent as compact JSON, so they take less context. (mcp-missioncache)
 - The dashboard service writes no access log, and logs a sync only when something changed. (missioncache-dashboard)
+
+Published package versions: missioncache-db 1.0.42, mcp-missioncache 1.0.51, missioncache-dashboard 1.0.35, missioncache-install 1.0.34, missioncache-auto 1.0.10 (final, no longer maintained). Claude Code plugin 1.0.53.
 
 ## 2026-12-02.1
 
