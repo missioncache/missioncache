@@ -340,10 +340,12 @@ USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 
 CODEX_USAGE_CACHE = SCRIPTS_DIR / "codex-usage-cache.json"
 CODEX_USAGE_TTL = 60
-# How old the last good usage numbers (Claude or Codex) may be and still be
-# shown while the API fails. Past this they are dropped rather than shown as
-# current.
-_USAGE_KEEP_MAX = 1800
+# How old the last good usage numbers (Claude or Codex), or the last
+# incident from status.claude.com, may be and still be shown while the call
+# fails. Past this they are dropped rather than shown as current.
+_KEEP_ON_FAILURE_MAX = 1800
+# The longest a failed addon command waits to run again, whatever its TTL.
+_ADDON_RETRY = 1800
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 CODEX_AUTH_FILE = Path.home() / ".codex" / "auth.json"
 CODEX_CONFIG_FILE = Path.home() / ".codex" / "config.toml"
@@ -1315,31 +1317,60 @@ def _apply_health_filters(incidents: list[dict]) -> list[dict]:
     missing the ``is_model_notice`` tag (e.g. a cache written by an older
     version) are treated as real incidents and kept.
     """
+    return _filter_incidents(incidents) or [{"service": "OK"}]
+
+
+def _filter_incidents(incidents: list[dict]) -> list[dict]:
+    """The user's filters alone, with no all-clear fallback."""
     if not STATUSLINE_CONFIG["model_suspensions"]:
-        incidents = [i for i in incidents if not i.get("is_model_notice")]
-    if not incidents:
-        return [{"service": "OK"}]
+        return [i for i in incidents if not i.get("is_model_notice")]
     return incidents
+
+
+def _read_health_cache() -> tuple[dict, list[dict] | None, float | None]:
+    """The health cache, the open incidents of the last good check that may
+    still show through a failed one, and when that check ran.
+
+    A good check's time is its timestamp. A failed check carries the time of
+    the good check it kept from, so repeated failures do not extend the keep.
+    Only open incidents are kept: a resolved one is an all-clear in another
+    form, and unknown is never shown as OK."""
+    try:
+        cache = json.loads(HEALTH_CACHE.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        cache = None
+    if not isinstance(cache, dict):
+        return {}, None, None
+    if cache.get("incidents") is not None:
+        kept = cache["incidents"]
+    else:
+        kept = cache.get("kept")
+    fetched = cache.get("fetched", cache.get("timestamp"))
+    if not isinstance(kept, list) or not isinstance(fetched, (int, float)):
+        return cache, None, None
+    kept = [i for i in kept if isinstance(i, dict) and not i.get("resolved")]
+    if not kept or time.time() - fetched >= _KEEP_ON_FAILURE_MAX:
+        return cache, None, None
+    return cache, kept, fetched
 
 
 def get_health_status() -> list[dict]:
     """Return list of health incident dicts.
     An entry with service='OK' means all clear.
-    Returns [] when the last check failed (unknown is never shown as OK), and
-    immediately when the Claude status line is disabled in config, so the
-    HTTP call to status.claude.com is skipped entirely."""
+    When the last check failed, an open incident from the last good check
+    stays on screen for at most _KEEP_ON_FAILURE_MAX seconds after it. An all-clear is
+    never kept: unknown is never shown as OK, so a failure after an all-clear
+    returns []. Returns [] immediately when the Claude status line is
+    disabled in config, so the HTTP call to status.claude.com is skipped."""
     if not STATUSLINE_CONFIG["claude_status"]:
         return []
-    # Check cache
-    if HEALTH_CACHE.exists():
-        try:
-            cache = json.loads(HEALTH_CACHE.read_text(encoding="utf-8"))
-            if time.time() - cache.get("timestamp", 0) < HEALTH_TTL and "incidents" in cache:
-                if cache["incidents"] is None:
-                    return []  # the last check failed: status unknown, show nothing
-                return _apply_health_filters(cache["incidents"])
-        except (json.JSONDecodeError, OSError):
-            pass
+    started = time.time()
+    cache, kept, fetched = _read_health_cache()
+    if time.time() - cache.get("timestamp", 0) < HEALTH_TTL and "incidents" in cache:
+        if cache["incidents"] is None:
+            # The last check failed: status unknown, never OK.
+            return _filter_incidents(kept or [])
+        return _apply_health_filters(cache["incidents"])
 
     incidents = []
     try:
@@ -1399,9 +1430,16 @@ def get_health_status() -> list[dict]:
                         pass
     except Exception:
         # A failed check (timeout, 429, bad JSON) says nothing about Claude's
-        # health. Cache it as unknown for the TTL and show nothing, never OK.
-        _atomic_write_json(HEALTH_CACHE, {"timestamp": time.time(), "incidents": None})
-        return []
+        # health. Cache it as unknown for the TTL, never OK, and keep showing
+        # an incident from the last good check for a while. Another render may
+        # have finished a good check while this one waited: that one wins.
+        latest, _, _ = _read_health_cache()
+        if latest.get("incidents") is not None and latest.get("timestamp", 0) >= started:
+            return _apply_health_filters(latest["incidents"])
+        _atomic_write_json(HEALTH_CACHE, {
+            "timestamp": time.time(), "incidents": None, "kept": kept, "fetched": fetched,
+        })
+        return _filter_incidents(kept or [])
 
     # Cache the raw (unfiltered, OK-fallback-free) incident list so the
     # model_suspensions toggle applies on the next render without waiting for
@@ -1576,7 +1614,7 @@ def get_usage_data() -> dict | None:
 
 def _kept_on_failure(cached: dict | None, key: str) -> tuple[object, str | None]:
     """The last good value under ``key`` and when it was fetched, or
-    ``(None, None)`` once it is older than _USAGE_KEEP_MAX."""
+    ``(None, None)`` once it is older than _KEEP_ON_FAILURE_MAX."""
     if not isinstance(cached, dict) or cached.get(key) is None:
         return None, None
     fetched = cached.get("fetched_at") or cached.get("cached_at")
@@ -1584,7 +1622,7 @@ def _kept_on_failure(cached: dict | None, key: str) -> tuple[object, str | None]
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(fetched)).total_seconds()
     except Exception:
         return None, None
-    return (cached[key], fetched) if age < _USAGE_KEEP_MAX else (None, None)
+    return (cached[key], fetched) if age < _KEEP_ON_FAILURE_MAX else (None, None)
 
 
 # ============ CODEX USAGE ============
@@ -2097,33 +2135,48 @@ def _render_addon_cell(addon: dict, data: dict | None) -> str | None:
 
 
 def get_addon_value(addon: dict) -> dict | None:
-    """Run an addon's command with a per-id TTL cache + stale fallback."""
+    """Run an addon's command with a per-id TTL cache.
+
+    A failed run keeps the last good value for at most _KEEP_ON_FAILURE_MAX
+    seconds after it was produced, and runs again after the TTL or
+    _ADDON_RETRY, whichever is sooner."""
     cache = SCRIPTS_DIR / f"addon-{addon['id']}-cache.json"
     try:
         cached = json.loads(cache.read_text(encoding="utf-8"))
     except Exception:
         cached = None
     if isinstance(cached, dict):
+        # A failed run is tried again after the addon's TTL or 30 minutes,
+        # whichever comes first, so a long TTL does not pin a failure. A
+        # cache from before the flag existed counts as failed, so it is
+        # tried again soon instead of trusted for a whole long TTL.
+        ttl = min(addon["ttl"], _ADDON_RETRY) if cached.get("failed", True) else addon["ttl"]
         try:
             cached_at = datetime.fromisoformat(cached["cached_at"])
-            if (datetime.now(timezone.utc) - cached_at).total_seconds() < addon["ttl"]:
+            if (datetime.now(timezone.utc) - cached_at).total_seconds() < ttl:
                 return cached.get("parsed")
         except Exception:
             pass
-    stale = cached.get("parsed") if isinstance(cached, dict) else None
+    stale, stale_fetched = _kept_on_failure(cached, "parsed")
     try:
         out = run_cmd(addon["command"], timeout=addon["timeout"])
     except Exception:
         out = None
     parsed = _parse_addon_output(out)
-    if parsed is None:
+    now = datetime.now(timezone.utc).isoformat()
+    failed = parsed is None
+    if failed:
         # Stamp the failure and keep the last value, so a failing command
-        # runs again after its TTL, not on every render.
-        parsed = stale
+        # runs again after its retry time, not on every render.
+        parsed, fetched = stale, stale_fetched
+    else:
+        fetched = now
     try:
         _atomic_write_json(cache, {
-            "cached_at": datetime.now(timezone.utc).isoformat(),
+            "cached_at": now,
+            "fetched_at": fetched,
             "parsed": parsed,
+            "failed": failed,
         })
     except Exception:
         pass

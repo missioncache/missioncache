@@ -125,15 +125,18 @@ class TestGetHealthStatusCache:
         result = mod.get_health_status()
         assert result == [{"service": "OK"}]
 
-    def test_expired_cache_not_returned(self, tmp_path, monkeypatch):
-        """When cache is expired, the function does NOT return stale data.
+    def test_a_cache_past_the_keep_limit_is_not_returned(self, tmp_path, monkeypatch):
+        """When the cache is expired and older than the keep limit, the
+        function does NOT return stale data.
 
         It attempts an HTTP fetch (which we let fail). A failed check is
-        unknown, so nothing is shown, never "OK" (decided 2026-12-03).
+        unknown, so nothing is shown, never "OK" (decided 2026-12-03). An
+        incident younger than the keep limit is kept, see
+        test_statusline_failures.TestHealth.
         """
         cache_file = tmp_path / "health-cache.json"
         stale_data = {
-            "timestamp": time.time() - mod.HEALTH_TTL - 100,  # expired
+            "timestamp": time.time() - mod._KEEP_ON_FAILURE_MAX - 100,  # past the keep limit
             "incidents": [{"service": "Code", "name": "Stale incident"}],
         }
         cache_file.write_text(json.dumps(stale_data))
@@ -710,8 +713,11 @@ class TestGetAddonValue:
     def test_command_failure_returns_stale(self, tmp_path, monkeypatch):
         monkeypatch.setattr(mod, "SCRIPTS_DIR", tmp_path)
         cache = tmp_path / "addon-demo-cache.json"
-        old = __import__("datetime").datetime(2000, 1, 1, tzinfo=__import__("datetime").timezone.utc)
-        cache.write_text(json.dumps({"cached_at": old.isoformat(), "parsed": {"value": "stale"}}))
+        # Past the TTL, inside the keep limit (a value older than the limit
+        # is dropped, see test_statusline_failures.TestAddon).
+        dt = __import__("datetime")
+        old = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=600)).isoformat()
+        cache.write_text(json.dumps({"cached_at": old, "parsed": {"value": "stale"}}))
         monkeypatch.setattr(mod, "run_cmd", lambda cmd, timeout=5: None)  # command failed
         assert mod.get_addon_value(self._addon()) == {"value": "stale"}
 
