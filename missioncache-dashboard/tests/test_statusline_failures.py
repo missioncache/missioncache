@@ -290,17 +290,21 @@ class TestAddon:
         _, _, written = self._addon(tmp_path, monkeypatch, "3", cache={})
         assert written["failed"] is False
 
-    @pytest.mark.parametrize("cache, ttl, runs", [
-        ({"failed": True, "cached_at": _ago(mod._ADDON_RETRY + 60)}, 86400, True),
-        ({"failed": True, "cached_at": _ago(mod._ADDON_RETRY - 60)}, 86400, False),
-        ({"failed": True, "cached_at": _ago(120)}, 60, True),
-        ({"failed": False, "cached_at": _ago(mod._ADDON_RETRY + 60)}, 86400, False),
-        ({"cached_at": _ago(mod._ADDON_RETRY + 60)}, 86400, True),
+    @pytest.mark.parametrize("failed, age, ttl, runs", [
+        (True, mod._ADDON_RETRY + 60, 86400, True),
+        (True, mod._ADDON_RETRY - 60, 86400, False),
+        (True, 120, 60, True),
+        (False, mod._ADDON_RETRY + 60, 86400, False),
+        (None, mod._ADDON_RETRY + 60, 86400, True),
     ], ids=["failure_waits_at_most_30_min", "failure_inside_30_min_waits",
             "short_ttl_retries_on_its_own_ttl", "good_value_keeps_its_ttl",
             "cache_from_before_the_flag_counts_as_failed"])
-    def test_a_long_ttl_does_not_pin_a_failure(self, tmp_path, monkeypatch, cache, ttl, runs):
-        cache = dict(cache, parsed={"value": "old"}, fetched_at=_ago(60))
+    def test_a_long_ttl_does_not_pin_a_failure(self, tmp_path, monkeypatch, failed, age, ttl, runs):
+        # Ages are turned into timestamps here, not at collection, so a slow
+        # run does not push a case across its boundary.
+        cache = {"cached_at": _ago(age), "parsed": {"value": "old"}, "fetched_at": _ago(60)}
+        if failed is not None:
+            cache["failed"] = failed
         value, ran, _ = self._addon(tmp_path, monkeypatch, None, cache=cache, ttl=ttl)
         assert ran is runs
         assert value == {"value": "old"}
