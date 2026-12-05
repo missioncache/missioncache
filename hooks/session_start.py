@@ -280,6 +280,37 @@ def _session_is_alive(session_id: str) -> bool | None:
     return session_is_alive(session_id)
 
 
+def _runs_in_another_process(parent_sid: str, own_session_id: str) -> bool:
+    """True only when ``parent_sid`` is proven alive in a process other than
+    this session's own, as the two pid records name them. A fork opened in a
+    second terminal while the parent still runs is real parallel work. A fork
+    made inside a running session (``/branch``) is assumed to share its
+    parent's process, so it is the conversation continued: that holds for the
+    terminal and is not checked for other clients. When either record is
+    missing, or the parent's liveness is unknown, the answer is False, the
+    same as a resume."""
+    if not (_is_valid_session_id(parent_sid) and _is_valid_session_id(own_session_id)):
+        return False
+    try:
+        from missioncache_db import pid_alive, session_pid_path  # type: ignore[import-not-found]
+
+        parent, own = (
+            json.loads(session_pid_path(sid).read_text(encoding="utf-8"))
+            for sid in (parent_sid, own_session_id)
+        )
+    except (ImportError, OSError, ValueError):
+        return False
+    if not (isinstance(parent, dict) and isinstance(own, dict)):
+        return False
+    pid, own_pid = parent.get("pid"), own.get("pid")
+    return (
+        isinstance(pid, int)
+        and isinstance(own_pid, int)
+        and pid != own_pid
+        and pid_alive(pid, parent.get("startTime"), parent.get("startToken")) is True
+    )
+
+
 def _detect_parallel_sessions(
     cwd: Path, my_session_id: str, transcript_dir: Path | None = None
 ) -> list[str]:
@@ -496,7 +527,8 @@ def write_session_project(task_name: str, session_id: str, task_id: int | None =
 
 
 # Sources that continue an earlier conversation, so its own session is not
-# a parallel one. A fork starts a new session id from an existing one.
+# a parallel one. A fork starts a new session id from an existing one. The
+# one exception: a fork whose parent still runs in another process.
 _CONTINUATION_SOURCES = ("resume", "compact", "fork")
 
 
@@ -648,17 +680,22 @@ def main():
         # codebase (statusline confusion, git conflicts, heartbeat
         # misrouting). On resume/compact/fork, exclude the session continued from:
         # its transcript is often still fresh, but it is the conversation
-        # being continued, not a competing parallel session.
+        # being continued, not a competing parallel session. A fork whose
+        # parent still runs in another process is the exception: that is two
+        # live sessions here, however long ago the parent last wrote.
         transcript_dir = Path(transcript_path).parent if transcript_path else None
         parallel_sids = _detect_parallel_sessions(
             Path.cwd(), session_id, transcript_dir=transcript_dir
         )
         if source in _CONTINUATION_SOURCES:
             prev_sid_from_pointer = _read_cwd_pointer_sid(Path.cwd())
-            if prev_sid_from_pointer:
-                parallel_sids = [
-                    s for s in parallel_sids if s != prev_sid_from_pointer
-                ]
+            if prev_sid_from_pointer and prev_sid_from_pointer != session_id:
+                parent_elsewhere = source == "fork" and _runs_in_another_process(
+                    prev_sid_from_pointer, session_id
+                )
+                parallel_sids = [s for s in parallel_sids if s != prev_sid_from_pointer]
+                if parent_elsewhere:
+                    parallel_sids.append(prev_sid_from_pointer)
         # NOTE: this hook deliberately does NOT auto-bind the session to a
         # project. A session is bound ONLY by an explicit action
         # (/missioncache:load, /missioncache:new) or by sitting under

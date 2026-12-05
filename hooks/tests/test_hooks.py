@@ -2644,13 +2644,12 @@ class TestParallelSessionDetection:
 
     # ── fork: a forked session continues its parent's conversation ───────
 
-    def test_fork_does_not_warn_about_its_own_parent(
-        self, tmp_path, monkeypatch, capsys
-    ):
-        """Spec: since Claude Code 2.1.214 a fork starts with source "fork"
-        (hooks.md SessionStart sources). The parent it forked from is the
-        conversation being continued, exactly as on resume, so it is not a
-        parallel session to warn about."""
+    def _run_fork(self, tmp_path, monkeypatch, own_pid, transcript_age=0.0, parent_start=None):
+        """A fork whose parent ``parent-sid`` is alive (this test process)
+        and owned the cwd until the fork started. ``own_pid`` is the pid the
+        fork's own session resolves to. ``parent_start`` is the start time
+        in the parent's record; a value that does not match makes it a
+        recycled pid."""
         self._redirect_state(monkeypatch, tmp_path)
         cwd = tmp_path / "fork-repo"
         cwd.mkdir()
@@ -2661,12 +2660,11 @@ class TestParallelSessionDetection:
         self._seed_project_state(
             tmp_path, [("fork-sid", "alpha"), ("parent-sid", "beta")]
         )
-        self._seed_transcript(tmp_path, cwd, "parent-sid")
+        self._seed_transcript(tmp_path, cwd, "parent-sid", mtime_offset_seconds=-transcript_age)
 
         mod = self._reload_module()
-        monkeypatch.setattr(mod, "_resolve_session_pid", lambda: None)
-        self._seed_pid_record(tmp_path, "parent-sid", os.getpid(), start_time=None)
-        # The parent owned this cwd until the fork started.
+        monkeypatch.setattr(mod, "_resolve_session_pid", lambda: own_pid)
+        self._seed_pid_record(tmp_path, "parent-sid", os.getpid(), start_time=parent_start)
         mod.write_cwd_session_pointer("parent-sid")
         _patch_stdin_payload(
             monkeypatch, {"session_id": "fork-sid", "source": "fork"}
@@ -2680,7 +2678,42 @@ class TestParallelSessionDetection:
         monkeypatch.setattr(missioncache_db, "TaskDB", lambda: mock_db)
         mod.main()
 
-        assert "Parallel MissionCache Session Warning" not in capsys.readouterr().out
+    @pytest.mark.parametrize(
+        "own_pid, warns",
+        [(None, False), (os.getpid(), False), (os.getpid() + 100000, True)],
+        ids=["own_pid_unknown", "same_process", "parent_in_another_process"],
+    )
+    def test_fork_warns_only_about_a_parent_in_another_process(
+        self, tmp_path, monkeypatch, capsys, own_pid, warns
+    ):
+        """Spec: since Claude Code 2.1.214 a fork starts with source "fork"
+        (hooks.md SessionStart sources). A fork made inside the running
+        session shares its parent's process, so the parent is the
+        conversation being continued. A fork opened in a second terminal
+        while the parent still runs is two live sessions in one folder. When
+        the fork's own process is unknown it is treated like a resume."""
+        self._run_fork(tmp_path, monkeypatch, own_pid)
+        out = capsys.readouterr().out
+        assert ("Parallel MissionCache Session Warning" in out) is warns
+        assert ("`beta`" in out) is warns  # the parent's project is named
+
+    @pytest.mark.parametrize(
+        "parent_start, warns",
+        [(None, True), ("Thu Jan  1 00:00:00 1970", False)],
+        ids=["parent_alive", "parent_pid_recycled"],
+    )
+    def test_fork_warns_about_a_live_parent_however_old_its_transcript(
+        self, tmp_path, monkeypatch, capsys, parent_start, warns
+    ):
+        """A parent that still runs in another terminal is a parallel
+        session even when it has not written for longer than the freshness
+        window. A pid that now belongs to another process is not."""
+        self._run_fork(
+            tmp_path, monkeypatch, os.getpid() + 100000,
+            transcript_age=3600, parent_start=parent_start,
+        )
+        out = capsys.readouterr().out
+        assert ("Parallel MissionCache Session Warning" in out) is warns
 
     # ── Codex P1: exclude resumed-from session from parallel detection ────
 
