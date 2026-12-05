@@ -21,7 +21,7 @@ The full install turns it on. It refreshes on every Claude Code prompt.
 
 The block keeps a fixed height: 7 lines, 8 with Codex, plus your addon rows.
 
-**Context colours.** From 65% it turns yellow with `Compact recommended`, and from 80% red with `Compact now!`. `(Estimated)` means Claude Code did not send the number, so it was worked out from token counts.
+**Context colours.** The percentage counts against the full window. The colour follows how close auto-compact is: from 65% of the auto-compact window it turns yellow with `Compact recommended`, and from 80% red with `Compact now!`. `(Estimated)` means Claude Code did not send the number, so it was worked out from token counts.
 
 **Cache.** Warm shows the share of input read from cache and when it expires: `98% until 18:42`. Cold, in yellow, shows what your next turn sends again in full: `cold, next turn re-caches 312K`. A miss adds its count and the likely cause, such as `1 miss (last: tools changed)`. It shows once Claude Code reports caching, and needs Claude Code 2.1.251 or later.
 

@@ -223,9 +223,11 @@ class TestParseInput:
         result = parse_input(json.dumps(data))
         assert result["model_name"] == "Opus"
         assert result["session_id"] == "test-session"
-        # used_percentage already reflects the full context fill (system prompt
-        # + tools are in current_usage), so it is used verbatim - no overhead add.
-        assert result["ctx_percent"] == 50
+        # Since Claude Code 2.1.336 used_percentage counts against the
+        # auto-compact window: it drives the warning, and the shown percentage
+        # is the tokens over the full window (15000 / 200000), no overhead added.
+        assert result["ctx_warn_percent"] == 50
+        assert result["ctx_percent"] == 7
         assert result["ctx_estimated"] is False
         assert result["worktree"] == {"name": "feat-branch"}
 

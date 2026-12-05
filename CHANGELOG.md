@@ -8,6 +8,7 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- The statusline context percentage counts against the full window again, and the compact warning follows Claude Code's auto-compact window. (missioncache-dashboard)
 - missioncache-auto is removed, with the dashboard's Auto view, and `--update` uninstalls it. For autonomous runs, use Claude Code's `/loop` or `/goal`. (missioncache-install, missioncache-dashboard, missioncache-db)
 - `/missioncache:prompts` and `/missioncache:mode` are removed. Updating Codex, OpenCode or VSCode also deletes their copies. (plugin, missioncache-install)
 - The planning and iteration-log MCP tools are removed. (mcp-missioncache, missioncache-db)

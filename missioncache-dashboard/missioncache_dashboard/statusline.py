@@ -600,23 +600,24 @@ def parse_input(raw: str) -> dict:
     base = (cur.get("input_tokens", 0) + cur.get("cache_creation_input_tokens", 0)
             + cur.get("cache_read_input_tokens", 0) + cur.get("output_tokens", 0))
     if ctx.get("used_percentage") is not None:
-        # Claude Code's used_percentage already accounts for the full context
-        # fill, including the system prompt + tool definitions (they are part
-        # of current_usage's cached input tokens). A live payload confirms it:
-        # used_percentage=18 with current_usage summing to 179757/1000000 =
-        # 17.98%, so the reported percentage IS the raw token fraction and the
-        # ~170K cached tokens (system + tools + history) are already counted.
-        # Adding a flat overhead here would double-count and fire compact
-        # warnings early, so the direct path is used verbatim. The estimated
-        # fallback below still adds an overhead term because it works from the
-        # raw token base when Claude Code omits the percentage.
-        ctx_percent = min(int(ctx["used_percentage"]), 100)
-        if cur:
+        # Since Claude Code 2.1.336 used_percentage counts against the
+        # auto-compact window, not the full one. It drives the compact
+        # warnings, which are about that window. The shown percentage and the
+        # tokens beside it both count against the full window, so the two
+        # numbers in "19% (190K/1M)" agree.
+        ctx_warn_percent = min(int(ctx["used_percentage"]), 100)
+        if cur and ctx_size > 0:
             ctx_used = base
+            ctx_percent = min(int(base * 100 / ctx_size), 100)
+        else:
+            ctx_percent = ctx_warn_percent
     else:
+        # The estimate works from the raw token base, so it adds a term for
+        # the system prompt and tool definitions.
         ctx_estimated = True
         current_context = base + int(ctx_size * 0.19)
         ctx_percent = min(int((current_context / ctx_size) * 100) if ctx_size > 0 else 0, 100)
+        ctx_warn_percent = ctx_percent
 
     input_total = ctx.get("total_input_tokens", 0)
     output_total = ctx.get("total_output_tokens", 0)
@@ -640,6 +641,7 @@ def parse_input(raw: str) -> dict:
         "model_name": model_name,
         "tokens_str": tokens_str,
         "ctx_percent": ctx_percent,
+        "ctx_warn_percent": ctx_warn_percent,
         "ctx_estimated": ctx_estimated,
         # None when Claude Code does not send it, so no size is made up.
         "ctx_size": ctx.get("context_window_size"),
@@ -2403,9 +2405,10 @@ def _run() -> None:
         size = _fmt_window(info["ctx_size"])
         used = info.get("ctx_used")
         ctx_val += f" ({_fmt_window(used)}/{size})" if used is not None else f" of {size}"
-    if ctx_pct >= 80:
+    warn_pct = info.get("ctx_warn_percent", ctx_pct)
+    if warn_pct >= 80:
         line4.append(_item(COLORS["ctx_urgent"], "\U0001f534", "Context", f"{ctx_val} (Compact now!)"))
-    elif ctx_pct >= 65:
+    elif warn_pct >= 65:
         line4.append(_item(COLORS["ctx_warn"], "\U0001f7e1", "Context", f"{ctx_val} (Compact recommended)"))
     elif info["ctx_estimated"]:
         line4.append(_item(COLORS["ctx_est"], ICONS["context"], "Context", f"{ctx_val} (Estimated)"))

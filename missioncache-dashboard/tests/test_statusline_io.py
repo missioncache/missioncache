@@ -1054,6 +1054,26 @@ class TestUsageAndContextText:
                                 if "Context:" not in line)
         assert width(long) == width(short)
 
+    def test_the_percentage_counts_against_the_full_window(self, tmp_path):
+        """Spec: Claude Code 2.1.336 statusline docs. used_percentage counts
+        against the auto-compact window, and the full-window figure is the
+        tokens over context_window_size. The cell shows the full window, so
+        its percentage matches the tokens beside it."""
+        out = self._render(tmp_path, {
+            "used_percentage": 40, "context_window_size": 1_000_000,
+            "current_usage": {"input_tokens": 190_000},
+        })
+        assert "Context: 19% (190K/1M)" in out
+
+    def test_the_compact_warning_follows_the_auto_compact_window(self, tmp_path):
+        """Spec: the same docs. used_percentage is how close auto-compact is,
+        so 82% of that window warns even when the full window is 20% used."""
+        out = self._render(tmp_path, {
+            "used_percentage": 82, "context_window_size": 1_000_000,
+            "current_usage": {"input_tokens": 200_000},
+        })
+        assert "Context: 20% (200K/1M) (Compact now!)" in out
+
     def test_context_without_a_size_makes_none_up(self, tmp_path):
         out = self._render(tmp_path, {"used_percentage": 18})
         assert "Context: 18%" in out
