@@ -7,7 +7,6 @@ Importing them registers their tools with the shared mcp instance from app.py.
 """
 
 import functools
-import inspect
 import logging
 
 import pydantic_core
@@ -41,28 +40,38 @@ def _forbid_unknown_arguments():
 _forbid_unknown_arguments()
 
 
-def _compact(fn):
-    """Wrap a tool body so a dict or list result goes out as compact JSON.
+def _compact(fn, is_async: bool):
+    """Wrap a tool body so a dict result goes out as compact JSON.
 
     The SDK turns a returned dict into text with ``indent=2``, which was
     a sixth of all MissionCache tool output, measured 2026-12-03. A
     string result is sent as it is, with no output schema and no second,
-    structured copy. Every client already parses the text as JSON.
+    structured copy. Every client already parses the text as JSON. A list
+    is left to the SDK, which sends one content block per item. A sync
+    tool gets a sync wrapper, so the SDK still runs it on a worker thread.
     """
 
-    @functools.wraps(fn)
-    async def wrapper(**kwargs):
-        result = fn(**kwargs)
-        if inspect.isawaitable(result):
-            result = await result
-        if isinstance(result, (dict, list)):
+    def compact(result):
+        if isinstance(result, dict):
             return pydantic_core.to_json(result, fallback=str).decode()
         return result
 
-    return wrapper
+    if is_async:
+
+        @functools.wraps(fn)
+        async def async_wrapper(**kwargs):
+            return compact(await fn(**kwargs))
+
+        return async_wrapper
+
+    @functools.wraps(fn)
+    def sync_wrapper(**kwargs):
+        return compact(fn(**kwargs))
+
+    return sync_wrapper
 
 
-def _compact_tool_output():
+def _compact_tool_output(app=mcp):
     """Send every tool's result as compact JSON text.
 
     Done here, on the registered tools, so the functions themselves still
@@ -70,11 +79,12 @@ def _compact_tool_output():
     output schema are left alone: their structured result is validated
     against it.
     """
-    for tool in mcp._tool_manager.list_tools():
+    for tool in app._tool_manager.list_tools():
         if tool.fn_metadata.output_schema is not None:
             continue
-        tool.fn = _compact(tool.fn)
-        tool.is_async = True
+        # is_async is what the SDK found at registration, so the wrapper is
+        # awaited exactly when the tool body is.
+        tool.fn = _compact(tool.fn, tool.is_async)
 
 
 _compact_tool_output()

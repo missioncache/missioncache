@@ -99,6 +99,44 @@ def test_tool_results_go_out_as_compact_json(tmp_path):
     assert result.structured_content is None
 
 
+def test_a_sync_tool_still_runs_on_a_worker_thread():
+    """Spec: the SDK runs a sync tool on a worker thread (MCPServer
+    call_fn), so a slow one does not stall the connection. The compact
+    wrapper keeps that."""
+    import threading
+
+    from mcp.server.mcpserver import MCPServer
+
+    app = MCPServer("t")
+    seen = {}
+
+    @app.tool()
+    def sync_tool(n: int):
+        seen["thread"] = threading.current_thread()
+        return {"n": n}
+
+    server._compact_tool_output(app)
+    result = asyncio.run(app.call_tool("sync_tool", {"n": 1}))
+    assert result.content[0].text == '{"n":1}'
+    assert seen["thread"] is not threading.main_thread()
+
+
+def test_a_list_result_stays_one_block_per_item():
+    """Spec: the SDK sends a list as one content block per item. Only dicts
+    are turned into compact text."""
+    from mcp.server.mcpserver import MCPServer
+
+    app = MCPServer("t")
+
+    @app.tool()
+    async def list_tool():
+        return ["a", "b"]
+
+    server._compact_tool_output(app)
+    listed = asyncio.run(app.call_tool("list_tool", {}))
+    assert [c.text for c in listed.content] == ["a", "b"]
+
+
 def test_no_tool_publishes_an_output_schema():
     tools = server.mcp._tool_manager.list_tools()
     assert tools
