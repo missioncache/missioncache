@@ -66,6 +66,10 @@ class TestLiveness:
     def test_pid_guards(self):
         assert proc.process_alive(0) is None
         assert proc.process_alive(-5) is None
+        # A record file can hold any JSON number. One past 32 bits is
+        # unknown, not a crash (os.kill raises OverflowError on it).
+        assert proc.process_alive(2**70) is None
+        assert proc.process_alive(2**31) in (False, None)
         assert proc.process_start_token(1) is None
         assert proc.parent_pid(0) is None
         assert proc.process_name(-1) is None

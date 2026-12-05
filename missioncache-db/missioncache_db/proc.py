@@ -185,7 +185,10 @@ def process_alive(pid: int) -> Optional[bool]:
     ``True`` therefore means "a process exists under this pid", never "it is
     the process you recorded". Identity is ``pid_alive``'s job.
     """
-    if not isinstance(pid, int) or pid <= 1:
+    # A pid read from a record file can be any JSON number. Past 32 bits it
+    # names no process on any platform, and os.kill would raise
+    # OverflowError instead of answering.
+    if not isinstance(pid, int) or pid <= 1 or pid > 0xFFFFFFFF:
         return None
     if not _IS_WINDOWS:
         try:
@@ -193,7 +196,7 @@ def process_alive(pid: int) -> Optional[bool]:
             return True
         except ProcessLookupError:
             return False
-        except OSError:
+        except (OSError, OverflowError):
             return None
     try:
         handle = _open_limited(
