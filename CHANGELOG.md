@@ -8,9 +8,13 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-06.2
+
 - A slow MissionCache tool call no longer stalls the MCP connection. Tools now run off the event loop, one at a time. (mcp-missioncache)
 - `missioncache-install --local` registers the local marketplace before installing, so Claude Code no longer refuses the plugin link in it. (missioncache-install)
 - The statusline's Cache cell now comes before Context, so it lines up with the rows around it. A narrow terminal still shows Context first. (missioncache-dashboard)
+
+Published package versions: mcp-missioncache 1.0.52, missioncache-dashboard 1.0.38, missioncache-install 1.0.35. Claude Code plugin 1.0.56. missioncache-db is unchanged.
 
 ## 2026-12-06.1
 
