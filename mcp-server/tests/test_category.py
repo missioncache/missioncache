@@ -12,8 +12,6 @@ The two creation paths store it differently:
 
 from __future__ import annotations
 
-import asyncio
-
 from missioncache_db import CATEGORIES
 
 from mcp_missioncache import db as db_module
@@ -33,12 +31,10 @@ class TestCreateTaskCategory:
         repo_path = tmp_path / "repo"
         repo_path.mkdir()
 
-        result = asyncio.run(
-            tools_tasks.create_task(
-                name="dashboard-filter-bar",
-                repo_path=str(repo_path),
-                category="ui",
-            )
+        result = tools_tasks.create_task(
+            name="dashboard-filter-bar",
+            repo_path=str(repo_path),
+            category="ui",
         )
 
         assert result.get("error") is None
@@ -51,9 +47,7 @@ class TestCreateTaskCategory:
         repo_path = tmp_path / "repo"
         repo_path.mkdir()
 
-        result = asyncio.run(
-            tools_tasks.create_task(name="uncategorized", repo_path=str(repo_path))
-        )
+        result = tools_tasks.create_task(name="uncategorized", repo_path=str(repo_path))
 
         assert result.get("error") is None
         assert result["category"] is None
@@ -64,12 +58,10 @@ class TestCreateTaskCategory:
         repo_path = tmp_path / "repo"
         repo_path.mkdir()
 
-        result = asyncio.run(
-            tools_tasks.create_task(
-                name="bad-category",
-                repo_path=str(repo_path),
-                category="sparkles",
-            )
+        result = tools_tasks.create_task(
+            name="bad-category",
+            repo_path=str(repo_path),
+            category="sparkles",
         )
 
         assert result.get("error") is True
@@ -83,12 +75,10 @@ class TestCreateTaskCategory:
         repo_path.mkdir()
         db_module.get_db().add_custom_category("research", "🔬", "#4dabf7")
 
-        result = asyncio.run(
-            tools_tasks.create_task(
-                name="custom-category-task",
-                repo_path=str(repo_path),
-                category="research",
-            )
+        result = tools_tasks.create_task(
+            name="custom-category-task",
+            repo_path=str(repo_path),
+            category="research",
         )
 
         assert result.get("error") is None
@@ -105,13 +95,11 @@ class TestCreateMissionCacheFilesCategory:
         repo_path = tmp_path / "repo"
         repo_path.mkdir()
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="categorized-project",
-                category="infra",
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="categorized-project",
+            category="infra",
+            resolve_git_root=False,
         )
 
         assert result.get("success") is True
@@ -127,12 +115,10 @@ class TestCreateMissionCacheFilesCategory:
         repo_path = tmp_path / "repo"
         repo_path.mkdir()
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="null-category-project",
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="null-category-project",
+            resolve_git_root=False,
         )
 
         assert result.get("success") is True
@@ -148,13 +134,11 @@ class TestCreateMissionCacheFilesCategory:
         repo_path = tmp_path / "repo"
         repo_path.mkdir()
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="rejected-project",
-                category="not-real",
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="rejected-project",
+            category="not-real",
+            resolve_git_root=False,
         )
 
         assert result.get("error") is True
@@ -170,13 +154,11 @@ class TestCreateMissionCacheFilesCategory:
         repo_path.mkdir()
         db_module.get_db().add_custom_category("research", "🔬", "#4dabf7")
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="custom-cat-project",
-                category="research",
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="custom-cat-project",
+            category="research",
+            resolve_git_root=False,
         )
 
         assert result.get("success") is True
@@ -195,12 +177,10 @@ def test_task_summary_exposes_category(isolated_orbit):
     repo_path = tmp_path / "repo"
     repo_path.mkdir()
 
-    result = asyncio.run(
-        tools_tasks.create_task(
-            name="summary-exposure",
-            repo_path=str(repo_path),
-            category="perf",
-        )
+    result = tools_tasks.create_task(
+        name="summary-exposure",
+        repo_path=str(repo_path),
+        category="perf",
     )
     task = db_module.get_db().get_task(result["task_id"])
 
@@ -219,12 +199,10 @@ def test_every_category_accepted_by_create_task(isolated_orbit):
     repo_path.mkdir()
 
     for cat in CATEGORIES:
-        result = asyncio.run(
-            tools_tasks.create_task(
-                name=f"taxonomy-{cat}",
-                repo_path=str(repo_path),
-                category=cat,
-            )
+        result = tools_tasks.create_task(
+            name=f"taxonomy-{cat}",
+            repo_path=str(repo_path),
+            category=cat,
         )
         assert result.get("error") is None, f"category {cat!r} rejected"
         assert result["category"] == cat

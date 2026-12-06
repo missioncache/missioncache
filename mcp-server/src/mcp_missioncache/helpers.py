@@ -1,10 +1,10 @@
 """Shared helper functions used across tool modules."""
 
-import asyncio
 import logging
 import os
 import re
 import sqlite3
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -304,7 +304,7 @@ def record_tool_events(
         logger.exception("Error recording events for %r", project)
 
 
-async def _notify_dashboard_task_created() -> None:
+def _notify_dashboard_task_created() -> None:
     """Fire-and-forget POST to the dashboard so it syncs immediately.
 
     The dashboard polls SQLite every 60 seconds; this shaves that lag
@@ -326,7 +326,8 @@ async def _notify_dashboard_task_created() -> None:
         except Exception:
             pass
 
-    await asyncio.to_thread(_post)
+    # A daemon thread, so the tool thread does not wait on the dashboard.
+    threading.Thread(target=_post, daemon=True).start()
 
 
 def _resolve_to_git_root(path: str) -> str:

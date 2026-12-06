@@ -10,20 +10,18 @@ Uses the shared isolated_orbit fixture from conftest.py.
 
 from __future__ import annotations
 
-import asyncio
-
 from mcp_missioncache import db as db_module
 from mcp_missioncache import tools_tasks
 
 
 def _create(name: str, **kwargs) -> int:
-    result = asyncio.run(tools_tasks.create_task(name=name, task_type="non-coding", **kwargs))
+    result = tools_tasks.create_task(name=name, task_type="non-coding", **kwargs)
     assert result.get("error") is None, result
     return result["task_id"]
 
 
 def _update(**kwargs) -> dict:
-    return asyncio.run(tools_tasks.update_task(**kwargs))
+    return tools_tasks.update_task(**kwargs)
 
 
 class TestUpdateTaskFields:

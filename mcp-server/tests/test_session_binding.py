@@ -16,7 +16,6 @@ Both are best-effort: validation/IO failure logs a warning and returns
 
 from __future__ import annotations
 
-import asyncio
 import json
 import pathlib
 import sqlite3
@@ -105,13 +104,11 @@ class TestCreateMissionCacheFilesBinding:
         repo_path.mkdir()
         sid = "00000000-0000-0000-0000-000000000000"
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="my-project",
-                session_id=sid,
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="my-project",
+            session_id=sid,
+            resolve_git_root=False,
         )
 
         assert result.get("success") is True
@@ -134,12 +131,10 @@ class TestCreateMissionCacheFilesBinding:
         repo_path = tmp_path / "myrepo"
         repo_path.mkdir()
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="no-bind-project",
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="no-bind-project",
+            resolve_git_root=False,
         )
 
         assert result.get("success") is True
@@ -158,13 +153,11 @@ class TestCreateMissionCacheFilesBinding:
         repo_path = tmp_path / "myrepo"
         repo_path.mkdir()
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="hostile-sid-project",
-                session_id="../../../tmp/pwn",
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="hostile-sid-project",
+            session_id="../../../tmp/pwn",
+            resolve_git_root=False,
         )
 
         # Task creation succeeds (binding failure is best-effort)
@@ -191,24 +184,20 @@ class TestCreateMissionCacheFilesBinding:
         sid = "shared-sid-1234"
 
         # Create first project
-        asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="first-project",
-                session_id=sid,
-                resolve_git_root=False,
-            )
+        tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="first-project",
+            session_id=sid,
+            resolve_git_root=False,
         )
         assert _read_project_state(hooks_db, sid) == "first-project"
 
         # Create second project with same sid
-        asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="second-project",
-                session_id=sid,
-                resolve_git_root=False,
-            )
+        tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="second-project",
+            session_id=sid,
+            resolve_git_root=False,
         )
         assert _read_project_state(hooks_db, sid) == "second-project"
 
@@ -223,12 +212,10 @@ class TestCreateMissionCacheFilesBinding:
         env_sid = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", env_sid)
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="env-bound",
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="env-bound",
+            resolve_git_root=False,
         )
 
         assert result.get("success") is True
@@ -246,13 +233,11 @@ class TestCreateMissionCacheFilesBinding:
         env_sid = "cccccccc-cccc-cccc-cccc-cccccccccccc"
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", env_sid)
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path),
-                project_name="explicit-wins",
-                session_id=explicit,
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path),
+            project_name="explicit-wins",
+            session_id=explicit,
+            resolve_git_root=False,
         )
 
         assert result.get("session_bound") is True
@@ -278,13 +263,11 @@ class TestCreateTaskBinding:
         _tmp_path, _root_dir, fake_home, hooks_db = isolated_orbit
         sid = "noncoding-sid-abc"
 
-        result = asyncio.run(
-            tools_tasks.create_task(
-                name="ops-followup",
-                task_type="non-coding",
-                jira_key="PROJ-100",
-                session_id=sid,
-            )
+        result = tools_tasks.create_task(
+            name="ops-followup",
+            task_type="non-coding",
+            jira_key="PROJ-100",
+            session_id=sid,
         )
 
         assert result.get("error") is not True
@@ -305,13 +288,11 @@ class TestCreateTaskBinding:
         repo_path.mkdir()
         sid = "coding-sid-xyz"
 
-        result = asyncio.run(
-            tools_tasks.create_task(
-                name="coding-via-create-task",
-                task_type="coding",
-                repo_path=str(repo_path),
-                session_id=sid,
-            )
+        result = tools_tasks.create_task(
+            name="coding-via-create-task",
+            task_type="coding",
+            repo_path=str(repo_path),
+            session_id=sid,
         )
 
         assert result.get("error") is not True
@@ -322,11 +303,9 @@ class TestCreateTaskBinding:
         """create_task without session_id reports session_bound=False, doesn't fail."""
         _tmp_path, _root_dir, _fake_home, hooks_db = isolated_orbit
 
-        result = asyncio.run(
-            tools_tasks.create_task(
-                name="no-bind-task",
-                task_type="non-coding",
-            )
+        result = tools_tasks.create_task(
+            name="no-bind-task",
+            task_type="non-coding",
         )
 
         assert result.get("error") is not True
@@ -340,9 +319,7 @@ class TestCreateTaskBinding:
         env_sid = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", env_sid)
 
-        result = asyncio.run(
-            tools_tasks.create_task(name="env-task", task_type="non-coding")
-        )
+        result = tools_tasks.create_task(name="env-task", task_type="non-coding")
 
         assert result.get("error") is not True
         assert result.get("session_bound") is True
@@ -372,23 +349,19 @@ class TestGetTaskBinding:
         sid = "11111111-1111-1111-1111-111111111111"
 
         # Seed: a task exists already (perhaps from a previous session).
-        create_result = asyncio.run(
-            tools_tasks.create_task(
-                name="existing-project",
-                task_type="coding",
-                repo_path=str(repo_path),
-                # No session_id - simulates a task created outside /missioncache:load.
-            )
+        create_result = tools_tasks.create_task(
+            name="existing-project",
+            task_type="coding",
+            repo_path=str(repo_path),
+            # No session_id - simulates a task created outside /missioncache:load.
         )
         assert create_result.get("error") is not True
         assert _read_project_state(hooks_db, sid) is None
 
         # /missioncache:load path: load it with a session_id.
-        result = asyncio.run(
-            tools_tasks.get_task(
-                project_name="existing-project",
-                session_id=sid,
-            )
+        result = tools_tasks.get_task(
+            project_name="existing-project",
+            session_id=sid,
         )
 
         assert result.get("error") is not True
@@ -414,15 +387,13 @@ class TestGetTaskBinding:
         repo_path = tmp_path / "myrepo"
         repo_path.mkdir()
 
-        asyncio.run(
-            tools_tasks.create_task(
-                name="read-only",
-                task_type="coding",
-                repo_path=str(repo_path),
-            )
+        tools_tasks.create_task(
+            name="read-only",
+            task_type="coding",
+            repo_path=str(repo_path),
         )
 
-        result = asyncio.run(tools_tasks.get_task(project_name="read-only"))
+        result = tools_tasks.get_task(project_name="read-only")
 
         assert result.get("error") is not True
         assert "session_bound" not in result, (
@@ -440,11 +411,9 @@ class TestGetTaskBinding:
         _tmp_path, _root_dir, _fake_home, hooks_db = isolated_orbit
         sid = "22222222-2222-2222-2222-222222222222"
 
-        result = asyncio.run(
-            tools_tasks.get_task(
-                project_name="does-not-exist",
-                session_id=sid,
-            )
+        result = tools_tasks.get_task(
+            project_name="does-not-exist",
+            session_id=sid,
         )
 
         assert result.get("error") is True
@@ -461,19 +430,15 @@ class TestGetTaskBinding:
         repo_path = tmp_path / "myrepo"
         repo_path.mkdir()
 
-        asyncio.run(
-            tools_tasks.create_task(
-                name="reachable-project",
-                task_type="coding",
-                repo_path=str(repo_path),
-            )
+        tools_tasks.create_task(
+            name="reachable-project",
+            task_type="coding",
+            repo_path=str(repo_path),
         )
 
-        result = asyncio.run(
-            tools_tasks.get_task(
-                project_name="reachable-project",
-                session_id="../escape",
-            )
+        result = tools_tasks.get_task(
+            project_name="reachable-project",
+            session_id="../escape",
         )
 
         assert result.get("error") is not True
@@ -492,18 +457,16 @@ class TestGetTaskBinding:
         env_sid = "dddddddd-dddd-dddd-dddd-dddddddddddd"
 
         # Seed a task created outside any session (env unset at this point).
-        asyncio.run(
-            tools_tasks.create_task(
-                name="env-go-project",
-                task_type="coding",
-                repo_path=str(repo_path),
-            )
+        tools_tasks.create_task(
+            name="env-go-project",
+            task_type="coding",
+            repo_path=str(repo_path),
         )
         assert _read_project_state(hooks_db, env_sid) is None
 
         # /missioncache:load path: load it with no explicit session_id; the env wins.
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", env_sid)
-        result = asyncio.run(tools_tasks.get_task(project_name="env-go-project"))
+        result = tools_tasks.get_task(project_name="env-go-project")
 
         assert result.get("error") is not True
         assert result.get("session_bound") is True
@@ -571,13 +534,11 @@ class TestFindTaskForDirectoryBinding:
         repo_path = tmp_path / "myrepo"
         repo_path.mkdir()
         sid = "dddddddd-dddd-dddd-dddd-dddddddddddd"
-        asyncio.run(
-            tools_tasks.create_task(name="bound-project", task_type="coding", repo_path=str(repo_path))
-        )
-        assert asyncio.run(tools_tasks.get_task(project_name="bound-project", session_id=sid))["session_bound"]
+        tools_tasks.create_task(name="bound-project", task_type="coding", repo_path=str(repo_path))
+        assert tools_tasks.get_task(project_name="bound-project", session_id=sid)["session_bound"]
 
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
-        result = asyncio.run(tools_tasks.find_task_for_directory(directory=str(repo_path)))
+        result = tools_tasks.find_task_for_directory(directory=str(repo_path))
 
         assert result["found"] is True
         assert result["task"]["name"] == "bound-project"
@@ -598,11 +559,9 @@ class TestSessionTitleInTheBindAnswer:
         tmp_path, _root, _home, _hooks_db = isolated_orbit
         repo_path = tmp_path / f"repo-{name}"
         repo_path.mkdir(exist_ok=True)
-        return asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path), project_name=name,
-                session_id=session_id, resolve_git_root=False,
-            )
+        return tools_docs.create_missioncache_files(
+            repo_path=str(repo_path), project_name=name,
+            session_id=session_id, resolve_git_root=False,
         )
 
     def test_a_session_bound_mid_turn_is_told_its_title(self, isolated_orbit):
@@ -638,9 +597,7 @@ class TestSessionTitleInTheBindAnswer:
 
         created = self._new_project(isolated_orbit, "demo-proj")
 
-        loaded = asyncio.run(
-            tools_tasks.get_task(project_name="demo-proj", session_id=self.SID)
-        )
+        loaded = tools_tasks.get_task(project_name="demo-proj", session_id=self.SID)
 
         assert created["task_id"] == loaded["id"]
         assert loaded.get("session_bound") is True
@@ -681,10 +638,8 @@ class TestTheTitleTheModApplied:
         pid_record = missioncache_db.session_pid_path(self.SID)
         pid_record.parent.mkdir(parents=True, exist_ok=True)
         pid_record.write_text(json.dumps({"sessionId": self.SID, "pid": os.getpid(), "startTime": None}))
-        answer = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_path), project_name="demo-proj", resolve_git_root=False
-            )
+        answer = tools_docs.create_missioncache_files(
+            repo_path=str(repo_path), project_name="demo-proj", resolve_git_root=False
         )
         assert answer.get("session_title") == "demo-proj"
         return missioncache_db
@@ -697,7 +652,7 @@ class TestTheTitleTheModApplied:
     def test_peers_see_the_title_once_the_mod_reports_it(self, bound_session):
         from mcp_missioncache import tools_pm
 
-        answer = asyncio.run(tools_pm.report_session_status(state="idle", applied_title="demo-proj"))
+        answer = tools_pm.report_session_status(state="idle", applied_title="demo-proj")
 
         assert answer == {"success": True, "title_recorded": True}
         (session,) = bound_session.live_sessions_for_project("demo-proj")
@@ -707,7 +662,7 @@ class TestTheTitleTheModApplied:
     def test_a_title_the_session_should_not_carry_is_not_recorded(self, bound_session):
         from mcp_missioncache import tools_pm
 
-        answer = asyncio.run(tools_pm.report_session_status(state="idle", applied_title="some-other-name"))
+        answer = tools_pm.report_session_status(state="idle", applied_title="some-other-name")
 
         assert answer == {"success": True, "title_recorded": False}
         assert bound_session.read_session_title(self.SID) is None
@@ -715,4 +670,4 @@ class TestTheTitleTheModApplied:
     def test_an_ordinary_status_report_says_nothing_about_titles(self, bound_session):
         from mcp_missioncache import tools_pm
 
-        assert asyncio.run(tools_pm.report_session_status(state="idle")) == {"success": True}
+        assert tools_pm.report_session_status(state="idle") == {"success": True}

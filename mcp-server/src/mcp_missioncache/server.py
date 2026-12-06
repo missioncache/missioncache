@@ -6,8 +6,11 @@ Slim entry point. Tool implementations live in split modules
 Importing them registers their tools with the shared mcp instance from app.py.
 """
 
+import asyncio
+import contextvars
 import functools
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import pydantic_core
 
@@ -88,6 +91,41 @@ def _compact_tool_output(app=mcp):
 
 
 _compact_tool_output()
+
+# One long-lived thread for every tool body. The tools do blocking SQLite and
+# file work, so they must not run on the event loop, where they stalled every
+# other request on the connection, pings and cancels included. They run one
+# at a time on this thread, not on the SDK's worker pool: TaskDB caches one
+# SQLite connection, and sqlite3 refuses a connection used from a second
+# thread.
+_TOOL_THREAD = ThreadPoolExecutor(max_workers=1, thread_name_prefix="missioncache-tool")
+
+
+def _on_tool_thread(fn):
+    """Wrap a sync tool body so it runs on the tool thread and is awaited."""
+
+    @functools.wraps(fn)
+    async def run_on_tool_thread(**kwargs):
+        call = functools.partial(contextvars.copy_context().run, fn, **kwargs)
+        return await asyncio.get_running_loop().run_in_executor(_TOOL_THREAD, call)
+
+    return run_on_tool_thread
+
+
+def _run_tools_on_one_thread(app=mcp):
+    """Move every registered tool onto the tool thread.
+
+    A tool registered as ``async def`` would run on the loop again, so it is
+    refused here, at import, where any test that imports the server sees it.
+    """
+    for tool in app._tool_manager.list_tools():
+        if tool.is_async:
+            raise TypeError(f"MCP tool {tool.name} must be a plain def: tools run on the tool thread")
+        tool.fn = _on_tool_thread(tool.fn)
+        tool.is_async = True
+
+
+_run_tools_on_one_thread()
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)

@@ -10,7 +10,6 @@ Async wrappers called via ``asyncio.run`` (same pattern as
 test_context_digest.py).
 """
 
-import asyncio
 
 import pytest
 
@@ -62,14 +61,14 @@ def pm_project(isolated_orbit):
 class TestActionItemTools:
     def test_add_and_list_project_scope(self, pm_project):
         task, ctx = pm_project
-        result = asyncio.run(tools_pm.add_action_item(
+        result = tools_pm.add_action_item(
             project_name="pm-proj", what="send the coverage numbers",
             requested_by="Alex", due_date="2099-01-01", source="weekly 24/07",
-        ))
+        )
         assert result["success"] is True
         assert result["item"]["id"] == 1
 
-        listed = asyncio.run(tools_pm.list_action_items(project_name="pm-proj"))
+        listed = tools_pm.list_action_items(project_name="pm-proj")
         assert listed["count"] == 1
         assert listed["items"][0]["label"] == "AI-1"
         assert listed["items"][0]["overdue"] is False
@@ -86,41 +85,41 @@ class TestActionItemTools:
         (other_dir / "other-proj-context.md").write_text(CONTEXT)
         db.create_task("other-proj", task_type="coding", repo_id=None)
 
-        asyncio.run(tools_pm.add_action_item(project_name="pm-proj", what="one"))
-        asyncio.run(tools_pm.add_action_item(project_name="other-proj", what="two"))
-        listed = asyncio.run(tools_pm.list_action_items())
+        tools_pm.add_action_item(project_name="pm-proj", what="one")
+        tools_pm.add_action_item(project_name="other-proj", what="two")
+        listed = tools_pm.list_action_items()
         assert listed["count"] == 2
         assert {i["project_name"] for i in listed["items"]} == {"pm-proj", "other-proj"}
 
     def test_complete_with_outcome(self, pm_project):
         task, ctx = pm_project
-        asyncio.run(tools_pm.add_action_item(project_name="pm-proj", what="do it"))
-        result = asyncio.run(tools_pm.update_action_item(
+        tools_pm.add_action_item(project_name="pm-proj", what="do it")
+        result = tools_pm.update_action_item(
             item_id=1, status="done", notes="sent by mail"
-        ))
+        )
         assert result["success"] is True
         assert result["item"]["status"] == "done"
         assert result["item"]["completed_at"] is not None
         assert "Action item done (AI-1)" in ctx.read_text()
 
     def test_due_date_clear_sentinel(self, pm_project):
-        asyncio.run(tools_pm.add_action_item(
+        tools_pm.add_action_item(
             project_name="pm-proj", what="x", due_date="2099-01-01"
-        ))
-        result = asyncio.run(tools_pm.update_action_item(item_id=1, due_date="none"))
+        )
+        result = tools_pm.update_action_item(item_id=1, due_date="none")
         assert result["item"]["due_date"] is None
 
     def test_unknown_project_structured_error(self, isolated_orbit):
-        result = asyncio.run(tools_pm.add_action_item(
+        result = tools_pm.add_action_item(
             project_name="no-such-proj", what="x"
-        ))
+        )
         assert result.get("error") is True
         assert result.get("code") == "TASK_NOT_FOUND"
 
     def test_bad_due_date_validation_error(self, pm_project):
-        result = asyncio.run(tools_pm.add_action_item(
+        result = tools_pm.add_action_item(
             project_name="pm-proj", what="x", due_date="next tuesday"
-        ))
+        )
         assert result.get("error") is True
         assert result.get("code") == "VALIDATION_ERROR"
 
@@ -128,52 +127,52 @@ class TestActionItemTools:
 class TestStakeholderAndTicketTools:
     def test_stakeholder_upsert_and_remove(self, pm_project):
         task, ctx = pm_project
-        asyncio.run(tools_pm.set_stakeholder(
+        tools_pm.set_stakeholder(
             project_name="pm-proj", name="Robin", role="team lead"
-        ))
-        result = asyncio.run(tools_pm.set_stakeholder(
+        )
+        result = tools_pm.set_stakeholder(
             project_name="pm-proj", name="Robin", role="engineering manager"
-        ))
+        )
         assert result["stakeholder"]["role"] == "engineering manager"
         assert "## Stakeholders" in ctx.read_text()
 
-        removed = asyncio.run(tools_pm.set_stakeholder(
+        removed = tools_pm.set_stakeholder(
             project_name="pm-proj", name="Robin", remove=True
-        ))
+        )
         assert removed == {"success": True, "removed": True}
 
     def test_ticket_url_fallback_only_when_omitted(self, pm_project, monkeypatch):
         from missioncache_db import pm_items
 
         monkeypatch.setattr(pm_items, "jira_url_for", lambda label: f"https://map/{label}")
-        with_url = asyncio.run(tools_pm.set_ticket(
+        with_url = tools_pm.set_ticket(
             project_name="pm-proj", label="MON-7", url="https://monday.com/7"
-        ))
+        )
         assert with_url["ticket"]["url"] == "https://monday.com/7"
 
-        mapped = asyncio.run(tools_pm.set_ticket(project_name="pm-proj", label="PROJ-1"))
+        mapped = tools_pm.set_ticket(project_name="pm-proj", label="PROJ-1")
         assert mapped["ticket"]["url"] == "https://map/PROJ-1"
 
     def test_ticket_remove(self, pm_project):
-        asyncio.run(tools_pm.set_ticket(project_name="pm-proj", label="PROJ-2"))
-        result = asyncio.run(tools_pm.set_ticket(
+        tools_pm.set_ticket(project_name="pm-proj", label="PROJ-2")
+        result = tools_pm.set_ticket(
             project_name="pm-proj", label="PROJ-2", remove=True
-        ))
+        )
         assert result == {"success": True, "removed": True}
 
 
 class TestProjectDueDateTool:
     def test_set_and_clear(self, pm_project):
         task, ctx = pm_project
-        result = asyncio.run(tools_pm.set_project_due_date(
+        result = tools_pm.set_project_due_date(
             project_name="pm-proj", due_date="2099-06-30"
-        ))
+        )
         assert result == {"success": True, "task_id": task.id, "due_date": "2099-06-30"}
         assert "**Due:** 2099-06-30" in ctx.read_text()
 
-        cleared = asyncio.run(tools_pm.set_project_due_date(
+        cleared = tools_pm.set_project_due_date(
             project_name="pm-proj", due_date="none"
-        ))
+        )
         assert cleared["due_date"] is None
         assert "**Due:**" not in ctx.read_text()
 
@@ -202,9 +201,7 @@ class TestPmWritersNotifyPeers:
         return calls
 
     def test_add_action_item_returns_live_sessions(self, pm_project, one_peer):
-        result = asyncio.run(
-            tools_pm.add_action_item(project_name="pm-proj", what="do the thing")
-        )
+        result = tools_pm.add_action_item(project_name="pm-proj", what="do the thing")
         assert result["success"] is True
         assert [p["session_id"] for p in result["live_sessions"]] == ["sid-peer"]
         assert one_peer == ["pm-proj"]
@@ -214,13 +211,9 @@ class TestPmWritersNotifyPeers:
     ):
         """This tool addresses by item id, and the peer lookup must still hit
         the item's project."""
-        added = asyncio.run(
-            tools_pm.add_action_item(project_name="pm-proj", what="do the thing")
-        )
+        added = tools_pm.add_action_item(project_name="pm-proj", what="do the thing")
         one_peer.clear()
-        result = asyncio.run(
-            tools_pm.update_action_item(item_id=added["item"]["id"], status="done")
-        )
+        result = tools_pm.update_action_item(item_id=added["item"]["id"], status="done")
         assert result["success"] is True
         assert one_peer == ["pm-proj"]
         assert "live_sessions" in result
@@ -228,14 +221,13 @@ class TestPmWritersNotifyPeers:
     def test_set_stakeholder_and_ticket_and_due_date_notify(
         self, pm_project, one_peer
     ):
-        for coro in (
+        for result in (
             tools_pm.set_stakeholder(project_name="pm-proj", name="Pat"),
             tools_pm.set_ticket(project_name="pm-proj", label="PROJ-1",
                                 url="https://x/PROJ-1"),
             tools_pm.set_project_due_date(project_name="pm-proj",
                                           due_date="2026-09-01"),
         ):
-            result = asyncio.run(coro)
             assert result["success"] is True
             assert "live_sessions" in result
 
@@ -247,9 +239,7 @@ class TestPmWritersNotifyPeers:
             missioncache_db, "live_sessions_for_project", lambda *a, **k: []
         )
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sid-mine")
-        result = asyncio.run(
-            tools_pm.add_action_item(project_name="pm-proj", what="x")
-        )
+        result = tools_pm.add_action_item(project_name="pm-proj", what="x")
         assert result["success"] is True
         assert "live_sessions" not in result
 
@@ -257,9 +247,7 @@ class TestPmWritersNotifyPeers:
         """Without its own id the caller cannot exclude itself, so the key is
         omitted rather than returned unfiltered."""
         monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
-        result = asyncio.run(
-            tools_pm.add_action_item(project_name="pm-proj", what="x")
-        )
+        result = tools_pm.add_action_item(project_name="pm-proj", what="x")
         assert result["success"] is True
         assert "live_sessions" not in result
 
@@ -273,25 +261,19 @@ class TestPmWritersNotifyPeers:
 
         monkeypatch.setattr(missioncache_db, "live_sessions_for_project", _boom)
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sid-mine")
-        result = asyncio.run(
-            tools_pm.add_action_item(project_name="pm-proj", what="x")
-        )
+        result = tools_pm.add_action_item(project_name="pm-proj", what="x")
         assert result["success"] is True
         assert "live_sessions" not in result
 
     def test_real_remove_notifies_noop_remove_does_not(self, pm_project, one_peer):
         """A remove that deleted a row rewrote the mirror; one that matched
         nothing wrote nothing, and a notify hint for it would be noise."""
-        asyncio.run(tools_pm.set_stakeholder(project_name="pm-proj", name="Pat"))
-        real = asyncio.run(
-            tools_pm.set_stakeholder(project_name="pm-proj", name="Pat", remove=True)
-        )
+        tools_pm.set_stakeholder(project_name="pm-proj", name="Pat")
+        real = tools_pm.set_stakeholder(project_name="pm-proj", name="Pat", remove=True)
         assert real["removed"] is True
         assert [p["session_id"] for p in real["live_sessions"]] == ["sid-peer"]
 
-        noop = asyncio.run(
-            tools_pm.set_ticket(project_name="pm-proj", label="PROJ-404", remove=True)
-        )
+        noop = tools_pm.set_ticket(project_name="pm-proj", label="PROJ-404", remove=True)
         assert noop["removed"] is False
         assert "live_sessions" not in noop
 
@@ -306,9 +288,7 @@ class TestPmWritersNotifyPeers:
         blanket get_task patch would also break the mirror refresh inside
         pm_items, which is a different failure than the one under test.
         """
-        created = asyncio.run(
-            tools_pm.add_action_item(project_name="pm-proj", what="x")
-        )
+        created = tools_pm.add_action_item(project_name="pm-proj", what="x")
         real_update = tools_pm.pm_items.update_action_item
 
         def _update_then_arm(db, item_id, **kwargs):
@@ -321,9 +301,7 @@ class TestPmWritersNotifyPeers:
             return item
 
         monkeypatch.setattr(tools_pm.pm_items, "update_action_item", _update_then_arm)
-        result = asyncio.run(
-            tools_pm.update_action_item(item_id=created["item"]["id"], status="done")
-        )
+        result = tools_pm.update_action_item(item_id=created["item"]["id"], status="done")
         assert result["success"] is True
         assert "live_sessions" not in result
 
@@ -356,7 +334,7 @@ class TestGetPortfolio:
 
     def test_focus_scope_keeps_recent_and_drops_stale(self, isolated_orbit):
         self._two_projects(isolated_orbit)
-        result = asyncio.run(tools_pm.get_portfolio(scope="focus", recent_days=7))
+        result = tools_pm.get_portfolio(scope="focus", recent_days=7)
         assert result["success"] is True
         assert [p["name"] for p in result["projects"]] == ["fresh-proj"]
         # counts re-derive from what survived, so the dropped project's overdue
@@ -365,12 +343,12 @@ class TestGetPortfolio:
 
     def test_all_scope_keeps_everything(self, isolated_orbit):
         self._two_projects(isolated_orbit)
-        result = asyncio.run(tools_pm.get_portfolio(scope="all"))
+        result = tools_pm.get_portfolio(scope="all")
         assert sorted(p["name"] for p in result["projects"]) == ["fresh-proj", "stale-proj"]
         assert result["counts"]["overdue"] == 2
 
     def test_bad_scope_is_a_structured_error(self, isolated_orbit):
-        result = asyncio.run(tools_pm.get_portfolio(scope="everything"))
+        result = tools_pm.get_portfolio(scope="everything")
         assert result["error"] is True
 
     def test_payload_is_clipped_and_counts_are_not(self, isolated_orbit):
@@ -381,7 +359,7 @@ class TestGetPortfolio:
         long_text = "x" * 500
         for _ in range(8):
             pm_items.add_action_item(db, made["fresh-proj"].id, long_text, due_date="2000-01-01")
-        result = asyncio.run(tools_pm.get_portfolio(scope="all"))
+        result = tools_pm.get_portfolio(scope="all")
         overdue_rows = result["on_me"]["overdue"]
         assert len(overdue_rows) == 5, "on_me buckets are capped per bucket"
         assert all(len(r["what"]) <= 120 for r in overdue_rows)
@@ -397,7 +375,7 @@ class TestGetPortfolio:
 
         self._two_projects(isolated_orbit)
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "lead-sid")
-        asyncio.run(tools_pm.get_portfolio())
+        tools_pm.get_portfolio()
         state_db = missioncache_db.HOOKS_STATE_DB_PATH
         if not state_db.exists():
             return  # nothing was written at all, which is the point
@@ -422,10 +400,10 @@ class TestGetPortfolio:
             '{"sessionId": "lead-sid", "pid": %d, "startTime": null}' % os.getpid()
         )
         missioncache_db.set_lead_session("lead-sid")
-        result = asyncio.run(tools_pm.get_portfolio())
+        result = tools_pm.get_portfolio()
         assert result["lead_session"]["title"] == missioncache_db.LEAD_SESSION_TITLE
 
     def test_no_lead_is_none_not_missing(self, isolated_orbit):
         self._two_projects(isolated_orbit)
-        result = asyncio.run(tools_pm.get_portfolio())
+        result = tools_pm.get_portfolio()
         assert "lead_session" in result and result["lead_session"] is None

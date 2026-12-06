@@ -62,7 +62,7 @@ def _clear_sentinel(value: str | None) -> str | None:
 
 
 @mcp.tool()
-async def add_action_item(
+def add_action_item(
     project_name: Annotated[str, Field(description="Project name")],
     what: Annotated[str, Field(description="The action item text")],
     requested_by: Annotated[
@@ -108,7 +108,7 @@ async def add_action_item(
 
 
 @mcp.tool()
-async def update_action_item(
+def update_action_item(
     item_id: Annotated[int, Field(description="Action item id (the <n> of AI-<n>)")],
     status: Annotated[
         str | None,
@@ -167,7 +167,7 @@ async def update_action_item(
 
 
 @mcp.tool()
-async def list_action_items(
+def list_action_items(
     project_name: Annotated[
         str | None,
         Field(description="Project name; omit to list across ALL active/paused projects"),
@@ -220,7 +220,7 @@ async def list_action_items(
 
 
 @mcp.tool()
-async def set_stakeholder(
+def set_stakeholder(
     project_name: Annotated[str, Field(description="Project name")],
     name: Annotated[str, Field(description="Person's name")],
     role: Annotated[
@@ -258,7 +258,7 @@ async def set_stakeholder(
 
 
 @mcp.tool()
-async def set_ticket(
+def set_ticket(
     project_name: Annotated[str, Field(description="Project name")],
     label: Annotated[
         str, Field(description="Ticket label as displayed (e.g. 'PROJ-1234', 'MON-45')")
@@ -306,7 +306,7 @@ async def set_ticket(
 
 
 @mcp.tool()
-async def set_project_due_date(
+def set_project_due_date(
     project_name: Annotated[str, Field(description="Project name")],
     due_date: Annotated[
         str | None,
@@ -441,7 +441,7 @@ def _clip_portfolio(full: dict, live: list[dict], lead: dict | None,
 
 
 @mcp.tool()
-async def get_portfolio(
+def get_portfolio(
     scope: Annotated[
         str,
         Field(description="'focus' (default): projects with a live session or worked "
@@ -509,7 +509,7 @@ async def get_portfolio(
 
 
 @mcp.tool()
-async def get_events(
+def get_events(
     after_id: Annotated[
         int | None,
         Field(description="Only events newer than this id: pass the highest id you have "
@@ -561,7 +561,7 @@ async def get_events(
 
 
 @mcp.tool()
-async def report_session_status(
+def report_session_status(
     state: Annotated[str, Field(description="working, idle, needs_you or compacting")],
     needs_reason: Annotated[
         str | None, Field(description="Why the session needs the person, in words, e.g. 'approve a command'")
@@ -609,7 +609,7 @@ async def report_session_status(
 
 
 @mcp.tool()
-async def get_lead_board(
+def get_lead_board(
     after_id: Annotated[
         int | None, Field(description="Feed cursor: the last_event_id of the previous answer")
     ] = None,
@@ -655,7 +655,7 @@ async def get_lead_board(
 
 
 @mcp.tool()
-async def focus_terminal(
+def focus_terminal(
     session_id: Annotated[str, Field(description="The session whose terminal tab to bring forward")],
 ) -> dict:
     """
@@ -679,7 +679,7 @@ async def focus_terminal(
 
 
 @mcp.tool()
-async def set_lead_picks(
+def set_lead_picks(
     picks: Annotated[
         list[dict],
         Field(
@@ -713,7 +713,7 @@ async def set_lead_picks(
 
 
 @mcp.tool()
-async def prepare_relay(
+def prepare_relay(
     project_name: Annotated[str, Field(description="The project whose live session gets the instruction")],
     text: Annotated[str, Field(description="The instruction as a command, as the person would type it there: one line, up to 500 characters, not starting with '!'. A longer text is refused, never cut")],
 ) -> dict:
@@ -743,7 +743,7 @@ async def prepare_relay(
 
 
 @mcp.tool()
-async def record_relay(
+def record_relay(
     outcome: Annotated[str, Field(description="'ran', 'dropped', or 'failed' (Run was picked but the prompt could not be submitted)")],
     text: Annotated[str, Field(description="The relayed instruction")],
 ) -> dict:

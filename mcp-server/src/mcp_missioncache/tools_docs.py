@@ -86,7 +86,7 @@ def _validate_imported_event(imported_event: dict) -> None:
 
 
 @mcp.tool()
-async def create_missioncache_files(
+def create_missioncache_files(
     repo_path: Annotated[str, Field(description="Repository path")],
     project_name: Annotated[str, Field(description="Project name (kebab-case)")],
     description: Annotated[
@@ -237,7 +237,7 @@ async def create_missioncache_files(
                     exc_info=True,
                 )
 
-        await _notify_dashboard_task_created()
+        _notify_dashboard_task_created()
 
         # Bind the current session to the new project so the statusline
         # picks it up immediately, atomically with task creation. None or
@@ -301,7 +301,7 @@ async def create_missioncache_files(
 
 
 @mcp.tool()
-async def get_missioncache_files(
+def get_missioncache_files(
     task_id: Annotated[int | None, Field(description="Task ID")] = None,
     project_name: Annotated[str | None, Field(description="Project name")] = None,
 ) -> dict:
@@ -355,7 +355,7 @@ async def get_missioncache_files(
 
 
 @mcp.tool()
-async def update_context_file(
+def update_context_file(
     context_file: Annotated[str, Field(description="Path to context.md file")],
     next_steps: Annotated[
         list[str] | None,
@@ -691,7 +691,7 @@ def _stamp_shared_seen_for_fork_reader(
 
 
 @mcp.tool()
-async def get_context_digest(
+def get_context_digest(
     project_name: Annotated[str, Field(description="Project name")],
     seen_mtime: Annotated[
         float | None,
@@ -871,7 +871,7 @@ async def get_context_digest(
 
 
 @mcp.tool()
-async def update_tasks_file(
+def update_tasks_file(
     tasks_file: Annotated[str, Field(description="Path to tasks.md file")],
     completed_tasks: Annotated[
         list[str] | None,
@@ -980,7 +980,7 @@ async def update_tasks_file(
 
 
 @mcp.tool()
-async def get_missioncache_progress(
+def get_missioncache_progress(
     task_id: Annotated[int | None, Field(description="Task ID")] = None,
     tasks_file: Annotated[
         str | None, Field(description="Direct path to tasks.md")
@@ -1045,7 +1045,7 @@ async def get_missioncache_progress(
 
 
 @mcp.tool()
-async def move_to_project(
+def move_to_project(
     source_project: Annotated[
         str, Field(description="Project the content is moving OUT of")
     ],

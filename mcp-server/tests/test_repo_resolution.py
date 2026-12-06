@@ -11,7 +11,6 @@ is locked in.
 
 from __future__ import annotations
 
-import asyncio
 import pathlib
 
 import pytest
@@ -76,12 +75,10 @@ class TestCreateMissionCacheFilesGitRootResolution:
         subdir = repo_root / "deep" / "nested"
         subdir.mkdir(parents=True)
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(subdir),
-                project_name="my-project",
-                description="test project",
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(subdir),
+            project_name="my-project",
+            description="test project",
         )
 
         assert result.get("success") is True
@@ -92,12 +89,10 @@ class TestCreateMissionCacheFilesGitRootResolution:
         that path verbatim (modulo ``Path.resolve()``)."""
         repo_root = _make_git_repo(isolated_orbit / "myrepo")
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(repo_root),
-                project_name="my-project",
-                description="test project",
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(repo_root),
+            project_name="my-project",
+            description="test project",
         )
 
         assert result.get("success") is True
@@ -110,12 +105,10 @@ class TestCreateMissionCacheFilesGitRootResolution:
         non_git = isolated_orbit / "plain_workspace"
         non_git.mkdir()
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(non_git),
-                project_name="non-git-project",
-                description="test",
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(non_git),
+            project_name="non-git-project",
+            description="test",
         )
 
         assert result.get("success") is True
@@ -127,24 +120,20 @@ class TestCreateMissionCacheFilesGitRootResolution:
         ``Path("").expanduser().resolve()``, bypassing the empty-string
         guard in ``_validate_path``. Validation now runs on the raw input
         before resolution so the error fires at the boundary."""
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path="",
-                project_name="empty-path-rejected",
-                description="test",
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path="",
+            project_name="empty-path-rejected",
+            description="test",
         )
         assert result.get("error") is True
         assert "empty" in result.get("message", "").lower()
 
     def test_null_byte_repo_path_raises_with_default_resolve(self, isolated_orbit):
         """Mirror guard for null bytes in the raw input."""
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path="/tmp/path\x00evil",
-                project_name="null-byte-rejected",
-                description="test",
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path="/tmp/path\x00evil",
+            project_name="null-byte-rejected",
+            description="test",
         )
         assert result.get("error") is True
         assert "null" in result.get("message", "").lower()
@@ -158,13 +147,11 @@ class TestCreateMissionCacheFilesGitRootResolution:
         sub_package = repo_root / "packages" / "auth-service"
         sub_package.mkdir(parents=True)
 
-        result = asyncio.run(
-            tools_docs.create_missioncache_files(
-                repo_path=str(sub_package),
-                project_name="auth-service-project",
-                description="test",
-                resolve_git_root=False,
-            )
+        result = tools_docs.create_missioncache_files(
+            repo_path=str(sub_package),
+            project_name="auth-service-project",
+            description="test",
+            resolve_git_root=False,
         )
 
         assert result.get("success") is True
@@ -193,11 +180,9 @@ class TestSetTaskRepoGitRootResolution:
         repo_id = db.add_repo(str(repo_root))
         task = db.create_task(name="rebind-test", repo_id=repo_id)
 
-        result = asyncio.run(
-            tools_tracking.set_task_repo(
-                task_id=task.id,
-                repo_path=str(subdir),  # caller passes subdir, not git root
-            )
+        result = tools_tracking.set_task_repo(
+            task_id=task.id,
+            repo_path=str(subdir),  # caller passes subdir, not git root
         )
 
         # The repo at the resolved git-root path is already registered
@@ -214,9 +199,7 @@ class TestSetTaskRepoGitRootResolution:
         repo_id = db.add_repo(str(repo_root))
         task = db.create_task(name="empty-path-rebind", repo_id=repo_id)
 
-        result = asyncio.run(
-            tools_tracking.set_task_repo(task_id=task.id, repo_path="")
-        )
+        result = tools_tracking.set_task_repo(task_id=task.id, repo_path="")
         assert result.get("error") is True
         assert "empty" in result.get("message", "").lower()
 
@@ -235,12 +218,10 @@ class TestSetTaskRepoGitRootResolution:
         sub_package_repo_id = db.add_repo(str(sub_package))
         task = db.create_task(name="monorepo-rebind", repo_id=original_repo_id)
 
-        result = asyncio.run(
-            tools_tracking.set_task_repo(
-                task_id=task.id,
-                repo_path=str(sub_package),
-                resolve_git_root=False,
-            )
+        result = tools_tracking.set_task_repo(
+            task_id=task.id,
+            repo_path=str(sub_package),
+            resolve_git_root=False,
         )
 
         assert "error" not in result
@@ -264,10 +245,8 @@ class TestListActiveTasksRepoFilter:
         repo_id = db.add_repo(str(repo_root))
         db.create_task(name="in-repo", repo_id=repo_id)
 
-        result = asyncio.run(
-            tools_tasks.list_active_tasks(
-                repo_path=str(subdir), include_time=False
-            )
+        result = tools_tasks.list_active_tasks(
+            repo_path=str(subdir), include_time=False
         )
 
         assert [t["name"] for t in result["tasks"]] == ["in-repo"]
@@ -284,10 +263,8 @@ class TestListActiveTasksRepoFilter:
         unregistered = isolated_orbit / "plain_elsewhere"
         unregistered.mkdir()
 
-        result = asyncio.run(
-            tools_tasks.list_active_tasks(
-                repo_path=str(unregistered), include_time=False
-            )
+        result = tools_tasks.list_active_tasks(
+            repo_path=str(unregistered), include_time=False
         )
 
         assert result["tasks"] == []
@@ -305,12 +282,10 @@ class TestListActiveTasksRepoFilter:
         unregistered = isolated_orbit / "plain_elsewhere"
         unregistered.mkdir()
 
-        result = asyncio.run(
-            tools_tasks.list_active_tasks(
-                repo_path=str(unregistered),
-                prioritize_by_repo=True,
-                include_time=False,
-            )
+        result = tools_tasks.list_active_tasks(
+            repo_path=str(unregistered),
+            prioritize_by_repo=True,
+            include_time=False,
         )
 
         assert result["tasks"] == []
@@ -344,9 +319,7 @@ class TestGetMissionCacheProgressCompleted:
         task = db.create_task(name="done-project", repo_id=repo_id)
         assert task.parent_id is None
 
-        result = asyncio.run(
-            tools_docs.get_missioncache_progress(task_id=task.id)
-        )
+        result = tools_docs.get_missioncache_progress(task_id=task.id)
 
         assert "error" not in result
         assert result["progress"]["total_items"] == 2

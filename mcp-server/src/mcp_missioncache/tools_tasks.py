@@ -125,7 +125,7 @@ def _format_prioritized_display(
 
 
 @mcp.tool()
-async def list_active_tasks(
+def list_active_tasks(
     repo_path: Annotated[
         str | None, Field(description="Filter by repo path (optional)")
     ] = None,
@@ -253,7 +253,7 @@ async def list_active_tasks(
 
 
 @mcp.tool()
-async def list_completed_tasks(
+def list_completed_tasks(
     days: Annotated[int, Field(description="Number of days to look back")] = 7,
     limit: Annotated[int, Field(description="Maximum tasks to return")] = 20,
 ) -> dict:
@@ -282,7 +282,7 @@ async def list_completed_tasks(
 
 
 @mcp.tool()
-async def get_task(
+def get_task(
     task_id: Annotated[int | None, Field(description="Task ID")] = None,
     project_name: Annotated[
         str | None, Field(description="Project name (alternative to ID)")
@@ -361,7 +361,7 @@ async def get_task(
 
 
 @mcp.tool()
-async def find_task_for_directory(
+def find_task_for_directory(
     directory: Annotated[str, Field(description="Directory path to find task for")],
     session_id: Annotated[
         str | None,
@@ -410,7 +410,7 @@ async def find_task_for_directory(
 
 
 @mcp.tool()
-async def create_task(
+def create_task(
     name: Annotated[str, Field(description="Task name (e.g., 'kafka-consumer-fix')")],
     task_type: Annotated[
         str, Field(description="Type: 'coding' or 'non-coding'")
@@ -505,7 +505,7 @@ async def create_task(
             category=category,
         )
 
-        await _notify_dashboard_task_created()
+        _notify_dashboard_task_created()
 
         # Bind the current session to the new task so the statusline
         # picks it up immediately, atomically with task creation. None
@@ -533,7 +533,7 @@ async def create_task(
 
 
 @mcp.tool()
-async def complete_task(
+def complete_task(
     task_id: Annotated[int | None, Field(description="Task ID")] = None,
     project_name: Annotated[
         str | None, Field(description="Project name (alternative to ID)")
@@ -591,7 +591,7 @@ async def complete_task(
 
 
 @mcp.tool()
-async def reopen_task(
+def reopen_task(
     task_id: Annotated[int | None, Field(description="Task ID")] = None,
     project_name: Annotated[
         str | None, Field(description="Project name (alternative to ID)")
@@ -648,7 +648,7 @@ async def reopen_task(
 
 
 @mcp.tool()
-async def rename_task(
+def rename_task(
     new_name: Annotated[
         str, Field(description="New project name (kebab-case, e.g. 'my-project')")
     ],
@@ -747,7 +747,7 @@ async def rename_task(
 
 
 @mcp.tool()
-async def update_task(
+def update_task(
     task_id: Annotated[int | None, Field(description="Task ID")] = None,
     project_name: Annotated[
         str | None, Field(description="Project name (alternative to ID)")
@@ -863,7 +863,7 @@ async def update_task(
 
 
 @mcp.tool()
-async def add_task_update(
+def add_task_update(
     task_id: Annotated[int, Field(description="Task ID")],
     note: Annotated[str, Field(description="Update note")],
 ) -> dict:
@@ -896,7 +896,7 @@ async def add_task_update(
 
 
 @mcp.tool()
-async def get_task_updates(
+def get_task_updates(
     task_id: Annotated[int, Field(description="Task ID")],
     limit: Annotated[int, Field(description="Maximum updates to return")] = 20,
 ) -> dict:

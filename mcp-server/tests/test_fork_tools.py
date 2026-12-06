@@ -10,7 +10,6 @@ on a parent with active children warns instead of blocking.
 Async tools called via ``asyncio.run`` (test_context_digest.py pattern).
 """
 
-import asyncio
 import os
 import time
 
@@ -43,13 +42,11 @@ class TestInjectForkHeader:
 
 
 def _create(repo_path, name, **kwargs):
-    return asyncio.run(
-        tools_docs.create_missioncache_files(
-            repo_path=str(repo_path),
-            project_name=name,
-            resolve_git_root=False,
-            **kwargs,
-        )
+    return tools_docs.create_missioncache_files(
+        repo_path=str(repo_path),
+        project_name=name,
+        resolve_git_root=False,
+        **kwargs,
     )
 
 
@@ -104,7 +101,7 @@ class TestCreateFork:
 class TestParentDigest:
     def test_child_gets_parent_digest(self, fork_pair):
         _repo, _root, _parent, _child = fork_pair
-        result = asyncio.run(tools_docs.get_context_digest(project_name="child-proj"))
+        result = tools_docs.get_context_digest(project_name="child-proj")
         assert result["success"] is True
         pd = result["parent_digest"]
         assert pd is not None
@@ -114,7 +111,7 @@ class TestParentDigest:
         assert pd["changed_since_seen"] is None  # no seen_mtime passed
 
     def test_non_fork_has_no_parent_digest(self, fork_pair):
-        result = asyncio.run(tools_docs.get_context_digest(project_name="parent-proj"))
+        result = tools_docs.get_context_digest(project_name="parent-proj")
         assert result["success"] is True
         assert result["parent_digest"] is None
 
@@ -123,15 +120,11 @@ class TestParentDigest:
         parent_ctx = root_dir / "active" / "parent-proj" / "parent-proj-context.md"
         mtime = parent_ctx.stat().st_mtime
 
-        fresh = asyncio.run(
-            tools_docs.get_context_digest(project_name="child-proj", seen_mtime=mtime)
-        )
+        fresh = tools_docs.get_context_digest(project_name="child-proj", seen_mtime=mtime)
         assert fresh["parent_digest"]["changed_since_seen"] is False
 
-        stale = asyncio.run(
-            tools_docs.get_context_digest(
-                project_name="child-proj", seen_mtime=mtime - 100.0
-            )
+        stale = tools_docs.get_context_digest(
+            project_name="child-proj", seen_mtime=mtime - 100.0
         )
         assert stale["parent_digest"]["changed_since_seen"] is True
 
@@ -146,9 +139,7 @@ class TestParentDigest:
         # Deterministic strictly-newer mtime (no sleep/granularity dependency).
         os.utime(parent_ctx, (seen + 10, seen + 10))
 
-        result = asyncio.run(
-            tools_docs.get_context_digest(project_name="child-proj", seen_mtime=seen)
-        )
+        result = tools_docs.get_context_digest(project_name="child-proj", seen_mtime=seen)
         assert result["parent_digest"]["changed_since_seen"] is True
 
     def test_unresolvable_parent_yields_null_not_error(self, isolated_orbit):
@@ -156,7 +147,7 @@ class TestParentDigest:
         repo_path = tmp_path / "repo"
         repo_path.mkdir()
         _create(repo_path, "orphan-child", fork_of="no-such-parent")
-        result = asyncio.run(tools_docs.get_context_digest(project_name="orphan-child"))
+        result = tools_docs.get_context_digest(project_name="orphan-child")
         assert result["success"] is True
         assert result["parent_digest"] is None
 
@@ -164,13 +155,11 @@ class TestParentDigest:
         """Completing the parent moves its files to completed/ - the shared
         layer must stay reachable for the child (core requirement)."""
         _repo, root_dir, parent, _child = fork_pair
-        done = asyncio.run(
-            tools_tasks.complete_task(task_id=parent["task_id"], move_files=True)
-        )
+        done = tools_tasks.complete_task(task_id=parent["task_id"], move_files=True)
         assert done.get("error") is None
         assert (root_dir / "completed" / "parent-proj").exists()
 
-        result = asyncio.run(tools_docs.get_context_digest(project_name="child-proj"))
+        result = tools_docs.get_context_digest(project_name="child-proj")
         assert result["success"] is True
         pd = result["parent_digest"]
         assert pd is not None
@@ -183,17 +172,13 @@ class TestParentDigest:
 class TestCompleteParentWarning:
     def test_parent_with_active_child_warns(self, fork_pair):
         _repo, _root, parent, _child = fork_pair
-        result = asyncio.run(
-            tools_tasks.complete_task(task_id=parent["task_id"], move_files=True)
-        )
+        result = tools_tasks.complete_task(task_id=parent["task_id"], move_files=True)
         assert result["active_children_count"] == 1
         assert "child-proj" in result["warning"]
 
     def test_childless_completion_has_no_warning(self, fork_pair):
         _repo, _root, _parent, child = fork_pair
-        result = asyncio.run(
-            tools_tasks.complete_task(task_id=child["task_id"], move_files=True)
-        )
+        result = tools_tasks.complete_task(task_id=child["task_id"], move_files=True)
         assert result["active_children_count"] == 0
         assert "warning" not in result
 
@@ -216,9 +201,7 @@ class TestCompleteWarningNonFatal:
             raise RuntimeError("sqlite contention")
 
         monkeypatch.setattr(real_db, "get_active_tasks", boom)
-        result = asyncio.run(
-            tools_tasks.complete_task(task_id=parent["task_id"], move_files=True)
-        )
+        result = tools_tasks.complete_task(task_id=parent["task_id"], move_files=True)
         assert result.get("error") is None
         assert result["new_status"] == "completed"
         assert result["active_children_count"] is None
@@ -256,9 +239,7 @@ class TestCompleteMultiChildWarning:
         _create(repo_path, "child-a", fork_of="parent-proj")
         _create(repo_path, "child-b", fork_of="parent-proj")
 
-        result = asyncio.run(
-            tools_tasks.complete_task(task_id=parent["task_id"], move_files=True)
-        )
+        result = tools_tasks.complete_task(task_id=parent["task_id"], move_files=True)
         assert result["active_children_count"] == 2
         assert "child-a" in result["warning"]
         assert "child-b" in result["warning"]
@@ -266,13 +247,13 @@ class TestCompleteMultiChildWarning:
 
 class TestDigestForkFields:
     def test_non_fork_reports_is_fork_false_no_error(self, fork_pair):
-        result = asyncio.run(tools_docs.get_context_digest(project_name="parent-proj"))
+        result = tools_docs.get_context_digest(project_name="parent-proj")
         assert result["is_fork"] is False
         assert result["parent_digest"] is None
         assert result["fork_parent_error"] is None
 
     def test_fork_reports_is_fork_true(self, fork_pair):
-        result = asyncio.run(tools_docs.get_context_digest(project_name="child-proj"))
+        result = tools_docs.get_context_digest(project_name="child-proj")
         assert result["is_fork"] is True
         assert result["parent_digest"] is not None
         assert result["fork_parent_error"] is None
@@ -285,7 +266,7 @@ class TestDigestForkFields:
         repo_path.mkdir()
         # Parent project dir exists but its context file is missing.
         _create(repo_path, "child-proj", fork_of="ghost-parent")
-        result = asyncio.run(tools_docs.get_context_digest(project_name="child-proj"))
+        result = tools_docs.get_context_digest(project_name="child-proj")
         assert result["is_fork"] is True
         assert result["parent_digest"] is None
         assert result["fork_parent_error"] is not None
@@ -293,7 +274,7 @@ class TestDigestForkFields:
     def test_non_fork_digest_shape_intact(self, fork_pair):
         """Adding the fork fields must not drop the existing digest keys that
         /missioncache:load consumers depend on."""
-        result = asyncio.run(tools_docs.get_context_digest(project_name="parent-proj"))
+        result = tools_docs.get_context_digest(project_name="parent-proj")
         for key in (
             "last_updated", "hub", "fork_of", "related_projects", "waiting_on",
             "next_steps", "recent_changes_last3", "section_index",

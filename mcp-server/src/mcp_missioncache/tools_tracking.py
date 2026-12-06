@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 @mcp.tool()
-async def record_heartbeat(
+def record_heartbeat(
     task_id: Annotated[int | None, Field(description="Task ID (if known)")] = None,
     directory: Annotated[
         str | None, Field(description="Directory to auto-detect task from")
@@ -72,7 +72,7 @@ async def record_heartbeat(
 
 
 @mcp.tool()
-async def process_heartbeats() -> dict:
+def process_heartbeats() -> dict:
     """
     Aggregate unprocessed heartbeats into sessions.
 
@@ -94,7 +94,7 @@ async def process_heartbeats() -> dict:
 
 
 @mcp.tool()
-async def get_task_time(
+def get_task_time(
     task_id: Annotated[int, Field(description="Task ID")],
     period: Annotated[
         str, Field(description="Period: 'all', 'today', or 'week'")
@@ -137,7 +137,7 @@ async def get_task_time(
 
 
 @mcp.tool()
-async def list_repos(
+def list_repos(
     active_only: Annotated[bool, Field(description="Only show active repos")] = True,
 ) -> dict:
     """List tracked repositories."""
@@ -157,7 +157,7 @@ async def list_repos(
 
 
 @mcp.tool()
-async def add_repo(
+def add_repo(
     path: Annotated[str, Field(description="Repository path")],
     short_name: Annotated[
         str | None, Field(description="Short name for display")
@@ -185,7 +185,7 @@ async def add_repo(
 
 
 @mcp.tool()
-async def set_task_repo(
+def set_task_repo(
     repo_path: Annotated[str, Field(description="New repository path for the task")],
     task_id: Annotated[int | None, Field(description="Task ID")] = None,
     task_name: Annotated[
@@ -279,7 +279,7 @@ async def set_task_repo(
 
 
 @mcp.tool()
-async def scan_repos(
+def scan_repos(
     repo_id: Annotated[
         int | None, Field(description="Specific repo ID to scan (or all if None)")
     ] = None,

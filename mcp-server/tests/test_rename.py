@@ -7,7 +7,6 @@ structured error responses.
 
 from __future__ import annotations
 
-import asyncio
 import pathlib
 
 import pytest
@@ -88,11 +87,9 @@ class TestRenameTaskMCPHappyPath:
         repo = tmp / "repo"
         tid = _seed(root_dir, "old-mcp", repo)
 
-        result = asyncio.run(
-            tools_tasks.rename_task(
-                new_name="new-mcp",
-                project_name="old-mcp",
-            )
+        result = tools_tasks.rename_task(
+            new_name="new-mcp",
+            project_name="old-mcp",
         )
 
         assert result.get("success") is True
@@ -109,9 +106,7 @@ class TestRenameTaskMCPHappyPath:
         repo = tmp / "repo"
         tid = _seed(root_dir, "id-rename", repo)
 
-        result = asyncio.run(
-            tools_tasks.rename_task(new_name="  Renamed-By-ID  ", task_id=tid)
-        )
+        result = tools_tasks.rename_task(new_name="  Renamed-By-ID  ", task_id=tid)
 
         assert result["name"] == "renamed-by-id"
         assert result["normalized"] is True
@@ -122,14 +117,12 @@ class TestRenameTaskMCPHappyPath:
 
 class TestRenameTaskMCPErrorMapping:
     def test_missing_task_returns_TASK_NOT_FOUND(self, isolated_orbit):
-        result = asyncio.run(
-            tools_tasks.rename_task(new_name="x", task_id=99999)
-        )
+        result = tools_tasks.rename_task(new_name="x", task_id=99999)
         assert result.get("error") is True
         assert result["code"] == "TASK_NOT_FOUND"
 
     def test_neither_id_nor_name_returns_VALIDATION_ERROR(self, isolated_orbit):
-        result = asyncio.run(tools_tasks.rename_task(new_name="x"))
+        result = tools_tasks.rename_task(new_name="x")
         assert result.get("error") is True
         assert result["code"] == "VALIDATION_ERROR"
 
@@ -137,10 +130,8 @@ class TestRenameTaskMCPErrorMapping:
         tmp, root_dir = isolated_orbit
         _seed(root_dir, "valid-source", tmp / "repo")
 
-        result = asyncio.run(
-            tools_tasks.rename_task(
-                new_name="bad name with spaces", project_name="valid-source"
-            )
+        result = tools_tasks.rename_task(
+            new_name="bad name with spaces", project_name="valid-source"
         )
         assert result.get("error") is True
         assert result["code"] == "VALIDATION_ERROR"
@@ -151,9 +142,7 @@ class TestRenameTaskMCPErrorMapping:
         _seed(root_dir, "alpha", tmp / "repo")
         _seed(root_dir, "bravo", tmp / "repo")
 
-        result = asyncio.run(
-            tools_tasks.rename_task(new_name="bravo", project_name="alpha")
-        )
+        result = tools_tasks.rename_task(new_name="bravo", project_name="alpha")
         assert result.get("error") is True
         assert result["code"] == "ALREADY_EXISTS"
 
@@ -180,9 +169,7 @@ class TestRenameLiveSessionsContract:
         monkeypatch.setattr(missioncache_db, "live_sessions_for_project", _fake)
         monkeypatch.setattr(helpers, "_resolve_session_id", lambda _=None: "sid-me")
 
-        result = asyncio.run(
-            tools_tasks.rename_task(new_name="new-notify", project_name="old-notify")
-        )
+        result = tools_tasks.rename_task(new_name="new-notify", project_name="old-notify")
         assert result["success"] is True
         # Both names are queried (sweep-failure tolerance); new name first.
         assert seen["project_names"] == ["new-notify", "old-notify"]
@@ -215,9 +202,7 @@ class TestRenameLiveSessionsContract:
         monkeypatch.setattr(missioncache_db, "live_sessions_for_project", _fake)
         monkeypatch.setattr(helpers, "_resolve_session_id", lambda _=None: "sid-me")
 
-        result = asyncio.run(
-            tools_tasks.rename_task(new_name="new-stranded", project_name="old-stranded")
-        )
+        result = tools_tasks.rename_task(new_name="new-stranded", project_name="old-stranded")
         assert result["success"] is True
         assert sorted(p["session_id"] for p in result["live_sessions"]) == [
             "sid-a",
@@ -239,9 +224,7 @@ class TestRenameLiveSessionsContract:
         )
         monkeypatch.setattr(helpers, "_resolve_session_id", lambda _=None: "sid-me")
 
-        result = asyncio.run(
-            tools_tasks.rename_task(new_name="same-name", project_name="same-name")
-        )
+        result = tools_tasks.rename_task(new_name="same-name", project_name="same-name")
         assert result["success"] is True
         assert result["changed"] is False
         assert "live_sessions" not in result
@@ -273,15 +256,11 @@ class TestCompleteReopenLiveSessionsContract:
         tmp, root_dir = isolated_orbit
         _seed(root_dir, "lifecycle-proj", tmp / "repo")
 
-        completed = asyncio.run(
-            tools_tasks.complete_task(project_name="lifecycle-proj")
-        )
+        completed = tools_tasks.complete_task(project_name="lifecycle-proj")
         assert completed.get("error") is not True
         assert completed["live_sessions"][0]["session_id"] == "sid-peer"
 
-        reopened = asyncio.run(
-            tools_tasks.reopen_task(project_name="lifecycle-proj")
-        )
+        reopened = tools_tasks.reopen_task(project_name="lifecycle-proj")
         assert reopened.get("error") is not True
         assert reopened["live_sessions"][0]["session_id"] == "sid-peer"
         assert one_peer == ["lifecycle-proj", "lifecycle-proj"]
@@ -296,6 +275,6 @@ class TestCompleteReopenLiveSessionsContract:
             missioncache_db, "live_sessions_for_project", lambda *a, **k: []
         )
         monkeypatch.setattr(helpers, "_resolve_session_id", lambda _=None: "sid-me")
-        completed = asyncio.run(tools_tasks.complete_task(project_name="quiet-proj"))
+        completed = tools_tasks.complete_task(project_name="quiet-proj")
         assert completed.get("error") is not True
         assert "live_sessions" not in completed

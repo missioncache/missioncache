@@ -16,7 +16,6 @@ contract the caller depends on:
   sessions, so pid to session is one-to-many.
 """
 
-import asyncio
 
 import pytest
 
@@ -93,7 +92,6 @@ def test_half_an_imported_event_is_rejected_not_dropped(tmp_path, monkeypatch):
     """A heading with no body writes nothing, so reporting success would claim
     a section that does not exist. Same never-silently-drop contract as
     waiting_on_unmatched."""
-    import asyncio
 
     from mcp_missioncache.config import Settings
 
@@ -104,11 +102,9 @@ def test_half_an_imported_event_is_rejected_not_dropped(tmp_path, monkeypatch):
     ctx = tmp_path / "demo-context.md"
     ctx.write_text("# demo - Context\n**Last Updated:** 2026-04-01 10:00\n")
 
-    result = asyncio.run(
-        tools_docs.update_context_file(
-            context_file=str(ctx),
-            imported_event={"heading": "Steering call", "body": ""},
-        )
+    result = tools_docs.update_context_file(
+        context_file=str(ctx),
+        imported_event={"heading": "Steering call", "body": ""},
     )
     assert result["error"] is True
     assert result["code"] == "VALIDATION_ERROR"
@@ -137,9 +133,8 @@ def _ctx(tmp_path, name="demo-context.md"):
 
 
 def _call(ctx, **kwargs):
-    import asyncio
 
-    return asyncio.run(tools_docs.update_context_file(context_file=str(ctx), **kwargs))
+    return tools_docs.update_context_file(context_file=str(ctx), **kwargs)
 
 
 @pytest.mark.parametrize(
@@ -227,9 +222,7 @@ def test_update_tasks_file_reports_live_sessions(tmp_path, monkeypatch):
         "# Demo - Tasks\n**Last Updated:** 2026-08-01\n\n## Tasks\n\n- [ ] 1. First\n",
         encoding="utf-8",
     )
-    result = asyncio.run(
-        tools_docs.update_tasks_file(tasks_file=str(tasks), completed_tasks=["First"])
-    )
+    result = tools_docs.update_tasks_file(tasks_file=str(tasks), completed_tasks=["First"])
     assert result["success"] is True
     assert result["live_sessions"][0]["session_id"] == "sid-peer"
 
@@ -247,9 +240,7 @@ def test_update_tasks_file_legacy_unprefixed_skips_lookup(tmp_path, monkeypatch)
         "# Legacy - Tasks\n**Last Updated:** 2026-08-01\n\n## Tasks\n\n- [ ] 1. First\n",
         encoding="utf-8",
     )
-    result = asyncio.run(
-        tools_docs.update_tasks_file(tasks_file=str(tasks), completed_tasks=["First"])
-    )
+    result = tools_docs.update_tasks_file(tasks_file=str(tasks), completed_tasks=["First"])
     assert result["success"] is True
     assert "live_sessions" not in result
 
@@ -305,9 +296,9 @@ def test_update_context_file_carries_the_lead(monkeypatch, isolated_orbit, sampl
     _resolve_to(monkeypatch, "sid-mine")
     _lead(monkeypatch, "sid-lead")
     monkeypatch.setattr(missioncache_db, "live_sessions_for_project", lambda *a, **k: [])
-    result = asyncio.run(tools_docs.update_context_file(
+    result = tools_docs.update_context_file(
         context_file=str(ctx), next_steps=["1. keep going"], drop_ok=True,
-    ))
+    )
     assert result.get("lead_session", {}).get("title") == "missioncache-lead"
 
 

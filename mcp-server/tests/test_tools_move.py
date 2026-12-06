@@ -17,7 +17,6 @@ notifications" in rules/missioncache.md:
   boundary.
 """
 
-import asyncio
 
 import pytest
 
@@ -102,7 +101,7 @@ def _bind(monkeypatch, mapping):
 def _move(**kwargs):
     kwargs.setdefault("source_project", "src")
     kwargs.setdefault("target_project", "dst")
-    return asyncio.run(tools_docs.move_to_project(**kwargs))
+    return tools_docs.move_to_project(**kwargs)
 
 
 class TestLiveSessionsMerge:

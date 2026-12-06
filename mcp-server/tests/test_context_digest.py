@@ -11,7 +11,6 @@ The tool is an async wrapper; called via ``asyncio.run`` (same pattern as
 test_tools_active.py).
 """
 
-import asyncio
 
 import pytest
 
@@ -87,7 +86,7 @@ def project(tmp_path, monkeypatch):
 
 class TestGetContextDigest:
     def test_expected_keys(self, project):
-        result = asyncio.run(tools_docs.get_context_digest(project_name="demo-project"))
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["success"] is True
         assert result["file"] == str(project)
         for key in (
@@ -98,7 +97,7 @@ class TestGetContextDigest:
             assert key in result
 
     def test_verbatim_sections_and_header_lines(self, project):
-        result = asyncio.run(tools_docs.get_context_digest(project_name="demo-project"))
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert "| Reply on PR | Jose | 2026-07-10 | PROJ-1 rework |" in result["waiting_on"]
         assert "1. Do the thing" in result["next_steps"]
         assert result["hub"] == "Hub: [[demo-hub]]"
@@ -106,7 +105,7 @@ class TestGetContextDigest:
         assert result["last_updated"] == "2026-07-10 12:00"
 
     def test_last3_newest_first(self, project):
-        result = asyncio.run(tools_docs.get_context_digest(project_name="demo-project"))
+        result = tools_docs.get_context_digest(project_name="demo-project")
         last3 = result["recent_changes_last3"]
         assert len(last3) == 3
         assert "newest entry" in last3[0]
@@ -117,20 +116,20 @@ class TestGetContextDigest:
         # The whole point of the digest: the Read tool caps at 256KB, the
         # server-side read must not.
         project.write_text(CONTEXT + "\n## Filler\n\n" + "x" * 400_000 + "\n")
-        result = asyncio.run(tools_docs.get_context_digest(project_name="demo-project"))
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["success"] is True
         assert result["file_size_bytes"] > 256 * 1024
         assert "1. Do the thing" in result["next_steps"]
 
     def test_missing_project_structured_error(self, project):
-        result = asyncio.run(tools_docs.get_context_digest(project_name="no-such-project"))
+        result = tools_docs.get_context_digest(project_name="no-such-project")
         assert result.get("error") is True
         assert result.get("code") == "FILE_NOT_FOUND"
 
     def test_health_warnings_included(self, project):
         # The fixture's Last Updated (2026-07-10) is long past + stale
         # waiting row; both should surface without the caller asking.
-        result = asyncio.run(tools_docs.get_context_digest(project_name="demo-project"))
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert isinstance(result["health_warnings"], list)
 
 
@@ -140,7 +139,7 @@ class TestDigestPmExtras:
     PM health warnings, and degrades to null/empty when no DB row exists."""
 
     def test_defaults_without_db_row(self, project):
-        result = asyncio.run(tools_docs.get_context_digest(project_name="demo-project"))
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["due_date"] is None
         assert result["action_items_open"] == []
 
@@ -160,7 +159,7 @@ class TestDigestPmExtras:
             refresh_mirror=False,
         )
 
-        result = asyncio.run(tools_docs.get_context_digest(project_name="demo-project"))
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["due_date"] == "2099-06-30"
         items = result["action_items_open"]
         assert len(items) == 1
@@ -181,7 +180,7 @@ class TestDigestPmExtras:
             db, task.id, "already handled", refresh_mirror=False
         )
         pm_items.complete_action_item(db, item.id, refresh_mirror=False)
-        result = asyncio.run(tools_docs.get_context_digest(project_name="demo-project"))
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["action_items_open"] == []
 
 
@@ -228,9 +227,7 @@ class TestSharedSeenAutoStamp:
     def test_fork_session_digesting_parent_stamps_marker(self, project, fork_reader):
         import json
 
-        result = asyncio.run(
-            tools_docs.get_context_digest(project_name="demo-project")
-        )
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["success"] is True
         assert result["shared_seen_stamped"] is True
         marker = json.loads((fork_reader / "sess-stamp-1.json").read_text())
@@ -238,7 +235,7 @@ class TestSharedSeenAutoStamp:
         assert marker["seen_mtime"] == project.stat().st_mtime
 
     def test_fork_session_digesting_itself_does_not_stamp(self, project, fork_reader):
-        result = asyncio.run(tools_docs.get_context_digest(project_name="fork-proj"))
+        result = tools_docs.get_context_digest(project_name="fork-proj")
         assert result["success"] is True
         assert result["shared_seen_stamped"] is False
         assert not (fork_reader / "sess-stamp-1.json").exists()
@@ -255,17 +252,13 @@ class TestSharedSeenAutoStamp:
         )
         conn.commit()
         conn.close()
-        result = asyncio.run(
-            tools_docs.get_context_digest(project_name="demo-project")
-        )
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["shared_seen_stamped"] is False
         assert not (fork_reader / "sess-stamp-1.json").exists()
 
     def test_no_session_id_does_not_stamp(self, project, fork_reader, monkeypatch):
         monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
-        result = asyncio.run(
-            tools_docs.get_context_digest(project_name="demo-project")
-        )
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["shared_seen_stamped"] is False
         assert not (fork_reader / "sess-stamp-1.json").exists()
 
@@ -279,9 +272,7 @@ class TestSharedSeenAutoStamp:
         fork_ctx.write_text(
             "# Fork - Context\n**Fork of:** other-parent\n\n## Description\n"
         )
-        result = asyncio.run(
-            tools_docs.get_context_digest(project_name="demo-project")
-        )
+        result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["success"] is True
         assert result["shared_seen_stamped"] is False
         assert not (fork_reader / "sess-stamp-1.json").exists()
@@ -310,7 +301,7 @@ class TestSharedSeenAutoStamp:
         conn.commit()
         conn.close()
 
-        result = asyncio.run(tools_docs.get_context_digest(project_name="fork-proj"))
+        result = tools_docs.get_context_digest(project_name="fork-proj")
         assert result["is_fork"] is True
         assert result["shared_seen_stamped"] is True
         marker = json.loads((fork_reader / "sess-stamp-1.json").read_text())
@@ -324,10 +315,8 @@ class TestSharedSeenAutoStamp:
         """Pre-2.1.154 / non-Claude clients pass session_id explicitly; the
         stamp must work without the env var."""
         monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
-        result = asyncio.run(
-            tools_docs.get_context_digest(
-                project_name="demo-project", session_id="sess-stamp-1"
-            )
+        result = tools_docs.get_context_digest(
+            project_name="demo-project", session_id="sess-stamp-1"
         )
         assert result["shared_seen_stamped"] is True
         assert (fork_reader / "sess-stamp-1.json").exists()

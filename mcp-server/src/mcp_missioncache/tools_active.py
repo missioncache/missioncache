@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 @mcp.tool()
-async def set_active_missioncache_tasks(
+def set_active_missioncache_tasks(
     project_name: Annotated[
         str, Field(description="MissionCache project name (kebab-case)")
     ],
@@ -148,7 +148,7 @@ async def set_active_missioncache_tasks(
 
 
 @mcp.tool()
-async def clear_active_missioncache_tasks(
+def clear_active_missioncache_tasks(
     session_id: Annotated[
         str | None,
         Field(

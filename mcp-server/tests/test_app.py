@@ -149,9 +149,87 @@ def test_tool_functions_still_return_dicts_when_called_directly(tmp_path):
     the compact text is applied only on the wire."""
     from mcp_missioncache import tools_docs
 
-    result = asyncio.run(
-        tools_docs.update_context_file(
-            context_file=str(tmp_path / "demo-context.md"), next_steps_add=["x"]
-        )
+    result = tools_docs.update_context_file(
+        context_file=str(tmp_path / "demo-context.md"), next_steps_add=["x"]
     )
     assert isinstance(result, dict) and result
+
+
+def _threaded_app():
+    from mcp.server.mcpserver import MCPServer
+
+    app = MCPServer("t")
+    seen = []
+
+    @app.tool()
+    def slow_tool():
+        import threading
+        import time
+
+        seen.append(threading.current_thread())
+        time.sleep(0.3)
+        return {"ok": True}
+
+    @app.tool()
+    def quick_tool():
+        import threading
+
+        seen.append(threading.current_thread())
+        return {"ok": True}
+
+    server._compact_tool_output(app)
+    server._run_tools_on_one_thread(app)
+    return app, seen
+
+
+def test_a_slow_tool_leaves_the_event_loop_free():
+    """Spec: the 2026-12-03 audit (E9). A tool body that blocks stalled every
+    other request on the connection. While a tool runs, the loop keeps
+    serving other work."""
+    app, _seen = _threaded_app()
+    ticks = []
+
+    async def main():
+        async def ticker():
+            for _ in range(5):
+                ticks.append(1)
+                await asyncio.sleep(0.02)
+
+        await asyncio.gather(app.call_tool("slow_tool", {}), ticker())
+
+    asyncio.run(main())
+    assert len(ticks) == 5
+
+
+def test_every_tool_runs_on_the_same_dedicated_thread():
+    """Spec: TaskDB caches one SQLite connection, which sqlite3 refuses from a
+    second thread, so all tools share one thread that is not the loop's."""
+    import threading
+
+    app, seen = _threaded_app()
+
+    async def main():
+        await asyncio.gather(app.call_tool("slow_tool", {}), app.call_tool("quick_tool", {}))
+
+    asyncio.run(main())
+    assert len(seen) == 2 and seen[0] is seen[1]
+    assert seen[0] is not threading.main_thread()
+
+
+def test_the_server_refuses_an_async_tool():
+    """An ``async def`` tool would run on the loop again, so it fails at import."""
+    from mcp.server.mcpserver import MCPServer
+
+    app = MCPServer("t")
+
+    @app.tool()
+    async def async_tool():
+        return {}
+
+    with pytest.raises(TypeError, match="async_tool"):
+        server._run_tools_on_one_thread(app)
+
+
+def test_every_server_tool_runs_on_the_tool_thread():
+    for tool in server.mcp._tool_manager.list_tools():
+        assert tool.fn.__code__.co_name == "run_on_tool_thread", tool.name
