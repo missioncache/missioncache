@@ -224,10 +224,11 @@ class TestParseInput:
         assert result["model_name"] == "Opus"
         assert result["session_id"] == "test-session"
         # Since Claude Code 2.1.336 used_percentage counts against the
-        # auto-compact window: it drives the warning, and the shown percentage
-        # is the tokens over the full window (15000 / 200000), no overhead added.
-        assert result["ctx_warn_percent"] == 50
-        assert result["ctx_percent"] == 7
+        # auto-compact window. It is the shown percentage, and the tokens are
+        # the input parts only (output is not in the context count).
+        assert result["ctx_percent"] == 50
+        assert result["ctx_used"] == 10000
+        assert result["ctx_size"] == 200000
         assert result["ctx_estimated"] is False
         assert result["worktree"] == {"name": "feat-branch"}
 
@@ -235,9 +236,9 @@ class TestParseInput:
         result = parse_input("")
         assert result["model_name"] == "Claude"
         assert result["tokens_str"] == "\u21910/\u21930"
-        # Empty input has no used_percentage, so the estimated path adds the
-        # ctx_size * 0.19 overhead term to a zero token base -> 19%.
-        assert result["ctx_percent"] == 19
+        # Empty input sends no window size, so no percentage is made up.
+        assert result["ctx_percent"] == 0
+        assert result["ctx_size"] is None
         assert result["ctx_estimated"] is True
 
         result2 = parse_input("{invalid json")

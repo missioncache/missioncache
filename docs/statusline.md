@@ -12,7 +12,7 @@ The full install turns it on. It refreshes on every Claude Code prompt.
 |---|---|
 | **Project** | The loaded project and its progress (`[3/8]`, or `[TBD]` with no real tasks yet), when its context was saved, `⤵ Fork of: <parent>` on a fork (with the parent's own parent in gray when the parent is a fork too), and your last prompt time. |
 | **Location** | The folder, the git branch (green when clean, yellow when there are changes), and the open PR for the branch. |
-| **Session** | How long this session has run, how full the context window is, with the tokens in use and the window size (`19% (190K/1M)`), and the prompt cache. |
+| **Session** | How long this session has run, how close auto-compact is, with the tokens in use and the full window size (`40% to compact · 190K/1M`), and the prompt cache. |
 | **Metrics** | The model, the effort level, and `Fast mode activated` when fast mode is on. |
 | **Context** | Your kubectl context (only if `kubectl` is installed) and the tokens used this session. |
 | **Usage** | Your plan, and session and weekly usage with reset times. A model's own weekly limit and extra credits spent, when that setting is on. |
@@ -21,7 +21,7 @@ The full install turns it on. It refreshes on every Claude Code prompt.
 
 The block keeps a fixed height: 7 lines, 8 with Codex, plus your addon rows.
 
-**Context colours.** The percentage counts against the full window. The colour follows how close auto-compact is: from 65% of the auto-compact window it turns yellow with `Compact recommended`, and from 80% red with `Compact now!`. `(Estimated)` means Claude Code did not send the number, so it was worked out from token counts.
+**Context colours.** The percentage is how close auto-compact is, the same number `/context` shows. The tokens beside it count against the full window. When auto-compact is off, the percentage is of the full window and the cell drops `to compact`. From 65% it turns yellow with `Compact soon`, and from 80% orange with `Compact now!`. `(Estimated)` means Claude Code did not send the number, so it was worked out from token counts.
 
 **Cache.** Warm shows the share of input read from cache and when it expires: `98% until 18:42`. Cold, in yellow, shows what your next turn sends again in full: `cold, next turn re-caches 312K`. A miss adds its count and the likely cause, such as `1 miss (last: tools changed)`. It shows once Claude Code reports caching, and needs Claude Code 2.1.251 or later.
 

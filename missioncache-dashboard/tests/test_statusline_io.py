@@ -1015,12 +1015,13 @@ class TestUsageAndContextText:
     def test_window_size_reads_the_way_people_say_it(self, size, shown):
         assert mod._fmt_window(size) == shown
 
-    def _render(self, tmp_path, context_window):
+    def _render(self, tmp_path, context_window, columns=200):
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True, exist_ok=True)
         (home / ".claude" / "missioncache-dashboard-config.json").write_text(
             json.dumps({"statusline": {"usage_api": False}}))
-        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), NO_COLOR="1")
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), NO_COLOR="1",
+                   COLUMNS=str(columns))
         stdin = json.dumps({
             "session_id": "t", "model": {"display_name": "Opus"},
             "workspace": {"current_dir": os.getcwd()},
@@ -1036,17 +1037,93 @@ class TestUsageAndContextText:
         return subprocess.run([sys.executable, "-c", code], input=stdin,
                               capture_output=True, text=True, env=env).stdout
 
-    def test_context_shows_the_window_size(self, tmp_path):
-        out = self._render(tmp_path, {"used_percentage": 18, "context_window_size": 1_000_000})
-        assert "Context: 18% of 1M" in out
+    # Spec: Claude Code statusline docs, "Context window fields": in a local
+    # session used_percentage is total_input_tokens as a percentage of the
+    # auto-compact window, or of context_window_size when auto-compact is
+    # off. Before v2.1.336 it was a percentage of context_window_size.
 
-    def test_context_shows_the_tokens_in_use(self, tmp_path):
+    def test_the_percentage_is_against_the_auto_compact_window(self, tmp_path):
         out = self._render(tmp_path, {
-            "used_percentage": 19, "context_window_size": 1_000_000,
-            "current_usage": {"input_tokens": 300, "cache_creation_input_tokens": 9_700,
-                              "cache_read_input_tokens": 180_000, "output_tokens": 0},
+            "used_percentage": 40, "context_window_size": 1_000_000,
+            "total_input_tokens": 190_000,
         })
-        assert "Context: 19% (190K/1M)" in out
+        assert "Context: 40% to compact · 190K/1M" in out
+
+    def test_the_tokens_are_the_input_not_the_output(self, tmp_path):
+        """Without total_input_tokens the three input parts add up to it. A
+        long answer's output does not count."""
+        out = self._render(tmp_path, {
+            "used_percentage": 40, "context_window_size": 1_000_000,
+            "current_usage": {"input_tokens": 300, "cache_creation_input_tokens": 9_700,
+                              "cache_read_input_tokens": 180_000, "output_tokens": 50_000},
+        })
+        assert "Context: 40% to compact · 190K/1M" in out
+
+    @pytest.mark.parametrize("pct", [19, 20])
+    def test_a_full_window_percentage_does_not_claim_auto_compact(self, tmp_path, pct):
+        """With auto-compact off, or before 2.1.336, used_percentage is the
+        tokens over the full window, so nothing says auto-compact is near."""
+        out = self._render(tmp_path, {
+            "used_percentage": pct, "context_window_size": 1_000_000, "total_input_tokens": 195_000,
+        })
+        assert f"Context: {pct}% · 195K/1M" in out
+        assert "to compact" not in out
+
+    @pytest.mark.parametrize("pct, label", [
+        (64, None), (65, "(Compact soon)"), (79, "(Compact soon)"), (80, "(Compact now!)"),
+    ])
+    def test_the_warning_follows_the_shown_percentage(self, tmp_path, pct, label):
+        out = self._render(tmp_path, {
+            "used_percentage": pct, "context_window_size": 1_000_000, "total_input_tokens": 200_000,
+        })
+        cell = f"Context: {pct}% to compact" + (f" {label}" if label else "") + " · 200K/1M"
+        assert cell in out
+        if label is None:
+            assert "Compact" not in out.split(cell, 1)[1].split("\n", 1)[0]
+
+    def test_the_warning_survives_an_80_column_terminal(self, tmp_path):
+        """A narrow terminal cuts the row from the end, so the token detail
+        goes before the warning does."""
+        out = self._render(tmp_path, {"used_percentage": 72, "context_window_size": 1_000_000,
+                                      "total_input_tokens": 350_000}, columns=80)
+        assert "Context: 72% to compact (Compact soon)" in out
+        assert max(mod.display_width(line) for line in out.splitlines()) <= 80
+
+    @pytest.mark.parametrize("window, cell", [
+        ({"used_percentage": 18}, "Context: 18%"),
+        ({"used_percentage": 18, "context_window_size": None, "total_input_tokens": 90_000},
+         "Context: 18% · 90K"),
+        ({"used_percentage": 18, "context_window_size": 0, "total_input_tokens": 90_000},
+         "Context: 18% · 90K"),
+        ({"used_percentage": 18, "context_window_size": 1_000_000}, "Context: 18%"),
+        ({"used_percentage": 140, "total_input_tokens": 90_000}, "Context: 100% (Compact now!) · 90K"),
+        ({"used_percentage": float("inf"), "context_window_size": float("inf")}, "Context: 0%"),
+    ], ids=["no_size_no_tokens", "null_size", "zero_size", "no_tokens", "over_100", "infinity"])
+    def test_a_partial_payload_shows_what_it_has(self, tmp_path, window, cell):
+        """A missing, null or zero size names no window, and nothing is made
+        up for what Claude Code did not send, so without both the tokens and
+        the window nothing proves the percentage is toward auto-compact. The
+        cell still renders."""
+        out = self._render(tmp_path, window)
+        assert cell in out
+        assert "to compact" not in out
+        assert cell + "/" not in out and " of " not in out.split(cell, 1)[1].split("\n", 1)[0]
+
+    @pytest.mark.parametrize("value, expected", [
+        (5, 5), (0, 0), (2.5, 2.5), (-1, None), (None, None), ("200000", None),
+        (True, None), (float("inf"), None), (float("nan"), None),
+    ])
+    def test_a_payload_number_counts_only_when_it_is_real(self, value, expected):
+        assert mod._count(value) == expected
+
+    @pytest.mark.parametrize("tokens, cell", [
+        (10_000, "Context: 24% of 200K (Estimated)"),
+        (130_000, "Context: 84% of 200K (Compact now!)"),
+    ])
+    def test_without_used_percentage_it_estimates_against_the_full_window(self, tmp_path, tokens, cell):
+        """The estimate adds 19% of the window for the system prompt and tools."""
+        out = self._render(tmp_path, {"context_window_size": 200_000, "total_input_tokens": tokens})
+        assert cell in out
 
     def test_a_long_context_cell_does_not_widen_the_other_rows(self, tmp_path):
         """The Context cell with its compact warning is much wider than any
@@ -1055,36 +1132,10 @@ class TestUsageAndContextText:
         short = self._render(tmp_path, {"used_percentage": 10, "context_window_size": 1_000_000})
         long = self._render(tmp_path, {"used_percentage": 72, "context_window_size": 1_000_000,
                                        "current_usage": {"input_tokens": 720_000}})
-        assert "(Compact recommended)" in long
+        assert "(Compact soon)" in long
         width = lambda out: max(mod.display_width(line) for line in out.splitlines()
                                 if "Context:" not in line)
         assert width(long) == width(short)
-
-    def test_the_percentage_counts_against_the_full_window(self, tmp_path):
-        """Spec: Claude Code 2.1.336 statusline docs. used_percentage counts
-        against the auto-compact window, and the full-window figure is the
-        tokens over context_window_size. The cell shows the full window, so
-        its percentage matches the tokens beside it."""
-        out = self._render(tmp_path, {
-            "used_percentage": 40, "context_window_size": 1_000_000,
-            "current_usage": {"input_tokens": 190_000},
-        })
-        assert "Context: 19% (190K/1M)" in out
-
-    def test_the_compact_warning_follows_the_auto_compact_window(self, tmp_path):
-        """Spec: the same docs. used_percentage is how close auto-compact is,
-        so 82% of that window warns even when the full window is 20% used."""
-        out = self._render(tmp_path, {
-            "used_percentage": 82, "context_window_size": 1_000_000,
-            "current_usage": {"input_tokens": 200_000},
-        })
-        assert "Context: 20% (200K/1M) (Compact now!)" in out
-
-    def test_context_without_a_size_makes_none_up(self, tmp_path):
-        out = self._render(tmp_path, {"used_percentage": 18})
-        assert "Context: 18%" in out
-        assert "18% of" not in out
-
 
 class TestOptionsFlag:
     """The installer asks an installed statusline which settings it knows,

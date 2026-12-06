@@ -577,8 +577,11 @@ def parse_input(raw: str) -> dict:
 
     model_name = data.get("model", {}).get("display_name", "Claude")
 
-    ctx = data.get("context_window", {})
-    ctx_size = ctx.get("context_window_size", 200000)
+    ctx = data.get("context_window")
+    if not isinstance(ctx, dict):
+        ctx = {}
+    # None when Claude Code does not send a usable size, so none is made up.
+    ctx_size = _count(ctx.get("context_window_size")) or None
 
     # Debug log - off by default; the statusline runs on every render, so this
     # synchronous serialize+write only happens when explicitly opted in.
@@ -596,34 +599,38 @@ def parse_input(raw: str) -> dict:
         except OSError:
             pass
 
-    ctx_estimated = False
-    ctx_used = None
-    cur = ctx.get("current_usage") or {}
-    base = (cur.get("input_tokens", 0) + cur.get("cache_creation_input_tokens", 0)
-            + cur.get("cache_read_input_tokens", 0) + cur.get("output_tokens", 0))
-    if ctx.get("used_percentage") is not None:
+    # Tokens in the context now: the input of the last request, as Claude
+    # Code 2.1.336 defines it (total_input_tokens). The current_usage input
+    # parts add up to the same number on older versions.
+    input_total = _count(ctx.get("total_input_tokens"))
+    ctx_used = input_total
+    cur = ctx.get("current_usage")
+    if ctx_used is None and isinstance(cur, dict) and cur:
+        ctx_used = sum(_count(cur.get(k)) or 0 for k in
+                       ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    used_pct = _count(ctx.get("used_percentage"))
+    ctx_estimated = used_pct is None
+    if not ctx_estimated:
         # Since Claude Code 2.1.336 used_percentage counts against the
-        # auto-compact window, not the full one. It drives the compact
-        # warnings, which are about that window. The shown percentage and the
-        # tokens beside it both count against the full window, so the two
-        # numbers in "19% (190K/1M)" agree.
-        ctx_warn_percent = min(int(ctx["used_percentage"]), 100)
-        if cur and ctx_size > 0:
-            ctx_used = base
-            ctx_percent = min(int(base * 100 / ctx_size), 100)
-        else:
-            ctx_percent = ctx_warn_percent
+        # auto-compact window, like /context. It is the one percentage shown,
+        # and it drives the compact warnings. The tokens beside it count
+        # against the full window, and the cell says which is which.
+        ctx_percent = min(int(used_pct), 100)
+        # With auto-compact off, or before 2.1.336, the field counts against
+        # the full window instead. Only a percentage clearly above the
+        # full-window one proves a smaller auto-compact window.
+        ctx_to_compact = bool(ctx_used is not None and ctx_size
+                              and used_pct - ctx_used * 100 / ctx_size >= 1)
     else:
-        # The estimate works from the raw token base, so it adds a term for
-        # the system prompt and tool definitions.
-        ctx_estimated = True
-        current_context = base + int(ctx_size * 0.19)
-        ctx_percent = min(int((current_context / ctx_size) * 100) if ctx_size > 0 else 0, 100)
-        ctx_warn_percent = ctx_percent
+        ctx_to_compact = False
+        # The estimate works from the tokens and the full window, so it adds
+        # a term for the system prompt and tool definitions.
+        ctx_percent = (min(int(((ctx_used or 0) + ctx_size * 0.19) * 100 / ctx_size), 100)
+                       if ctx_size else 0)
+        ctx_used = None
 
-    input_total = ctx.get("total_input_tokens", 0)
-    output_total = ctx.get("total_output_tokens", 0)
-    tokens_str = f"\u2191{_fmt_token_count(input_total)}/\u2193{_fmt_token_count(output_total)}"
+    output_total = _count(ctx.get("total_output_tokens")) or 0
+    tokens_str = f"\u2191{_fmt_token_count(input_total or 0)}/\u2193{_fmt_token_count(output_total)}"
 
     cost_data = data.get("cost", {})
     duration_ms = cost_data.get("total_duration_ms", 0)
@@ -642,11 +649,12 @@ def parse_input(raw: str) -> dict:
     return {
         "model_name": model_name,
         "tokens_str": tokens_str,
+        # Against the auto-compact window, or the full one when estimated.
         "ctx_percent": ctx_percent,
-        "ctx_warn_percent": ctx_warn_percent,
         "ctx_estimated": ctx_estimated,
-        # None when Claude Code does not send it, so no size is made up.
-        "ctx_size": ctx.get("context_window_size"),
+        # True when ctx_percent is proven to count toward auto-compact.
+        "ctx_to_compact": ctx_to_compact,
+        "ctx_size": ctx_size,
         # Tokens in the context now. None when estimated, so no count is made up.
         "ctx_used": ctx_used,
         "duration_str": duration_str,
@@ -677,6 +685,13 @@ _LATEST_SANE_EPOCH = 1e11  # year 5138: past it, fromtimestamp() can fail
 def _finite(v):
     """A real, finite number, or None."""
     return v if isinstance(v, (int, float)) and math.isfinite(v) else None
+
+
+def _count(v):
+    """A finite number of zero or more, or None. Payload fields can be
+    missing, null, a string, a bool or Infinity."""
+    v = None if isinstance(v, bool) else _finite(v)
+    return v if v is not None and v >= 0 else None
 
 
 def format_prompt_cache(pc: object, now: float | None = None) -> tuple[str, bool] | None:
@@ -2453,20 +2468,24 @@ def _run() -> None:
         line_k8s.append(_item(COLORS["k8s"], ICONS["k8s"], "K8s", k8s_name))
     line_k8s.append(_item(COLORS["tokens"], ICONS["tokens"], "Tokens", tokens_str))
     ctx_pct = info["ctx_percent"]
-    ctx_val = f"{ctx_pct}%"
-    if info.get("ctx_size"):
-        size = _fmt_window(info["ctx_size"])
-        used = info.get("ctx_used")
-        ctx_val += f" ({_fmt_window(used)}/{size})" if used is not None else f" of {size}"
-    warn_pct = info.get("ctx_warn_percent", ctx_pct)
-    if warn_pct >= 80:
-        line4.append(_item(COLORS["ctx_urgent"], "\U0001f534", "Context", f"{ctx_val} (Compact now!)"))
-    elif warn_pct >= 65:
-        line4.append(_item(COLORS["ctx_warn"], "\U0001f7e1", "Context", f"{ctx_val} (Compact recommended)"))
+    size = _fmt_window(info["ctx_size"]) if info["ctx_size"] else ""
+    # The warning goes right after the percentage, so a narrow terminal cuts
+    # the token detail rather than the warning.
+    if ctx_pct >= 80:
+        color, icon, warn = COLORS["ctx_urgent"], "\U0001f534", " (Compact now!)"
+    elif ctx_pct >= 65:
+        color, icon, warn = COLORS["ctx_warn"], "\U0001f7e1", " (Compact soon)"
     elif info["ctx_estimated"]:
-        line4.append(_item(COLORS["ctx_est"], ICONS["context"], "Context", f"{ctx_val} (Estimated)"))
+        color, icon, warn = COLORS["ctx_est"], ICONS["context"], " (Estimated)"
     else:
-        line4.append(_item(COLORS["ctx"], ICONS["context"], "Context", ctx_val))
+        color, icon, warn = COLORS["ctx"], ICONS["context"], ""
+    if info["ctx_estimated"]:
+        ctx_val = f"{ctx_pct}%" + (f" of {size}" if size else "") + warn
+    else:
+        ctx_val = f"{ctx_pct}%" + (" to compact" if info["ctx_to_compact"] else "") + warn
+        if info["ctx_used"] is not None:
+            ctx_val += f" · {_fmt_window(info['ctx_used'])}" + (f"/{size}" if size else "")
+    line4.append(_item(color, icon, "Context", ctx_val))
     if STATUSLINE_CONFIG["prompt_cache"]:
         cache_cell = format_prompt_cache(info.get("prompt_cache"))
         if cache_cell:

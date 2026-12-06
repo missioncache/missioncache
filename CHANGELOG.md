@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- The statusline context shows how close auto-compact is, like `/context`, with the tokens over the full window, and no longer breaks on a partial payload. (missioncache-dashboard)
+
 ## 2026-12-05
 
 - The statusline context percentage counts against the full window again, and the compact warning follows Claude Code's auto-compact window. (missioncache-dashboard)
