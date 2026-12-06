@@ -16,7 +16,7 @@ The statusline is a 6- or 7-line block that renders below every Claude Code prom
 |------|-----------|---------------|
 | 1 | Project | Active MissionCache project name + `[completed/total]` progress bracket, with OSC 8 hyperlink to the dashboard. When the project is a fork, a `⤵ Fork of <parent>` cell follows, OSC 8-linked to the parent's dashboard modal; a cyan `● parent updated HH:MM` note appears when the parent (shared) context changed since this session last synced (driven by the shared-seen marker). The time is the change's local wall clock (`Jul 14 14:32`-style when not from today, matching the Last Action cell) - absolute, because the statusline only re-renders on conversation events. It clears when the session re-reads the parent (load, save-to-parent, or a direct parent digest read). Also shows "Last Action" time for the session. Empty if no MissionCache project. |
 | 2 | Dir | Current working directory, git branch + clean/dirty indicator, worktree annotation if applicable. |
-| 3 | Session | Elapsed session time, and the context window: Claude Code's `used_percentage`, then the tokens in use over the full window (`40% to compact · 190K/1M`). Green below 65%, yellow from 65%, orange from 80%. |
+| 3 | Session | Elapsed session time, and the context window: Claude Code's `used_percentage`, then the tokens in use over the full window (`40% to compact · 190K/1M`). Lime below 65%, yellow from 65%, orange from 80%. |
 | 4 | Metrics | Model name and effort. Shows "Fast mode activated" if Claude Code fast mode is on. |
 | 5 | K8s/Ver | Kubernetes context (if `kubectl` is installed), Claude Code version + age + "reviewed" color coding via `/whats-new`, Claude service health status with clickable link to status.claude.com. |
 | 6 | Usage | Subscription type (Max/Pro/API/Bedrock/etc.), session usage percentage, weekly usage percentage, a per-model weekly limit when the API reports one (its label comes from the API, so it reads `<model>: N%`), extra credits spent. |
@@ -196,9 +196,9 @@ Always renders dir; git cell is only shown inside a git repo.
 - **Model** - from `model.display_name` in stdin.
 - **Tokens** - sum of `input_tokens + cache_creation_input_tokens + cache_read_input_tokens + output_tokens` from `current_usage`, formatted as `N`, `N.NK`, or `N.NM`.
 - **Ctx** - `used_percentage`, which since Claude Code 2.1.336 counts against the auto-compact window like `/context`, labelled `to compact` only when it is clearly above the full-window percentage. With auto-compact off, or before 2.1.336, the two match and the label is left out. The warning sits right after the percentage, so a narrow terminal cuts the token detail first. Beside it, the tokens in the context over the full window: `total_input_tokens`, or the three input parts of `current_usage` when it is missing (output tokens are not counted). A missing, null or zero window size shows the tokens alone, and a missing token count shows the percentage alone. Uses colors:
-  - Green under 65%
-  - Yellow 65-79% with "Compact soon"
-  - Orange 80%+ with "Compact now!"
+  - Lime under 65%, so it does not match the clean-git green above it
+  - Yellow 65-79% with "(soon)" after `to compact`, or "(Compact soon)" without it
+  - Orange 80%+ with "(now!)", or "(Compact now!)" without `to compact`
   - Blue "(Estimated)" when stdin does not include `used_percentage`: the percentage is then the tokens plus 19% of the window for the system prompt and tools, over the full window (`24% of 200K`). Without a window size it shows 0%.
 
 ### Line 4: Time

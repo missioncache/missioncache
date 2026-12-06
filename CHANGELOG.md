@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- The statusline's compact warning fits an 80-column terminal, Context and medium Effort get their own colours, and Cache no longer shares Saved's icon. (missioncache-dashboard)
+
 ## 2026-12-06
 
 - The statusline context shows how close auto-compact is, like `/context`, with the tokens over the full window, and no longer breaks on a partial payload. (missioncache-dashboard)

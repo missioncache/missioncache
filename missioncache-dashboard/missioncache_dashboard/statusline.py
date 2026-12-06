@@ -99,8 +99,9 @@ COLORS = {
     "k8s": f"{ESC}[38;2;150;120;180m",
     "model": f"{ESC}[38;2;180;130;200m",
     "tokens": f"{ESC}[38;2;100;200;200m",
-    # Green while there is room, then yellow (ctx_warn) and orange (ctx_urgent).
-    "ctx": f"{ESC}[38;2;80;200;120m",
+    # Lime while there is room, then yellow (ctx_warn) and orange (ctx_urgent).
+    # Not git_clean's green, which sits right above it.
+    "ctx": f"{ESC}[38;2;170;210;90m",
     "ctx_warn": f"{ESC}[38;2;220;180;50m",
     "ctx_urgent": f"{ESC}[38;2;255;109;0m",
     # Fork-family accent (matches the dashboard fork tree's cyan) - the
@@ -135,7 +136,7 @@ COLORS = {
     "fast_mode": f"{ESC}[38;2;255;120;20m",
     "upgrade": f"{ESC}[38;2;255;180;60m",
     "effort_low": f"{ESC}[38;2;255;160;60m",
-    "effort_medium": f"{ESC}[38;2;100;200;120m",
+    "effort_medium": f"{ESC}[38;2;90;180;200m",
     "effort_high": f"{ESC}[38;2;170;180;235m",
     "effort_xhigh": f"{ESC}[38;2;180;140;220m",
     "pr_approved": f"{ESC}[38;2;80;200;120m",
@@ -224,7 +225,9 @@ ICONS = {
     "pr_changes": "\U0001f534",
     "pr_draft": "⚪",
     "pr": "\U0001f535",
-    "cache": "\U0001f4be",
+    # Not the floppy disk, which the Saved cell uses.
+    "cache": "\U0001f501",
+    "saved": "\U0001f4be",
 }
 
 PIPE = f"  {COLORS['pipe']}\u2502{RESET}  "
@@ -2430,7 +2433,7 @@ def _run() -> None:
             line2.append(
                 _item(
                     COLORS["saved"],
-                    "\U0001f4be",
+                    ICONS["saved"],
                     "Saved",
                     _osc8_link(ctx_url, saved_stamp),
                 )
@@ -2470,11 +2473,13 @@ def _run() -> None:
     ctx_pct = info["ctx_percent"]
     size = _fmt_window(info["ctx_size"]) if info["ctx_size"] else ""
     # The warning goes right after the percentage, so a narrow terminal cuts
-    # the token detail rather than the warning.
+    # the token detail rather than the warning. After "to compact" one word
+    # says it, otherwise it names the compact.
+    compact = "" if info["ctx_to_compact"] else "Compact "
     if ctx_pct >= 80:
-        color, icon, warn = COLORS["ctx_urgent"], "\U0001f534", " (Compact now!)"
+        color, icon, warn = COLORS["ctx_urgent"], "\U0001f534", f" ({compact}now!)"
     elif ctx_pct >= 65:
-        color, icon, warn = COLORS["ctx_warn"], "\U0001f7e1", " (Compact soon)"
+        color, icon, warn = COLORS["ctx_warn"], "\U0001f7e1", f" ({compact}soon)"
     elif info["ctx_estimated"]:
         color, icon, warn = COLORS["ctx_est"], ICONS["context"], " (Estimated)"
     else:
@@ -2671,8 +2676,8 @@ def _run() -> None:
     for i, widths in enumerate(all_widths):
         is_line_health = i == len(all_widths) - 1
         is_line2 = i == 1
-        # Context is the Session row's second cell, and with "(Compact ...)" it
-        # can be about 48 columns, which would widen column 2 of every row.
+        # Context is the Session row's second cell, and with its warning and
+        # token detail it can be about 48 columns, which would widen column 2 of every row.
         is_line4 = i == 3
         if is_line_health:
             continue

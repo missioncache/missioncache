@@ -1015,7 +1015,7 @@ class TestUsageAndContextText:
     def test_window_size_reads_the_way_people_say_it(self, size, shown):
         assert mod._fmt_window(size) == shown
 
-    def _render(self, tmp_path, context_window, columns=200):
+    def _render(self, tmp_path, context_window, columns=200, cwd=None):
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True, exist_ok=True)
         (home / ".claude" / "missioncache-dashboard-config.json").write_text(
@@ -1024,7 +1024,7 @@ class TestUsageAndContextText:
                    COLUMNS=str(columns))
         stdin = json.dumps({
             "session_id": "t", "model": {"display_name": "Opus"},
-            "workspace": {"current_dir": os.getcwd()},
+            "workspace": {"current_dir": cwd or os.getcwd()},
             "cost": {"total_duration_ms": 1000},
             "context_window": context_window,
             # A usage row with three cells, so a too-wide column 2 shows.
@@ -1034,7 +1034,7 @@ class TestUsageAndContextText:
             },
         })
         code = "import missioncache_dashboard.statusline as s; s.main()"
-        return subprocess.run([sys.executable, "-c", code], input=stdin,
+        return subprocess.run([sys.executable, "-c", code], input=stdin, cwd=cwd,
                               capture_output=True, text=True, env=env).stdout
 
     # Spec: Claude Code statusline docs, "Context window fields": in a local
@@ -1070,7 +1070,7 @@ class TestUsageAndContextText:
         assert "to compact" not in out
 
     @pytest.mark.parametrize("pct, label", [
-        (64, None), (65, "(Compact soon)"), (79, "(Compact soon)"), (80, "(Compact now!)"),
+        (64, None), (65, "(soon)"), (79, "(soon)"), (80, "(now!)"),
     ])
     def test_the_warning_follows_the_shown_percentage(self, tmp_path, pct, label):
         out = self._render(tmp_path, {
@@ -1083,10 +1083,15 @@ class TestUsageAndContextText:
 
     def test_the_warning_survives_an_80_column_terminal(self, tmp_path):
         """A narrow terminal cuts the row from the end, so the token detail
-        goes before the warning does."""
+        goes before the warning does. A long folder name makes the first
+        column as wide as a real project row does."""
+        cwd = tmp_path / "a-project-folder-name-this-long"
+        cwd.mkdir()
         out = self._render(tmp_path, {"used_percentage": 72, "context_window_size": 1_000_000,
-                                      "total_input_tokens": 350_000}, columns=80)
-        assert "Context: 72% to compact (Compact soon)" in out
+                                      "total_input_tokens": 350_000}, columns=80, cwd=str(cwd))
+        row = next(line for line in out.splitlines() if "Context:" in line)
+        assert mod.display_width(row.split("Context:")[0]) >= 38, row
+        assert "Context: 72% to compact (soon)" in row
         assert max(mod.display_width(line) for line in out.splitlines()) <= 80
 
     @pytest.mark.parametrize("window, cell", [
