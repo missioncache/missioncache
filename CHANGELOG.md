@@ -8,7 +8,11 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-06.1
+
 - The statusline's compact warning fits an 80-column terminal, Context and medium Effort get their own colours, and Cache no longer shares Saved's icon. (missioncache-dashboard)
+
+Published package versions: missioncache-dashboard 1.0.37. Claude Code plugin 1.0.55. missioncache-db, mcp-missioncache and missioncache-install are unchanged.
 
 ## 2026-12-06
 
