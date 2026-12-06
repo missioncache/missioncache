@@ -8,7 +8,11 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-06
+
 - The statusline context shows how close auto-compact is, like `/context`, with the tokens over the full window, and no longer breaks on a partial payload. (missioncache-dashboard)
+
+Published package versions: missioncache-dashboard 1.0.36. Claude Code plugin 1.0.54. missioncache-db, mcp-missioncache and missioncache-install are unchanged.
 
 ## 2026-12-05
 
