@@ -48,7 +48,7 @@ MCP server config is inlined in `.claude-plugin/plugin.json` under the `mcpServe
 1. Add tool in the appropriate `tools_*.py` module:
    ```python
    @mcp.tool()
-   async def my_tool(
+   def my_tool(
        param: Annotated[str, Field(description="Parameter description")],
    ) -> dict:
        """Tool description shown in help."""

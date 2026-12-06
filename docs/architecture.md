@@ -252,7 +252,7 @@ from .db import get_db
 from .errors import MissionCacheError
 
 @mcp.tool()
-async def my_tool(
+def my_tool(
     param: Annotated[str, Field(description="What this parameter is for")],
 ) -> dict:
     """One-line summary shown in Claude's tool picker. Keep it short."""

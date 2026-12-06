@@ -41,11 +41,11 @@ def main():
     mcp.run(transport="stdio")
 ```
 
-All the logic lives in those five `tools_*` modules. Every tool function is an `async def` decorated with `@mcp.tool()` that takes `Annotated[...]` parameters with `Field(description=...)` for MCP schema generation and returns a `dict`. That return shape is important - tools never raise across the MCP boundary; they catch `MissionCacheError` and return `e.to_dict()`, and they catch everything else and return `{"error": True, "message": str(e)}`. Claude always sees a dict, never an exception.
+All the logic lives in those five `tools_*` modules. Every tool function is a plain `def` decorated with `@mcp.tool()` that takes `Annotated[...]` parameters with `Field(description=...)` for MCP schema generation and returns a `dict`. That return shape is important - tools never raise across the MCP boundary; they catch `MissionCacheError` and return `e.to_dict()`, and they catch everything else and return `{"error": True, "message": str(e)}`. Claude always sees a dict, never an exception.
 
-### Why async, why dicts
+### Why plain def, why dicts
 
-The `async def` signature is required by FastMCP even though MissionCache's tools are pure sync code internally - none of them await anything. The handlers would work identically if they were sync, and the MCP SDK handles them either way; `async def` is the current FastMCP convention and it costs nothing to follow.
+The tools do blocking SQLite and file work, so they are plain `def`. `server.py` runs every tool body on one dedicated thread, one call at a time, so the event loop stays free to answer pings, cancels and other requests while a tool runs. One thread rather than the SDK's worker pool, because `TaskDB` caches one SQLite connection and `sqlite3` refuses a connection used from a second thread. An `async def` tool would run on the loop again, so the server refuses one at import.
 
 The `dict` return is also a FastMCP quirk. Tools could return Pydantic models directly, and they do internally (`ListTasksResult`, `TaskDetail`, etc. in `models.py`), but then call `.model_dump()` before returning. This is the cheapest way to get a stable JSON-serializable shape without depending on FastMCP's schema inference. The models are still useful as internal contracts - you get type checking, field validation, and one place to update when the shape changes.
 
@@ -700,7 +700,7 @@ If you have a new operation that belongs in the MCP server, the pattern is:
 2. **Write the signature.**
    ```python
    @mcp.tool()
-   async def my_tool(
+   def my_tool(
        param1: Annotated[str, Field(description="Clear description")],
        param2: Annotated[int | None, Field(description="Optional param")] = None,
    ) -> dict:
