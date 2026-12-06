@@ -243,6 +243,18 @@ def _install_plugin_local(ctx: InstallContext) -> None:
         _link_and_report("Created")
 
     if shutil.which("claude"):
+        # Declare the marketplace in settings before installing. A marketplace
+        # known to Claude Code only from an older registration is treated like
+        # a fetched one, and the plugin symlink in it is then refused as
+        # leaving the marketplace tree. `marketplace add` on one already on
+        # disk only declares it, so it is safe to run every time.
+        try:
+            subprocess_utils.run(
+                ["claude", "plugins", "marketplace", "add", str(MARKETPLACE_DIR)]
+            )
+        except subprocess_utils.CommandFailed as e:
+            ui.warn(f"Could not register the local marketplace: {e.stderr.strip() or 'unknown error'}")
+            raise
         try:
             subprocess_utils.run(["claude", "plugins", "install", PLUGIN_ID_LOCAL])
             ui.detail(f"Installed {PLUGIN_ID_LOCAL} via Claude CLI")

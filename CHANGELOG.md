@@ -8,6 +8,7 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- `missioncache-install --local` registers the local marketplace before installing, so Claude Code no longer refuses the plugin link in it. (missioncache-install)
 - The statusline's Cache cell now comes before Context, so it lines up with the rows around it. A narrow terminal still shows Context first. (missioncache-dashboard)
 
 ## 2026-12-06.1

@@ -962,6 +962,29 @@ def test_install_plugin_local_symlink_matches_marketplace_source(
     assert _same_link_target(symlink, repo)
 
 
+def test_install_plugin_local_declares_the_marketplace_before_installing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude Code refuses the plugin symlink in a marketplace it knows only
+    from an older registration, so the local install declares the marketplace
+    with `marketplace add` first, and only then installs the plugin."""
+    mkt = tmp_path / "local-marketplace"
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    calls: list[list[str]] = []
+    monkeypatch.setattr(installers, "MARKETPLACE_DIR", mkt)
+    monkeypatch.setattr(installers.shutil, "which", lambda _name: "/usr/bin/claude")
+    monkeypatch.setattr(installers.settings, "enable_plugin", lambda *_a, **_k: None)
+    monkeypatch.setattr(installers.subprocess_utils, "run", lambda cmd, *a, **k: calls.append(cmd))
+
+    installers._install_plugin_local(_make_ctx(mode="local", repo_root=repo))
+
+    assert calls == [
+        ["claude", "plugins", "marketplace", "add", str(mkt)],
+        ["claude", "plugins", "install", installers.PLUGIN_ID_LOCAL],
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Uninstall/update honor the RECORDED install mode, not the CWD-derived mode
 # ---------------------------------------------------------------------------
