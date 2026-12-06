@@ -12,7 +12,7 @@ The full install turns it on. It refreshes on every Claude Code prompt.
 |---|---|
 | **Project** | The loaded project and its progress (`[3/8]`, or `[TBD]` with no real tasks yet), when its context was saved, `⤵ Fork of: <parent>` on a fork (with the parent's own parent in gray when the parent is a fork too), and your last prompt time. |
 | **Location** | The folder, the git branch (green when clean, yellow when there are changes), and the open PR for the branch. |
-| **Session** | How long this session has run, how close auto-compact is, with the tokens in use and the full window size (`40% to compact · 190K/1M`), and the prompt cache. |
+| **Session** | How long this session has run, the prompt cache, and how close auto-compact is, with the tokens in use and the full window size (`40% to compact · 190K/1M`). In a terminal too narrow for the whole line, the context comes before the cache so its warning stays visible. |
 | **Metrics** | The model, the effort level, and `Fast mode activated` when fast mode is on. |
 | **Context** | Your kubectl context (only if `kubectl` is installed) and the tokens used this session. |
 | **Usage** | Your plan, and session and weekly usage with reset times. A model's own weekly limit and extra credits spent, when that setting is on. |

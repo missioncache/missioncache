@@ -2490,15 +2490,17 @@ def _run() -> None:
         ctx_val = f"{ctx_pct}%" + (" to compact" if info["ctx_to_compact"] else "") + warn
         if info["ctx_used"] is not None:
             ctx_val += f" · {_fmt_window(info['ctx_used'])}" + (f"/{size}" if size else "")
+    # Cache goes before Context: it is short, so it lines up with column 2 of
+    # the other rows, and the long Context cell gets the end of the row. When
+    # that order does not fit the terminal, the row swaps back below.
+    cache_cell = format_prompt_cache(info.get("prompt_cache")) if STATUSLINE_CONFIG["prompt_cache"] else None
+    if cache_cell:
+        cache_text, cache_warns = cache_cell
+        line4.append(_item(
+            COLORS["ctx_warn"] if cache_warns else COLORS["tokens"],
+            ICONS["cache"], "Cache", cache_text,
+        ))
     line4.append(_item(color, icon, "Context", ctx_val))
-    if STATUSLINE_CONFIG["prompt_cache"]:
-        cache_cell = format_prompt_cache(info.get("prompt_cache"))
-        if cache_cell:
-            cache_text, cache_warns = cache_cell
-            line4.append(_item(
-                COLORS["ctx_warn"] if cache_warns else COLORS["tokens"],
-                ICONS["cache"], "Cache", cache_text,
-            ))
 
     # Line Health: Version + Claude Status (appears after Codex, or in place of
     # it). Last Action moved to the top row alongside Project.
@@ -2676,8 +2678,8 @@ def _run() -> None:
     for i, widths in enumerate(all_widths):
         is_line_health = i == len(all_widths) - 1
         is_line2 = i == 1
-        # Context is the Session row's second cell, and with its warning and
-        # token detail it can be about 48 columns, which would widen column 2 of every row.
+        # The Session row's second cell is Cache or Context, and either can
+        # grow long with its warning, which would widen column 2 of every row.
         is_line4 = i == 3
         if is_line_health:
             continue
@@ -2698,6 +2700,12 @@ def _run() -> None:
               for items, widths in zip(all_lines, all_widths)]
     addon_joined = [_join_items(items, widths, max_col1, max_col2)
                     for items, widths in zip(addon_lines, addon_widths)]
+    # A Session row that would be cut puts Context back before Cache, so a
+    # narrow terminal cuts the cache detail and keeps the compact warning.
+    if cache_cell and term_cols is not None and display_width(joined[3]) > term_cols:
+        line4[1], line4[2] = line4[2], line4[1]
+        all_widths[3][1], all_widths[3][2] = all_widths[3][2], all_widths[3][1]
+        joined[3] = _join_items(line4, all_widths[3], max_col1, max_col2)
     line_widths = [display_width(j) for j in joined]
     addon_line_widths = [display_width(j) for j in addon_joined]
     max_width = max(line_widths + addon_line_widths) if (line_widths or addon_line_widths) else 0

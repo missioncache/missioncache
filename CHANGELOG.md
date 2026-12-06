@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- The statusline's Cache cell now comes before Context, so it lines up with the rows around it. A narrow terminal still shows Context first. (missioncache-dashboard)
+
 ## 2026-12-06.1
 
 - The statusline's compact warning fits an 80-column terminal, Context and medium Effort get their own colours, and Cache no longer shares Saved's icon. (missioncache-dashboard)

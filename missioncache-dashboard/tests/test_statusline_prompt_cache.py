@@ -85,12 +85,13 @@ _STDIN = {
 class TestCacheCellOnTheSessionRow:
     STDIN = _STDIN
 
-    def _render(self, tmp_path, payload, statusline_cfg=None):
+    def _render(self, tmp_path, payload, statusline_cfg=None, columns=200):
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True, exist_ok=True)
         cfg = {"statusline": statusline_cfg} if statusline_cfg is not None else {}
         (home / ".claude" / "missioncache-dashboard-config.json").write_text(json.dumps(cfg))
-        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), NO_COLOR="1")
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), NO_COLOR="1",
+                   COLUMNS=str(columns))
         # No network in a test: every URL fails at once, as if offline.
         code = (
             "import urllib.request as u\n"
@@ -106,12 +107,19 @@ class TestCacheCellOnTheSessionRow:
         assert "Context:" in r.stdout, r.stdout + r.stderr
         return r.stdout
 
-    def test_cell_follows_context_on_the_elapsed_row(self, tmp_path):
+    def test_cell_comes_before_context_on_the_elapsed_row(self, tmp_path):
         payload = dict(self.STDIN, prompt_cache=_pc(expires_at=time.time() + 600))
         out = self._render(tmp_path, payload)
         row = next(line for line in out.splitlines() if "Elapsed:" in line)
         assert "Cache: 98% until" in row
-        assert row.index("Context:") < row.index("Cache:")
+        assert row.index("Cache:") < row.index("Context:")
+
+    def test_a_narrow_terminal_puts_context_back_first(self, tmp_path):
+        payload = dict(self.STDIN, prompt_cache=_pc(expires_at=time.time() + 600))
+        out = self._render(tmp_path, payload, columns=70)
+        row = next(line for line in out.splitlines() if "Elapsed:" in line)
+        assert "Context: 0% (Estimated)" in row
+        assert row.index("Context:") < row.index("Cach")
 
     def test_toggle_off_hides_the_cell(self, tmp_path):
         payload = dict(self.STDIN, prompt_cache=_pc(expires_at=time.time() + 600))
