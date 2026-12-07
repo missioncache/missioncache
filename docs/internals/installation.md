@@ -90,6 +90,7 @@ The full installer detects Codex, OpenCode and VSCode Copilot Chat and asks per 
 
 - **Codex** gets native skills, invoked as `$missioncache-load`, `$missioncache-save`, and so on. They ship as a plugin marketplace under `~/.missioncache/codex-marketplace`. Restart Codex after installing.
 - **OpenCode** and **VSCode** get slash commands, invoked as `/missioncache-load`, `/missioncache-save`, and so on.
+- **OpenCode** also gets the rules. OpenCode never reads `~/.claude/rules/`, so the installer writes `~/.missioncache/opencode/missioncache-rules.md` (the rules without the parts marked `claude-code-only`: cross-session messaging and the lead) and adds that path to the `instructions` list in `opencode.json`. A config with comments is not edited: the installer prints the entry to add instead. Uninstall removes only that entry.
 
 Every command except `/missioncache:lead` and `/missioncache:unlead` is installed for these tools. The lead role depends on Claude Code's session titles, cross-session messaging and pid records, so it stays Claude Code only. `/missioncache:brief` is installed everywhere.
 

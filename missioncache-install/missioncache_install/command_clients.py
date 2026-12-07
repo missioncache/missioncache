@@ -55,7 +55,7 @@ import shutil
 import sys
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import fs_utils, mcp_clients, state, subprocess_utils, ui
 from .mcp_clients import _load_json_object
@@ -88,6 +88,10 @@ VSCODE_PROMPTS_DIR = Path.home() / ".missioncache" / "vscode" / "prompts"
 VSCODE_USER_SETTINGS_PATH = (
     Path.home() / "Library" / "Application Support" / "Code" / "User" / "settings.json"
 )
+# The non-Claude render of rules/missioncache.md, listed in OpenCode's
+# `instructions`. OpenCode never reads ~/.claude/rules/, so without it the
+# rules reach no OpenCode session.
+OPENCODE_RULES_PATH = Path.home() / ".missioncache" / "opencode" / "missioncache-rules.md"
 CODEX_MARKETPLACE_DIR = Path.home() / ".missioncache" / "codex-marketplace"
 CODEX_CONFIG_TOML = Path.home() / ".codex" / "config.toml"
 
@@ -345,6 +349,49 @@ def _emit_command_install_outcome(
     ui.success(msg)
 
 
+def _read_canonical_rules(ctx: "InstallContext") -> str:
+    """Read rules/missioncache.md, from the clone in local mode, else bundled."""
+    if ctx.mode == "local":
+        from .installers import _require_repo
+        return (_require_repo(ctx) / "rules" / "missioncache.md").read_text(encoding="utf-8")
+    files = resources.files("missioncache_install.bundled.rules")
+    return (files / "missioncache.md").read_text(encoding="utf-8")
+
+
+def _render_rules_for_non_claude(content: str) -> str:
+    """The rules as another tool should read them: without the plugin's
+    ownership line, without the Claude-only regions (cross-session messaging
+    and the lead), and with command names in the flat `/missioncache-<name>` form."""
+    lines = content.splitlines(keepends=True)
+    if lines and "missioncache-plugin:managed" in lines[0]:
+        lines = lines[1:]
+    return _render_body_for_non_claude("".join(lines)).lstrip("\n")
+
+
+def _render_body_for_non_claude(content: str) -> str:
+    """Steps 4, 5, 2 and 3 of ``_render_for_non_claude``, without frontmatter
+    handling or the notice, so rules files can share them."""
+    content = _CLAUDE_ONLY_RE.sub("", content)
+    if "claude-code-only" in content:
+        # An unpaired or typo'd marker fails OPEN: the non-greedy regex
+        # simply does not match, and the Claude-session bash (the hijack
+        # vector this strip exists for) would leak into the render
+        # silently. Fail loudly at build/install time instead.
+        raise ValueError(
+            "unbalanced <!-- claude-code-only --> markers in command source"
+        )
+    content = _NON_CLAUDE_ONLY_RE.sub(lambda m: m.group(1) + "\n", content)
+    if "non-claude-only" in content:
+        # Fails LOUD for the same reason as above, with the damage reversed: an
+        # unpaired marker leaves the block commented out, so the tool silently
+        # ships a command missing the only path that works there.
+        raise ValueError(
+            "unbalanced <!-- non-claude-only ... --> marker in command source"
+        )
+    content = _MCP_PREFIX_RE.sub("mcp__missioncache__", content)
+    return _MISSIONCACHE_SLASH_REF_RE.sub(r"/missioncache-\1", content)
+
+
 def _render_for_non_claude(content: str) -> str:
     """Apply the non-Claude transformations to a command's source content.
 
@@ -373,25 +420,7 @@ def _render_for_non_claude(content: str) -> str:
                 line for line in head_block.splitlines(keepends=True)
                 if not line.lstrip().startswith("argument-hint:")
             )
-    content = _CLAUDE_ONLY_RE.sub("", content)
-    if "claude-code-only" in content:
-        # An unpaired or typo'd marker fails OPEN: the non-greedy regex
-        # simply does not match, and the Claude-session bash (the hijack
-        # vector this strip exists for) would leak into the render
-        # silently. Fail loudly at build/install time instead.
-        raise ValueError(
-            "unbalanced <!-- claude-code-only --> markers in command source"
-        )
-    content = _NON_CLAUDE_ONLY_RE.sub(lambda m: m.group(1) + "\n", content)
-    if "non-claude-only" in content:
-        # Fails LOUD for the same reason as above, with the damage reversed: an
-        # unpaired marker leaves the block commented out, so the tool silently
-        # ships a command missing the only path that works there.
-        raise ValueError(
-            "unbalanced <!-- non-claude-only ... --> marker in command source"
-        )
-    content = _MCP_PREFIX_RE.sub("mcp__missioncache__", content)
-    content = _MISSIONCACHE_SLASH_REF_RE.sub(r"/missioncache-\1", content)
+    content = _render_body_for_non_claude(content)
     return head + "\n" + _NON_CLAUDE_NOTICE + content.lstrip("\n")
 
 
@@ -412,7 +441,11 @@ def install_opencode_commands(ctx: "InstallContext") -> None:
         return
     OPENCODE_COMMANDS_DIR.mkdir(parents=True, exist_ok=True)
     written = _write_command_files(ctx, OPENCODE_COMMANDS_DIR, ".md", "opencode_commands")
-    state.record_component("opencode_commands", {"files": written})
+    rules = _install_opencode_rules(ctx)
+    record: dict[str, Any] = {"files": written}
+    if rules:
+        record["rules"] = rules
+    state.record_component("opencode_commands", record)
     _emit_command_install_outcome(
         tool="OpenCode",
         invocation_prefix="/missioncache-",
@@ -420,10 +453,77 @@ def install_opencode_commands(ctx: "InstallContext") -> None:
     )
 
 
+def _install_opencode_rules(ctx: "InstallContext") -> str | None:
+    """Write the non-Claude rules and list them in OpenCode's `instructions`.
+
+    Returns the path written, or None when it could not be listed. Never fails
+    the command install: the commands work without the rules.
+    """
+    try:
+        text = _render_rules_for_non_claude(_read_canonical_rules(ctx))
+    except (OSError, ValueError) as e:
+        ui.warn(f"Could not render the MissionCache rules for OpenCode: {e}")
+        return None
+    OPENCODE_RULES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    fs_utils.atomic_write_text(OPENCODE_RULES_PATH, text)
+    entry = str(OPENCODE_RULES_PATH)
+    if not _edit_opencode_instructions(entry, add=True):
+        return None
+    ui.detail(f"MissionCache rules listed in OpenCode's instructions ({entry})")
+    return entry
+
+
+def _edit_opencode_instructions(entry: str, *, add: bool) -> bool:
+    """Add or remove one entry of the `instructions` array in opencode.json.
+
+    Every other key and every other entry stays. A file with comments is left
+    alone, with the line to add or remove printed instead. True when the file
+    now matches the request.
+    """
+    path = mcp_clients.OPENCODE_CONFIG_PATH
+    if not add and not path.exists():
+        return True
+    try:
+        data, indent, used_jsonc = _load_json_object(path)
+    except json.JSONDecodeError as e:
+        ui.warn(f"Cannot parse {path}: {e}. The MissionCache rules were not listed.")
+        return False
+    current = data.get("instructions")
+    items = list(current) if isinstance(current, list) else []
+    if current is not None and not isinstance(current, list):
+        ui.warn(f'"instructions" in {path} is not a list. The MissionCache rules were not listed.')
+        return False
+    if (entry in items) == add:
+        return True
+    if used_jsonc:
+        verb = "Add" if add else "Remove"
+        ui.warn(
+            f"{path} contains comments or trailing commas, so it was not edited. "
+            f'{verb} this entry in its "instructions" list by hand: {json.dumps(entry)}'
+        )
+        return False
+    if add:
+        items.append(entry)
+        data["instructions"] = items
+    else:
+        items = [i for i in items if i != entry]
+        if items:
+            data["instructions"] = items
+        else:
+            data.pop("instructions", None)
+    fs_utils.write_config_text(path, json.dumps(data, indent=indent))
+    return True
+
+
 def uninstall_opencode_commands(ctx: "InstallContext") -> None:
     """Remove only the files this installer wrote. Other commands are left alone."""
     info = state.load().get("components", {}).get("opencode_commands", {})
     files = info.get("files", [])
+    rules = info.get("rules")
+    if isinstance(rules, str) and rules:
+        if _edit_opencode_instructions(rules, add=False):
+            Path(rules).unlink(missing_ok=True)
+            ui.detail("Removed the MissionCache rules from OpenCode")
     removed = 0
     for path in files:
         p = Path(path)

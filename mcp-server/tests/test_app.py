@@ -27,8 +27,8 @@ def test_server_instructions_carry_the_write_through_the_tools_rule():
     Only the MCP write path takes the per-file lock. A tool with shell access
     can edit a context file directly and drop a parallel session's write, and
     outside Claude Code nothing else tells it not to: the behavioural guidance
-    in rules/missioncache.md is installed to ~/.claude/rules/ and reaches no
-    other client. Phrase-level rather than an equality check, because an
+    in rules/missioncache.md reaches only Claude Code and, through its
+    `instructions` list, OpenCode. Phrase-level rather than an equality check, because an
     equality check passes on any content and would let a future trim drop this
     silently.
     """

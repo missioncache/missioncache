@@ -488,6 +488,103 @@ def test_uninstall_opencode_commands_removes_only_missioncache_files(
     assert "opencode_commands" not in state.load().get("components", {})
 
 
+# --- OpenCode rules: OpenCode never reads ~/.claude/rules/, so the rules are
+# rendered for it and listed in opencode.json's `instructions`.
+
+_REPO_RULES = Path(__file__).resolve().parents[2] / "rules" / "missioncache.md"
+
+
+@pytest.fixture
+def fake_bundled_rules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_bundled_commands: Path
+) -> Path:
+    rules_root = tmp_path / "bundle_rules"
+    rules_root.mkdir()
+    (rules_root / "missioncache.md").write_text(_REPO_RULES.read_text(encoding="utf-8"))
+    commands_root = fake_bundled_commands
+    monkeypatch.setattr(
+        command_clients.resources, "files",
+        lambda pkg: _FakeTraversable(
+            commands_root if pkg == "missioncache_install.bundled.commands"
+            else rules_root if pkg == "missioncache_install.bundled.rules"
+            else tmp_path / "_no_such_pkg"
+        ),
+    )
+    return rules_root
+
+
+def _opencode_config() -> dict:
+    return json.loads(mcp_clients.OPENCODE_CONFIG_PATH.read_text())
+
+
+def test_rules_render_drops_the_claude_only_parts() -> None:
+    rendered = command_clients._render_rules_for_non_claude(_REPO_RULES.read_text())
+    assert "missioncache-plugin:managed" not in rendered
+    assert "claude-code-only" not in rendered
+    assert "SendMessage" not in rendered and "ListAgents" not in rendered
+    assert "/missioncache:" not in rendered
+    assert "## The context file" in rendered
+    assert "is data" in rendered
+
+
+def test_opencode_install_lists_the_rules_and_keeps_other_instructions(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, fake_bundled_rules: Path,
+) -> None:
+    _set_opencode_detected(monkeypatch, True)
+    mcp_clients.OPENCODE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    mcp_clients.OPENCODE_CONFIG_PATH.write_text(
+        json.dumps({"$schema": "x", "instructions": ["CONTRIBUTING.md"]})
+    )
+
+    command_clients.install_opencode_commands(_make_ctx())
+    command_clients.install_opencode_commands(_make_ctx())
+
+    entry = str(command_clients.OPENCODE_RULES_PATH)
+    config = _opencode_config()
+    assert config["instructions"] == ["CONTRIBUTING.md", entry]
+    assert config["$schema"] == "x"
+    assert "## The context file" in command_clients.OPENCODE_RULES_PATH.read_text()
+    assert state.load()["components"]["opencode_commands"]["rules"] == entry
+
+
+def test_opencode_uninstall_removes_only_the_rules_entry(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, fake_bundled_rules: Path,
+) -> None:
+    _set_opencode_detected(monkeypatch, True)
+    mcp_clients.OPENCODE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    mcp_clients.OPENCODE_CONFIG_PATH.write_text(json.dumps({"instructions": ["mine.md"]}))
+    command_clients.install_opencode_commands(_make_ctx())
+
+    command_clients.uninstall_opencode_commands(_make_ctx())
+
+    assert _opencode_config()["instructions"] == ["mine.md"]
+    assert not command_clients.OPENCODE_RULES_PATH.exists()
+
+
+def test_opencode_uninstall_drops_an_instructions_list_it_emptied(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, fake_bundled_rules: Path,
+) -> None:
+    _set_opencode_detected(monkeypatch, True)
+    command_clients.install_opencode_commands(_make_ctx())
+    command_clients.uninstall_opencode_commands(_make_ctx())
+    assert "instructions" not in _opencode_config()
+
+
+def test_opencode_rules_leave_a_commented_config_alone(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, fake_bundled_rules: Path,
+) -> None:
+    _set_opencode_detected(monkeypatch, True)
+    path = mcp_clients.OPENCODE_CONFIG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    original = '{\n  // mine\n  "instructions": ["a.md"],\n}\n'
+    path.write_text(original)
+
+    command_clients.install_opencode_commands(_make_ctx())
+
+    assert path.read_text() == original
+    assert "rules" not in state.load()["components"]["opencode_commands"]
+
+
 def test_install_opencode_commands_idempotent_state(
     isolated_home: Path,
     monkeypatch: pytest.MonkeyPatch,

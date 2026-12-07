@@ -69,7 +69,7 @@ The full installer finds Codex, OpenCode and VSCode Copilot Chat and asks, per t
 | Tool | How you run a command | Note |
 |---|---|---|
 | Codex | `$missioncache-<name>`, for example `$missioncache-load` | Restart Codex after installing. |
-| OpenCode | `/missioncache-<name>`, for example `/missioncache-save` | |
+| OpenCode | `/missioncache-<name>`, for example `/missioncache-save` | Also gets the MissionCache rules, listed in `instructions` in `opencode.json`. |
 | VSCode | `/missioncache-<name>` | macOS only for now. |
 
 Every command is there except `lead`. The lead role works in Claude Code only.

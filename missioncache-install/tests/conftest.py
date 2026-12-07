@@ -80,6 +80,11 @@ def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     )
     monkeypatch.setattr(
         command_clients,
+        "OPENCODE_RULES_PATH",
+        tmp_path / ".missioncache" / "opencode" / "missioncache-rules.md",
+    )
+    monkeypatch.setattr(
+        command_clients,
         "VSCODE_PROMPTS_DIR",
         tmp_path / ".missioncache" / "vscode" / "prompts",
     )
