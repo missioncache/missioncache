@@ -3092,5 +3092,19 @@
       "title": "/blob/main/docs/terminal-panels.md",
       "uniques": 4
     }
+  ],
+  "2026-12-07": [
+    {
+      "count": 4,
+      "path": "/missioncache/missioncache/blob/main/docs/terminal-panels.md",
+      "title": "/blob/main/docs/terminal-panels.md",
+      "uniques": 4
+    },
+    {
+      "count": 2,
+      "path": "/missioncache/missioncache",
+      "title": "Overview",
+      "uniques": 2
+    }
   ]
 }
