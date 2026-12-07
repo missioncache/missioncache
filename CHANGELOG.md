@@ -9,6 +9,7 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 ## Unreleased
 
 - The lead session keeps its project name. Only a lead with no project is renamed to `missioncache-lead`. (missioncache-db, mcp-missioncache, plugin)
+- A session no longer stops to ask which peer to notify when the other same-named row is an offline Remote Control session. (plugin)
 
 ## 2026-12-06.2
 
