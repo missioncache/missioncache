@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- The lead session keeps its project name. Only a lead with no project is renamed to `missioncache-lead`. (missioncache-db, mcp-missioncache, plugin)
+
 ## 2026-12-06.2
 
 - A slow MissionCache tool call no longer stalls the MCP connection. Tools now run off the event loop, one at a time. (mcp-missioncache)

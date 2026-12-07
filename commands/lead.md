@@ -9,7 +9,7 @@ description: "Make this session the lead that watches every project"
 
 Make this session the one that watches every project you work on in parallel. It runs a full brief now, and every other session that saves pushes its change notices here. It can also keep the picture live with a recurring delta brief, but that loop never starts on its own: after the first brief it asks how often you want it checked and for how long, and it runs only at the pace you pick, stopping after 7 hours unless you choose a different window. The role lasts until you run `/missioncache:unlead`.
 
-One lead at a time. Designating a new session replaces the previous one, which notices on its next tick and stops itself. The lead is not bound to any project and never appears in a project's live set: it is the manager, not a worker.
+One lead at a time. Designating a new session replaces the previous one, which notices on its next tick and stops itself. A lead that is bound to a project keeps that project's title and still hears that project's changes as one of its sessions. A lead with no project only hears them as the lead.
 
 ## Quick Start
 
@@ -43,7 +43,7 @@ Capture the printed `SESSION_ID`. An empty value means the role cannot be record
 missioncache-db lead set "<SESSION_ID from Step 1>"
 ```
 
-The output names the session and the title it now carries, `missioncache-lead`. That title is the address every working session sends change notices to. The title hook applies it as soon as you run this command, and it outranks any project binding.
+The output names the session and its title. That title is the address every working session sends change notices to. A session bound to a project keeps the project's title. A session with no project takes `missioncache-lead`, applied by the title hook as soon as you run this command.
 
 Then set the delta baseline, before the first brief:
 
@@ -122,7 +122,7 @@ The role and the delta cursor live in the database, not in this conversation. Cl
 ## Example Output
 
 ```
-Lead session designated: 2e941f... now carries the title missioncache-lead.
+Lead session designated: 2e941f... keeps the title ops-review.
 
 ## Today's brief
 ...

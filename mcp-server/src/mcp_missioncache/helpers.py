@@ -249,11 +249,18 @@ def attach_lead_session(response: dict) -> dict:
     writes, not only those of a project it is bound to, so this rides beside
     ``live_sessions`` on every mutating tool and is project-independent. The
     caller is excluded for the same reason peers are: a lead saving its own
-    notes has nobody to tell. Best-effort, never fails a successful write.
+    notes has nobody to tell. A lead bound to the written project is already
+    in ``live_sessions`` and hears it there, so it is not named twice.
+    Best-effort, never fails a successful write.
     """
     try:
         lead = missioncache_db.live_lead_session()
-        if lead and lead["session_id"] != _resolve_session_id(None):
+        peers = {p.get("session_id") for p in response.get("live_sessions") or []}
+        if (
+            lead
+            and lead["session_id"] != _resolve_session_id(None)
+            and lead["session_id"] not in peers
+        ):
             response["lead_session"] = {"title": lead["title"], "since": lead["since"]}
     except Exception:
         logger.exception("Error resolving lead session")

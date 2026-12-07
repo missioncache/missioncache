@@ -265,6 +265,14 @@ def test_lead_is_attached_when_alive_and_not_the_caller(monkeypatch):
     assert out["lead_session"] == {"title": "missioncache-lead", "since": "t"}
 
 
+def test_lead_already_among_the_peers_is_not_named_twice(monkeypatch):
+    """A lead bound to the written project hears it as a peer, once."""
+    _resolve_to(monkeypatch, "sid-me")
+    _lead(monkeypatch, "sid-lead")
+    response = {"success": True, "live_sessions": [{"session_id": "sid-lead", "title": "proj"}]}
+    assert "lead_session" not in helpers.attach_lead_session(response)
+
+
 def test_lead_that_is_the_caller_is_not_attached(monkeypatch):
     """A lead saving its own notes has nobody to tell."""
     _resolve_to(monkeypatch, "sid-lead")

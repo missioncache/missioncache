@@ -734,7 +734,7 @@ def prepare_relay(sender_session_id: str, project_name: str, text: str) -> dict[
     target = live[0]
     envelope = {
         "id": uuid.uuid4().hex[:12],
-        "from": missioncache_db.LEAD_SESSION_TITLE,
+        "from": missioncache_db.lead_title_for(sender_session_id),
         "to": target["session_id"],
         "project": project_name,
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),

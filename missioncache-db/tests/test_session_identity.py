@@ -746,6 +746,26 @@ class TestLeadSession:
         assert lead["session_id"] == "sid-lead"
         assert lead["title"] == m.LEAD_SESSION_TITLE
 
+    def test_a_titled_lead_is_addressed_by_its_current_title(self, home):
+        """A lead keeps its project title, so that title is its address, and
+        a later re-title moves the address with it."""
+        _seed_pid(home, "sid-lead", os.getpid())
+        m.write_session_title("sid-lead", "proj-x", "proj-x")
+        m.set_lead_session("sid-lead")
+        assert m.live_lead_session()["title"] == "proj-x"
+        m.write_session_title("sid-lead", "proj-x-2", "proj-x")
+        assert m.live_lead_session()["title"] == "proj-x-2"
+
+    def test_the_title_record_wins_over_a_stale_row(self, home):
+        """The record is what the session shows. A row an older version left
+        behind must not override it."""
+        _seed_pid(home, "sid-lead", os.getpid())
+        m.set_lead_session("sid-lead")
+        path = m.session_title_path("sid-lead")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"sessionId": "sid-lead", "title": "proj-z", "projectName": "proj-z"}))
+        assert m.live_lead_session()["title"] == "proj-z"
+
     def test_a_new_designation_replaces_the_old_one(self, home):
         _seed_pid(home, "sid-first", os.getpid())
         _seed_pid(home, "sid-second", os.getpid())

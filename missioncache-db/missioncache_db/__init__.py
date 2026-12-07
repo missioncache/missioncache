@@ -519,6 +519,7 @@ def write_session_title(session_id: str, title: str, project_name: str) -> None:
             "updated": datetime.now().astimezone().isoformat(),
         },
     )
+    _sync_lead_title(session_id, title)
 
 
 def mark_session_title_stale(session_id: str) -> None:
@@ -660,10 +661,41 @@ def live_sessions_all(exclude_session_id: Optional[str] = None) -> List[Dict[str
     return live
 
 
-# The title the lead session carries so working sessions can SendMessage it.
-# A constant on purpose: it is the whole push mechanism, and a working session
-# that just saved context must know the address without looking anything up.
+# The title a lead session with no project carries, so working sessions can
+# still SendMessage it. A lead bound to a project keeps its project title, and
+# `lead_session.title` in every write response names whichever one applies.
 LEAD_SESSION_TITLE = "missioncache-lead"
+
+
+def lead_title_for(session_id: str, fallback: str = LEAD_SESSION_TITLE) -> str:
+    """The address of ``session_id`` as lead: the title it last had applied,
+    or ``fallback`` when nothing was applied yet."""
+    record = read_session_title(session_id) or {}
+    return record.get("title") or fallback
+
+
+def _sync_lead_title(session_id: str, title: str) -> None:
+    """Keep the lead row's ``title`` equal to the title the lead now shows.
+
+    Older MCP servers hand that column out as the address, so it has to follow
+    a rename. A session that is not the lead matches no row. This opens the
+    hooks DB on every title write, which is cheap because titles change
+    rarely. Best-effort.
+    """
+    if not HOOKS_STATE_DB_PATH.exists():
+        return
+    try:
+        conn = sqlite3.connect(HOOKS_STATE_DB_PATH, timeout=2.0)
+        try:
+            init_hooks_state_db_schema(conn)
+            conn.execute(
+                "UPDATE lead_session SET title = ? WHERE session_id = ?", (title, session_id)
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        logger.warning("_sync_lead_title: hooks-state.db write failed: %s", e)
 
 
 def set_lead_session(session_id: str) -> bool:
@@ -683,7 +715,7 @@ def set_lead_session(session_id: str) -> bool:
             conn.execute(
                 "INSERT INTO lead_session (session_id, title) VALUES (?, ?) "
                 "ON CONFLICT(session_id) DO UPDATE SET title = excluded.title",
-                (session_id, LEAD_SESSION_TITLE),
+                (session_id, lead_title_for(session_id)),
             )
             conn.commit()
         finally:
@@ -809,7 +841,7 @@ def live_lead_session() -> Optional[Dict[str, Any]]:
         return None
     for session_id, title, since in rows:
         if _is_valid_session_id(session_id) and session_is_alive(session_id) is True:
-            return {"session_id": session_id, "title": title, "since": since}
+            return {"session_id": session_id, "title": lead_title_for(session_id, title), "since": since}
     return None
 
 
@@ -1112,29 +1144,27 @@ def resolve_session_title(
     That trade was accepted because an unaddressable session fails every notify,
     while a clobbered rename costs one repeated ``/rename``.
     """
-    # The lead session (/missioncache:lead) outranks any project binding: its
-    # fixed title is the address every working session sends change notices
-    # to, so it must never be replaced by a project name. The recorded
-    # "project" is the title itself, which keeps the steady-state comparison
-    # below meaningful for the lead too.
+    # A lead keeps the title of the project it is bound to: `lead_session`
+    # hands that title out as its address. Only a lead with no project needs
+    # a name of its own, and it takes the reserved `missioncache-lead`. The
+    # recorded "project" is the title itself, which keeps the steady-state
+    # comparison below meaningful for that lead too.
     applied = read_session_title(session_id) or {}
     is_lead = lead_session_id() == session_id if prompt_lead is None else prompt_lead
-    if is_lead:
+    project_name = prompt_project or bound_project_for_session(session_id)
+    if is_lead and not project_name:
         if applied.get("title") == LEAD_SESSION_TITLE and not applied.get("reapply"):
             return None
         return LEAD_SESSION_TITLE, LEAD_SESSION_TITLE
 
-    project_name = prompt_project or bound_project_for_session(session_id)
-
-    # Demotion. `missioncache-lead` is a reserved address, not a name this
-    # session gets to keep: every working session sends its change notices
-    # there, and `attach_lead_session` hands out the bare constant. A session
-    # that still displays it after `lead stop` or after another session took
-    # the role would keep receiving those notices while the real lead, whose
-    # emitted title now collides, is renamed by the harness and cannot be
-    # reached at all. So the title has to be surrendered here. An unbound
-    # former lead has no project name to fall back on, hence the session-id
-    # form: unique, obviously not a project, and never the reserved constant.
+    # Giving `missioncache-lead` back. It is reserved for the unbound lead, so
+    # a session that still shows it after `lead stop`, after another session
+    # took the role, or after it was bound to a project (and leads from there
+    # under the project title) surrenders it here. Otherwise two sessions
+    # could show the reserved name and a notice would reach the wrong one. An
+    # unbound former lead has no project name to fall back on, hence the
+    # session-id form: unique, obviously not a project, and never the
+    # reserved constant.
     if applied.get("title") == LEAD_SESSION_TITLE:
         released = project_name or f"session-{session_id[:6]}"
         return (
@@ -6741,7 +6771,7 @@ def main():
                     print("Usage: missioncache-db lead set <session_id>  (or set CLAUDE_CODE_SESSION_ID)")
                     sys.exit(1)
                 if set_lead_session(sid):
-                    print(f"lead session: {sid} (title {LEAD_SESSION_TITLE})")
+                    print(f"lead session: {sid} (title {lead_title_for(sid)})")
                 else:
                     print(f"could not designate {sid!r} as lead")
                     sys.exit(1)

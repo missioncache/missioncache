@@ -3577,10 +3577,10 @@ class TestMirrorDrift:
 
 
 class TestLeadSessionTitle:
-    """Spec: the lead session (/missioncache:lead) carries the fixed title
-    `missioncache-lead` so working sessions can address it without a lookup.
-    That title outranks any project binding and, like a project title, is
-    emitted once and stays silent in the steady state."""
+    """Spec: a lead session (/missioncache:lead) bound to a project keeps that
+    project's title, and that title is the address `lead_session` hands out.
+    Only a lead with no project takes the reserved `missioncache-lead`, which
+    like a project title is emitted once and stays silent in the steady state."""
 
     @staticmethod
     def _redirect(monkeypatch, home: Path):
@@ -3619,14 +3619,72 @@ class TestLeadSessionTitle:
         out = capsys.readouterr().out.strip()
         return json.loads(out) if out else None
 
-    def test_lead_outranks_a_project_binding(self, tmp_path, monkeypatch, capsys):
+    @staticmethod
+    def _row_title(db_path: Path, session_id: str):
+        import sqlite3 as _sqlite3
+
+        conn = _sqlite3.connect(db_path)
+        try:
+            row = conn.execute(
+                "SELECT title FROM lead_session WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+        return row[0] if row else None
+
+    def test_a_bound_lead_keeps_its_project_title(self, tmp_path, monkeypatch, capsys):
+        import missioncache_db  # type: ignore[import-not-found]
+
+        db_path = self._redirect(monkeypatch, tmp_path)
+        self._bind(db_path, "sid-lead", "some-project")
+        out = self._run(
+            monkeypatch, capsys, {"session_id": "sid-lead", "prompt": "/missioncache:lead"}
+        )
+        assert out["hookSpecificOutput"]["sessionTitle"] == "some-project"
+        missioncache_db.set_lead_session("sid-lead")
+        assert self._run(monkeypatch, capsys, {"session_id": "sid-lead"}) is None
+        # The address older MCP servers read from the row is the same title.
+        assert self._row_title(db_path, "sid-lead") == "some-project"
+        assert missioncache_db.lead_title_for("sid-lead") == "some-project"
+
+    def test_a_lead_whose_binding_goes_takes_the_reserved_title(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        import sqlite3 as _sqlite3
+
         import missioncache_db  # type: ignore[import-not-found]
 
         db_path = self._redirect(monkeypatch, tmp_path)
         self._bind(db_path, "sid-lead", "some-project")
         missioncache_db.set_lead_session("sid-lead")
+        assert self._run(monkeypatch, capsys, {"session_id": "sid-lead"}) is not None
+        conn = _sqlite3.connect(db_path)
+        conn.execute("DELETE FROM project_state WHERE session_id = 'sid-lead'")
+        conn.commit()
+        conn.close()
         out = self._run(monkeypatch, capsys, {"session_id": "sid-lead"})
         assert out["hookSpecificOutput"]["sessionTitle"] == missioncache_db.LEAD_SESSION_TITLE
+        assert self._row_title(db_path, "sid-lead") == missioncache_db.LEAD_SESSION_TITLE
+
+    def test_a_bound_lead_showing_the_reserved_title_gets_its_project_back(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """Upgrade path: a lead titled `missioncache-lead` by an older version
+        takes its project title on the next prompt, without /unlead, and the
+        row follows so the address stays right."""
+        import missioncache_db  # type: ignore[import-not-found]
+
+        db_path = self._redirect(monkeypatch, tmp_path)
+        missioncache_db.write_session_title(
+            "sid-lead", missioncache_db.LEAD_SESSION_TITLE, missioncache_db.LEAD_SESSION_TITLE
+        )
+        missioncache_db.set_lead_session("sid-lead")
+        assert self._row_title(db_path, "sid-lead") == missioncache_db.LEAD_SESSION_TITLE
+        self._bind(db_path, "sid-lead", "some-project")
+
+        out = self._run(monkeypatch, capsys, {"session_id": "sid-lead"})
+        assert out["hookSpecificOutput"]["sessionTitle"] == "some-project"
+        assert self._row_title(db_path, "sid-lead") == "some-project"
 
     def test_lead_title_is_emitted_once(self, tmp_path, monkeypatch, capsys):
         import missioncache_db  # type: ignore[import-not-found]
@@ -3739,17 +3797,19 @@ class TestLeadSessionTitle:
     def test_a_demoted_lead_that_is_bound_falls_back_to_its_project(
         self, tmp_path, monkeypatch, capsys
     ):
-        """A lead that had also run /missioncache:load has somewhere to land."""
+        """A lead that had also run /missioncache:load led under its project
+        title, so ending the role leaves that title alone."""
         import missioncache_db  # type: ignore[import-not-found]
 
         db_path = self._redirect(monkeypatch, tmp_path)
         self._bind(db_path, "sid-lead", "some-project")
         missioncache_db.set_lead_session("sid-lead")
-        assert self._run(monkeypatch, capsys, {"session_id": "sid-lead"}) is not None
-
-        missioncache_db.clear_lead_session("sid-lead")
         out = self._run(monkeypatch, capsys, {"session_id": "sid-lead"})
         assert out["hookSpecificOutput"]["sessionTitle"] == "some-project"
+
+        missioncache_db.clear_lead_session("sid-lead")
+        assert self._run(monkeypatch, capsys, {"session_id": "sid-lead"}) is None
+        assert missioncache_db.read_session_title("sid-lead")["title"] == "some-project"
 
 
 class TestLeadSessionStartReminder:

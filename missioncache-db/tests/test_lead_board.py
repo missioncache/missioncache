@@ -566,6 +566,13 @@ def test_relay_goes_to_the_live_session_the_lookup_ranks_first_as_one_clean_line
     assert "\n" not in result["envelope"]
 
 
+def test_relay_names_the_lead_by_the_title_it_shows(env):
+    _live(env, SID_A, "api-gateway")
+    missioncache_db.write_session_title(LEAD, "ops-review", "ops-review")
+    result = lead_board.prepare_relay(LEAD, "api-gateway", "hi")
+    assert _envelope(result)["from"] == "ops-review"
+
+
 def test_relay_never_goes_to_the_sender(env):
     _live(env, LEAD, "api-gateway")
     assert lead_board.prepare_relay(LEAD, "api-gateway", "hi") == {
