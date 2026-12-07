@@ -46,7 +46,7 @@ Every tool that rewrites or moves a project's files returns `live_sessions` when
 1. Find the row named by its `title` in `ListAgents`. A `title` that is your own session is you: skip it.
 2. `SendMessage` to the bare name. When the send is rejected, or the listing could not be checked in full, resend with the exact ` [ref]` the error or listing shows. Refs belong to one listing, so never reuse one.
 3. No matching row: skip it and tell the user in one line that a bound session was unreachable, or that it could not be checked when the listing said so. Do not stop to ask.
-4. Rows marked `offline` do not count: they cannot receive. Two live rows with the same name, or a `null` title: ask the user which session with `AskUserQuestion`, because the wrong one is a real misdelivery.
+4. When a row marked `offline` shares its name with a live row, the live row is the one: send with its ref. Two live rows with the same name, or a `null` title: ask the user which session with `AskUserQuestion`, because the wrong one is a real misdelivery.
 5. No `ListAgents` or `SendMessage` in this client: skip silently.
 
 The message says what changed and where, and asks for nothing:
