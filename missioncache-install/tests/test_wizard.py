@@ -39,7 +39,7 @@ def test_select_components_prompts_for_every_component_when_all_tools_present(
 ) -> None:
     """With detectors all True, every prompt-eligible component is offered.
 
-    The three slash command companions (codex_commands, opencode_commands,
+    The slash command companions (codex_commands, opencode_commands,
     vscode_commands) are NOT prompted independently - they ride along with
     their parent (codex / opencode / vscode) prompt. Selecting yes for every
     prompt returns the full component list including the auto-added children.
@@ -48,6 +48,7 @@ def test_select_components_prompts_for_every_component_when_all_tools_present(
         "codex": lambda: True,
         "opencode": lambda: True,
         "vscode": lambda: True,
+        "grok_build": lambda: True,
     })
 
     selected = wizard._select_components()
@@ -61,32 +62,34 @@ def test_select_components_prompts_for_every_component_when_all_tools_present(
         if c not in wizard.COMMAND_IMPLIES.values()
     ]
     assert len(fake_prompt) == len(expected_prompts), (
-        "Prompt count must equal ALL_COMPONENTS minus the three implied children"
+        "Prompt count must equal ALL_COMPONENTS minus the implied children"
     )
 
 
 def test_select_components_skips_mcp_tools_when_undetected(
     fake_prompt: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No codex/opencode/vscode -> neither parent nor child is offered/installed."""
+    """No codex/opencode/vscode/grok_build -> neither parent nor child is offered/installed."""
     monkeypatch.setattr(wizard, "_TOOL_DETECTORS", {
         "codex": lambda: False,
         "opencode": lambda: False,
         "vscode": lambda: False,
+        "grok_build": lambda: False,
     })
 
     selected = wizard._select_components()
 
-    for c in ("codex", "opencode", "vscode",
-              "codex_commands", "opencode_commands", "vscode_commands"):
+    for c in ("codex", "opencode", "vscode", "grok_build",
+              "codex_commands", "opencode_commands", "vscode_commands",
+              "grok_build_commands"):
         assert c not in selected, f"{c} should not be installed when its tool is absent"
     # Claude-side components are still offered.
     assert "plugin" in selected
     assert "dashboard" in selected
-    # Prompt count = ALL_COMPONENTS minus the 3 absent tools and their 3 children.
+    # Prompt count = ALL_COMPONENTS minus the 4 absent tools and their 4 children.
     expected_prompted = [
         c for c in installers.ALL_COMPONENTS
-        if c not in ("codex", "opencode", "vscode")
+        if c not in ("codex", "opencode", "vscode", "grok_build")
         and c not in wizard.COMMAND_IMPLIES.values()
     ]
     assert len(fake_prompt) == len(expected_prompted)
@@ -103,6 +106,7 @@ def test_select_components_pairs_each_tool_with_its_commands_companion(
         "codex": lambda: True,
         "opencode": lambda: True,
         "vscode": lambda: True,
+        "grok_build": lambda: True,
     })
 
     selected = wizard._select_components()
@@ -156,6 +160,12 @@ def test_codex_detector_uses_shutil_which(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(wizard.shutil, "which", fake_which)
     assert wizard._TOOL_DETECTORS["codex"]() is True
     assert "codex" in queries
+
+
+def test_grok_build_detector_delegates_to_mcp_clients() -> None:
+    """The wizard offers Grok Build on the same check the installer uses."""
+    assert wizard._TOOL_DETECTORS["grok_build"] is mcp_clients._grok_build_detected
+    assert wizard.COMMAND_IMPLIES["grok_build"] == "grok_build_commands"
 
 
 def test_opencode_detector_delegates_to_mcp_clients() -> None:

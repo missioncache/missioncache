@@ -67,7 +67,7 @@ class InstallContext:
     # statusLine command that is no longer missioncache-statusline).
     updating: bool = False
     # In-memory MCP-registration outcomes for THIS run only. Keys are tool
-    # names ("codex", "opencode", "vscode"); True means the parent MCP
+    # names ("codex", "opencode", "vscode", "grok_build"); True means the parent MCP
     # installer succeeded in this run, False means it ran and failed, missing
     # key means it didn't run. Slash command installers gate on this (not on
     # state.json) so a stale prior-run success can't mask a fresh failure.
@@ -1501,6 +1501,8 @@ ALL_COMPONENTS: tuple[str, ...] = (
     "opencode_commands",
     "vscode",
     "vscode_commands",
+    "grok_build",
+    "grok_build_commands",
     "iterm_panels",
     "wt_panels",
 )
@@ -1518,6 +1520,8 @@ _INSTALLERS = {
     "opencode_commands": command_clients.install_opencode_commands,
     "vscode": mcp_clients.install_vscode,
     "vscode_commands": command_clients.install_vscode_commands,
+    "grok_build": mcp_clients.install_grok_build,
+    "grok_build_commands": command_clients.install_grok_build_commands,
     "iterm_panels": iterm_panels.install,
     "wt_panels": wt_panels.install,
 }
@@ -1535,6 +1539,8 @@ _UNINSTALLERS = {
     "opencode_commands": command_clients.uninstall_opencode_commands,
     "vscode": mcp_clients.uninstall_vscode,
     "vscode_commands": command_clients.uninstall_vscode_commands,
+    "grok_build": mcp_clients.uninstall_grok_build,
+    "grok_build_commands": command_clients.uninstall_grok_build_commands,
     "iterm_panels": iterm_panels.uninstall,
     "wt_panels": wt_panels.uninstall,
 }

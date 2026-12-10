@@ -15,7 +15,7 @@ For readers who know the Anthropic Productivity Plugin or [Taskmaster AI](https:
 | Time tracking per task | yes (heartbeats) | no | no |
 | Local dashboard | yes (web, analytics) | yes (HTML Kanban) | no |
 | Build/test gates on task close | no | no | partial (`tm loop` presets run tests or lint after each task) |
-| Multi-IDE support | Claude Code, Codex, OpenCode, VSCode (MCP) | Cowork-first | Cursor, Windsurf, VS Code, Claude Code, Codex and more (MCP) |
+| Multi-IDE support | Claude Code, Codex, OpenCode, VSCode, Grok Build (MCP) | Cowork-first | Cursor, Windsurf, VS Code, Claude Code, Codex and more (MCP) |
 | License | MIT | Anthropic official | MIT + Commons Clause |
 
 **Honest takeaway:** Taskmaster is stronger at PRD decomposition and at working across multiple IDEs. It can also run the task list for you: `tm loop` starts Claude Code on each task in dependency order, which missioncache leaves to Claude Code's own `/loop` and `/goal`. Its tags also give you a separate task list per lane, which is half of what a fork does. What it does not give you is a shared context layer that those lanes read and write together, so each lane still keeps its own copy of what you know. The Productivity Plugin is the simplest official option, with a Kanban board and workplace memory, and it ships from Anthropic. MissionCache is the only one of the three with per-project time tracking and a local analytics dashboard in the same tool, and the only one where separate task lists per lane and one shared layer under them come together.

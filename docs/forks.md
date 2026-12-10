@@ -22,7 +22,7 @@ A subtask is wrong when the lane needs its own task list. Two lanes in one tasks
 |---|---|
 | Claude Code | `/missioncache:fork <parent> <child>` |
 | Codex | `$missioncache-fork <parent> <child>` |
-| OpenCode, VSCode | `/missioncache-fork <parent> <child>` |
+| OpenCode, VSCode, Grok Build | `/missioncache-fork <parent> <child>` |
 
 The parent must already exist, active or completed. The command asks for the child's description and first tasks. Describe the child's own lane, not the parent's.
 
@@ -66,7 +66,7 @@ To clear the note, do any of these:
 - Run `/missioncache:save` in a session that wrote to the parent.
 - Ask Claude to re-read the shared context.
 
-In Codex, OpenCode and VSCode there is no note. `/missioncache-load` reads the parent's context every time instead.
+In Codex, OpenCode, VSCode and Grok Build there is no note. `/missioncache-load` reads the parent's context every time instead.
 
 ## Moving content between parent and fork
 

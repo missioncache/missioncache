@@ -4,7 +4,7 @@ description: "Make this session the lead that watches every project"
 
 # Start Leading the Portfolio
 
-> Claude Code only. The role needs a session title, cross-session messaging, a loop and a pid record, and none of those exist in Codex, OpenCode or VSCode. `/missioncache:brief` works everywhere.
+> Claude Code only. The role needs a session title, cross-session messaging, a loop and a pid record, and none of those exist in Codex, OpenCode, VSCode or Grok Build. `/missioncache:brief` works everywhere.
 
 
 Make this session the one that watches every project you work on in parallel. It runs a full brief now, and every other session that saves pushes its change notices here. It can also keep the picture live with a recurring delta brief, but that loop never starts on its own: after the first brief it asks how often you want it checked and for how long, and it runs only at the pace you pick, stopping after 7 hours unless you choose a different window. The role lasts until you run `/missioncache:unlead`.

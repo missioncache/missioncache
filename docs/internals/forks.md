@@ -6,7 +6,7 @@ This document covers MissionCache's forks: a way to run two or more projects tha
 
 It assumes you have read [`architecture.md`](../architecture.md) for the shared vocabulary (MissionCache file layout, the `tasks` table, `~/.claude/hooks/state/`, the MCP tools). If a term in this doc is not defined here, it is defined there.
 
-If you are just trying to *use* forks, the short version is: run `/missioncache:fork <parent> <child>`, the child gets its own task list, and shared knowledge goes in the parent's context file. The command ships to every client `missioncache-install` registers: `/missioncache:fork` in Claude Code, `$missioncache-fork` in Codex, and `/missioncache-fork` in OpenCode and VSCode (it is one of the `CANONICAL_COMMANDS` in `missioncache-install/missioncache_install/command_clients.py`). The rest of this doc is for deciding *whether* to fork, which is the harder question and the one this doc mostly exists to answer.
+If you are just trying to *use* forks, the short version is: run `/missioncache:fork <parent> <child>`, the child gets its own task list, and shared knowledge goes in the parent's context file. The command ships to every client `missioncache-install` registers: `/missioncache:fork` in Claude Code, `$missioncache-fork` in Codex, and `/missioncache-fork` in OpenCode, VSCode and Grok Build (it is one of the `CANONICAL_COMMANDS` in `missioncache-install/missioncache_install/command_clients.py`). The rest of this doc is for deciding *whether* to fork, which is the harder question and the one this doc mostly exists to answer.
 
 ## What a fork is
 

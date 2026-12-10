@@ -104,6 +104,12 @@ def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         tmp_path / ".codex" / "config.toml",
     )
     monkeypatch.setattr(
+        mcp_clients, "GROK_BUILD_MCP_PATH", tmp_path / ".cursor" / "mcp.json",
+    )
+    monkeypatch.setattr(
+        command_clients, "GROK_BUILD_SKILLS_DIR", tmp_path / ".cursor" / "skills",
+    )
+    monkeypatch.setattr(
         mcp_clients,
         "CODEX_CONFIG_TOML",
         tmp_path / ".codex" / "config.toml",

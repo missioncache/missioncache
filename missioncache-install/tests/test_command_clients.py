@@ -36,7 +36,7 @@ def _make_ctx(
 ) -> installers.InstallContext:
     """Minimal ctx for installers that read only `mode` (PyPI path).
 
-    Defaults to all three MCP tools marked as ready in this run, since most
+    Defaults to the first three MCP tools marked as ready in this run, since most
     tests exercise the post-MCP-success path. Tests that exercise the gate
     (parent failed / parent did not run) should pass `mcp_ready=()` or a
     narrower tuple.
@@ -1526,3 +1526,237 @@ def test_codex_update_removes_a_skill_for_a_dropped_command(
     assert not (skills / "missioncache-prompts").exists()
     assert (skills / "missioncache-load" / "SKILL.md").exists()
     assert (skills / "other-skill").exists()
+
+
+# ---------------------------------------------------------------------------
+# Grok Build: skills in ~/.cursor/skills
+# ---------------------------------------------------------------------------
+
+def _grok_ctx() -> installers.InstallContext:
+    return _make_ctx(mcp_ready=("grok_build",))
+
+
+def _grok_skill(name: str) -> Path:
+    return command_clients.GROK_BUILD_SKILLS_DIR / f"missioncache-{name}"
+
+
+def test_grok_build_skill_render_is_exact() -> None:
+    text = command_clients._render_grok_build_skill(
+        "load",
+        '---\ndescription: "Resume a project"\nargument-hint: "[x]"\n---\n\n'
+        "Call mcp__plugin_missioncache_pm__get_task.\n",
+    )
+    assert text == (
+        "---\n"
+        "name: missioncache-load\n"
+        "description: >-\n  Resume a project.\n"
+        "disable-model-invocation: true\n"
+        "metadata:\n  generated-by: missioncache-install\n"
+        "---\n\n"
+        "\n" + command_clients._NON_CLAUDE_NOTICE
+        + "Call missioncache__get_task.\n"
+    ), "Grok Build names MCP tools <server>__<tool>, and the frontmatter must be one valid block"
+
+
+def test_grok_build_install_writes_one_skill_per_command(
+    isolated_home: Path, fake_bundled_commands: Path,
+) -> None:
+    (isolated_home / ".cursor").mkdir()
+
+    command_clients.install_grok_build_commands(_grok_ctx())
+
+    root = command_clients.GROK_BUILD_SKILLS_DIR
+    expected = {f"missioncache-{n}" for n in command_clients.CANONICAL_COMMANDS}
+    assert {p.name for p in root.iterdir()} == expected
+    assert "name: missioncache-load" in (_grok_skill("load") / "SKILL.md").read_text()
+    assert set(state.load()["components"]["grok_build_commands"]["skills"]) == {
+        str(root / n) for n in expected
+    }
+    assert not (isolated_home / ".grok").exists(), "Only ~/.cursor/skills is written"
+
+
+def test_grok_build_install_writes_utf8(
+    isolated_home: Path, fake_bundled_commands: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Command sources carry Hebrew and arrows. A locale-encoded write fails on Windows."""
+    (isolated_home / ".cursor").mkdir()
+    (fake_bundled_commands / "fork.md").write_text(
+        '---\ndescription: "fork"\n---\n\nשלום ⤵\n', encoding="utf-8"
+    )
+    real_fdopen = command_clients.fs_utils.os.fdopen
+    seen: list[str | None] = []
+
+    def spy(fd: int, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("encoding"))
+        return real_fdopen(fd, mode, *args, **kwargs)
+
+    monkeypatch.setattr(command_clients.fs_utils.os, "fdopen", spy)
+
+    command_clients.install_grok_build_commands(_grok_ctx())
+
+    assert seen and set(seen) == {"utf-8"}
+    assert "שלום ⤵" in (_grok_skill("fork") / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_grok_build_install_skips_without_mcp(
+    isolated_home: Path, fake_bundled_commands: Path,
+) -> None:
+    (isolated_home / ".cursor").mkdir()
+
+    command_clients.install_grok_build_commands(_make_ctx(mcp_ready=()))
+
+    assert not command_clients.GROK_BUILD_SKILLS_DIR.exists()
+
+
+def test_grok_build_install_leaves_a_users_own_skill_alone(
+    isolated_home: Path, fake_bundled_commands: Path,
+) -> None:
+    mine = _grok_skill("load")
+    mine.mkdir(parents=True)
+    (mine / "SKILL.md").write_text("my own load skill")
+    linked_target = isolated_home / "elsewhere"
+    linked_target.mkdir()
+    # Even a target that looks like one of ours is never written through a link.
+    linked_text = "metadata:\n  generated-by: missioncache-install\nnot ours"
+    (linked_target / "SKILL.md").write_text(linked_text)
+    _grok_skill("save").symlink_to(linked_target, target_is_directory=True)
+
+    command_clients.install_grok_build_commands(_grok_ctx())
+
+    assert (mine / "SKILL.md").read_text() == "my own load skill"
+    assert (linked_target / "SKILL.md").read_text() == linked_text
+    recorded = state.load()["components"]["grok_build_commands"]["skills"]
+    assert str(mine) not in recorded and str(_grok_skill("save")) not in recorded
+    assert str(_grok_skill("new")) in recorded
+
+
+def test_grok_build_reinstall_recognises_its_own_skill_without_state(
+    isolated_home: Path, fake_bundled_commands: Path,
+) -> None:
+    """A lost state file must not turn our own skills into foreign ones."""
+    (isolated_home / ".cursor").mkdir()
+    command_clients.install_grok_build_commands(_grok_ctx())
+    state.remove_component("grok_build_commands")
+    (fake_bundled_commands / "load.md").write_text('---\ndescription: "v2"\n---\n\nv2\n')
+
+    command_clients.install_grok_build_commands(_grok_ctx())
+
+    assert "v2" in (_grok_skill("load") / "SKILL.md").read_text()
+
+
+def test_grok_build_write_failure_is_a_recorded_component_failure(
+    isolated_home: Path, fake_bundled_commands: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (isolated_home / ".cursor").mkdir()
+    calls = 0
+    real_write = command_clients.fs_utils.atomic_write_text
+
+    def fail_third(path: Path, text: str) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise PermissionError("denied")
+        real_write(path, text)
+
+    monkeypatch.setattr(command_clients.fs_utils, "atomic_write_text", fail_third)
+
+    with pytest.raises(command_clients.subprocess_utils.CommandFailed):
+        command_clients.install_grok_build_commands(_grok_ctx())
+
+    recorded = state.load()["components"]["grok_build_commands"]["skills"]
+    assert len(recorded) == 3, "Every folder touched before the failure stays ours to clean up"
+
+
+def test_grok_build_update_prunes_only_recorded_stale_skills(
+    isolated_home: Path, fake_bundled_commands: Path,
+) -> None:
+    (isolated_home / ".cursor").mkdir()
+    stale = _grok_skill("mode")
+    stale.mkdir(parents=True)
+    (stale / "SKILL.md").write_text("old")
+    upper = command_clients.GROK_BUILD_SKILLS_DIR / "MissionCache-Prompts"
+    upper.mkdir()
+    (upper / "SKILL.md").write_text("old")
+    unrecorded = _grok_skill("notes")
+    unrecorded.mkdir()
+    (unrecorded / "SKILL.md").write_text("mine")
+    state.record_component(
+        "grok_build_commands",
+        {"skills": [str(stale), str(command_clients.GROK_BUILD_SKILLS_DIR / "missioncache-prompts")]},
+    )
+    # The recorded name differs in case from the folder on disk, as macOS and
+    # Windows allow. Only meaningful on a case-blind file system.
+    case_blind = (command_clients.GROK_BUILD_SKILLS_DIR / "missioncache-prompts").exists()
+
+    command_clients.install_grok_build_commands(_grok_ctx())
+
+    assert not stale.exists()
+    assert (unrecorded / "SKILL.md").read_text() == "mine"
+    assert _grok_skill("load").is_dir()
+    if case_blind:
+        assert not upper.exists()
+
+
+def test_grok_build_uninstall_leaves_other_skills_and_user_files(
+    isolated_home: Path, fake_bundled_commands: Path,
+) -> None:
+    (isolated_home / ".cursor").mkdir()
+    root = command_clients.GROK_BUILD_SKILLS_DIR
+    mine = root / "my-skill"
+    mine.mkdir(parents=True)
+    (mine / "SKILL.md").write_text("mine")
+    command_clients.install_grok_build_commands(_grok_ctx())
+    (_grok_skill("load") / "notes.md").write_text("user notes")
+
+    command_clients.uninstall_grok_build_commands(_grok_ctx())
+
+    assert (mine / "SKILL.md").read_text() == "mine"
+    assert sorted(p.name for p in root.iterdir()) == ["missioncache-load", "my-skill"]
+    assert [p.name for p in _grok_skill("load").iterdir()] == ["notes.md"]
+    assert "grok_build_commands" not in state.load().get("components", {})
+
+
+def test_grok_build_uninstall_keeps_what_it_could_not_remove(
+    isolated_home: Path, fake_bundled_commands: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (isolated_home / ".cursor").mkdir()
+    command_clients.install_grok_build_commands(_grok_ctx())
+    stuck = str(_grok_skill("load"))
+    real_remove = command_clients._remove_skill_dir
+    monkeypatch.setattr(
+        command_clients, "_remove_skill_dir",
+        lambda p: False if str(p) == stuck else real_remove(p),
+    )
+
+    command_clients.uninstall_grok_build_commands(_grok_ctx())
+
+    assert state.load()["components"]["grok_build_commands"]["skills"] == [stuck]
+
+
+def test_grok_build_uninstall_ignores_paths_outside_its_folder(
+    isolated_home: Path,
+) -> None:
+    other = isolated_home / "other-tool" / "missioncache-load"
+    other.mkdir(parents=True)
+    (other / "SKILL.md").write_text("not ours")
+    (isolated_home / "SKILL.md").write_text("not ours either")
+    state.record_component("grok_build_commands", {"skills": [str(other), "."]})
+
+    command_clients.uninstall_grok_build_commands(_grok_ctx())
+
+    assert (other / "SKILL.md").read_text() == "not ours"
+    assert (isolated_home / "SKILL.md").read_text() == "not ours either"
+
+
+def test_skip_hint_names_a_flag_the_parser_accepts(
+    isolated_home: Path, fake_bundled_commands: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from missioncache_install.__main__ import build_parser
+
+    (isolated_home / ".cursor").mkdir()
+    command_clients.install_grok_build_commands(_make_ctx(mcp_ready=()))
+
+    out = capsys.readouterr()
+    text = " ".join((out.out + out.err).split())
+    assert "missioncache-install --grok-build`" in text
+    assert build_parser().parse_args(["--grok-build"]).grok_build is True

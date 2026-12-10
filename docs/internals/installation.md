@@ -84,17 +84,18 @@ uvx missioncache-install --local
 
 This is the workflow described in [`CONTRIBUTING.md`](../../CONTRIBUTING.md). End users do not need `--local`.
 
-### Other tools (Codex, OpenCode, VSCode)
+### Other tools (Codex, OpenCode, VSCode, Grok Build)
 
-The full installer detects Codex, OpenCode and VSCode Copilot Chat and asks per tool whether to register MissionCache there. Each registration installs the `mcp-missioncache` MCP server on your PATH (through `pipx` or `uv tool`) and the MissionCache commands:
+The full installer detects Codex, OpenCode, VSCode Copilot Chat and Grok Build (Cursor) and asks per tool whether to register MissionCache there. Each registration installs the `mcp-missioncache` MCP server on your PATH (through `pipx` or `uv tool`) and the MissionCache commands:
 
 - **Codex** gets native skills, invoked as `$missioncache-load`, `$missioncache-save`, and so on. They ship as a plugin marketplace under `~/.missioncache/codex-marketplace`. Restart Codex after installing.
 - **OpenCode** and **VSCode** get slash commands, invoked as `/missioncache-load`, `/missioncache-save`, and so on.
+- **Grok Build** gets the MCP server in `~/.cursor/mcp.json`, which its desktop and terminal apps both read. The commands are skills with `disable-model-invocation: true`, so they run only when typed as `/missioncache-load` and so on. They go to `~/.cursor/skills`: Grok Build kept Cursor's folder after the rename, the desktop app never reads `~/.grok/skills`, and the terminal app reads `~/.cursor` by default through the same compatibility switch that gives it `~/.cursor/mcp.json`. So one copy serves both apps and stays paired with the server. `~/.agents/skills` is not used, because OpenCode reads it too and would list every command twice. Tool names in the skills are `missioncache__<tool>`, the form Grok Build documents. A `missioncache-*` folder the installer did not make (no `generated-by: missioncache-install` line) is left alone, and so is a symlink. Grok Build is detected by a `~/.cursor` or `~/.grok` folder, or a `grok` binary on PATH. It gets no rules: Grok Build keeps user rules in its settings, not in a file.
 - **OpenCode** also gets the rules. OpenCode never reads `~/.claude/rules/`, so the installer writes `~/.missioncache/opencode/missioncache-rules.md` (the rules without the parts marked `claude-code-only`: cross-session messaging and the lead) and adds that path to the `instructions` list in `opencode.json`. A config with comments is not edited: the installer prints the entry to add instead. Uninstall removes only that entry.
 
 Every command except `/missioncache:lead` and `/missioncache:unlead` is installed for these tools. The lead role depends on Claude Code's session titles, cross-session messaging and pid records, so it stays Claude Code only. `/missioncache:brief` is installed everywhere.
 
-`uvx missioncache-install --update` refreshes these registrations too: it upgrades the `mcp-missioncache` server for Codex, OpenCode and VSCode and rewrites the commands from the current release.
+`uvx missioncache-install --update` refreshes these registrations too: it upgrades the `mcp-missioncache` server for Codex, OpenCode, VSCode and Grok Build and rewrites the commands from the current release.
 
 ### Editor extension
 
@@ -125,7 +126,7 @@ The install command is the same, `uvx missioncache-install`. What differs from m
 | Statusline | Written into `settings.json` as the absolute forward-slash path to the executable, quoted when it contains a space. Git Bash eats backslashes and word-splits on spaces, and the scripts directory is not guaranteed to be on the statusline's `PATH`. |
 | Slash-command bash blocks | Probe `python3` then `python` by actually executing them, not just resolving them: the Windows Store stub resolves on `PATH` but does not run. |
 | `--local` maintainer mode | Falls back from symlinks to copies when Windows refuses them without Developer Mode (WinError 1314). |
-| VSCode client | Not registered yet, macOS only. Codex and OpenCode register normally. |
+| VSCode client | Not registered yet, macOS only. Codex, OpenCode and Grok Build register normally. |
 | Cross-machine sharing | Importing a bundle onto Windows works, including Windows-shaped path rewriting. Exporting **from** Windows does not: the embedded-path scanner only recognizes `/`-rooted absolutes. |
 
 **Updating on Windows.** The dashboard and statusline run from the very directory the upgrade replaces, and Windows cannot delete a directory that holds a running executable. So `missioncache-install --update` first stops every process running from the dashboard's install directory (`taskkill` per pid) and re-checks. If any survive, the dashboard upgrade is refused rather than leaving a half-deleted install: stop them or reboot, then re-run `missioncache-install --update`.

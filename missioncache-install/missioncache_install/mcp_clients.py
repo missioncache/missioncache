@@ -1,6 +1,6 @@
 """Per-tool MCP server installers for non-Claude AI coding tools.
 
-Three tools are supported in Phase 11.1:
+Four tools are supported:
 
 - Codex (CLI: codex 0.125.0+) - registered via `codex mcp add missioncache -- mcp-missioncache`.
   Codex owns the TOML round-trip, so no third-party TOML library is needed.
@@ -10,6 +10,8 @@ Three tools are supported in Phase 11.1:
 - VSCode (Copilot Chat, macOS only for 11.1) - direct JSON merge into
   ~/Library/Application Support/Code/User/mcp.json. Linux/Windows paths
   are deferred to a later phase.
+- Grok Build (formerly Cursor) - direct JSON merge into ~/.cursor/mcp.json,
+  which its desktop and terminal apps both read.
 
 Claude Code uses the existing plugin manifest flow (see install_plugin in
 installers.py); this module is only for tools that consume the MissionCache MCP
@@ -46,6 +48,10 @@ VSCODE_USER_MCP_PATH = (
     Path.home() / "Library" / "Application Support" / "Code" / "User" / "mcp.json"
 )
 
+# Grok Build (formerly Cursor) reads this global file in both its desktop
+# app and its terminal app.
+GROK_BUILD_MCP_PATH = Path.home() / ".cursor" / "mcp.json"
+
 # VSCode + Insiders + VSCodium app bundles. `code` is rarely on PATH on macOS,
 # so detection is filesystem-based.
 VSCODE_APP_PATHS: tuple[Path, ...] = (
@@ -61,12 +67,12 @@ VSCODE_APP_PATHS: tuple[Path, ...] = (
 # ---------------------------------------------------------------------------
 
 # Set once the binary has been (re)installed in this process, so an --update
-# touching all three clients pays for one install rather than three. A run is
+# touching every client pays for one install rather than three. A run is
 # one process, so this needs no clearing.
 _MCP_BINARY_REFRESHED = False
 # Set when the refresh was left out because a program is running the server.
 _MCP_LEFT_BUSY = False
-_CLOSE_AND_UPDATE = "Close Codex, OpenCode and VS Code, then run: missioncache-install --update"
+_CLOSE_AND_UPDATE = "Close Codex, OpenCode, VS Code and Grok Build, then run: missioncache-install --update"
 
 
 def _ensure_mcp_missioncache_on_path(upgrade: bool = False) -> bool:
@@ -98,12 +104,12 @@ def _ensure_mcp_missioncache_on_path(upgrade: bool = False) -> bool:
     # circular at module-load time. _pipx_install handles pipx -> uv fallback.
     from . import installers
     if on_path:
-        ui.detail("Refreshing mcp-missioncache (the server Codex/OpenCode/VSCode run)")
+        ui.detail("Refreshing mcp-missioncache (the server Codex, OpenCode, VSCode and Grok Build run)")
     ui.detail("Installing mcp-missioncache (required for non-Claude MCP clients)")
     try:
         installers._pipx_install("mcp-missioncache")
     except installers.ToolBusy as e:
-        # The processes belong to Codex, OpenCode or VS Code, so they are not
+        # The processes belong to Codex, OpenCode, VS Code or Grok Build, so they are not
         # ours to stop. Their registration still works, on the old server.
         ui.warn(
             "mcp-missioncache was not updated: a program is running it right now - "
@@ -339,79 +345,15 @@ def install_opencode(ctx: "InstallContext") -> None:
         )
     _note_server_left_busy(ctx, "opencode")
 
-    desired = {"type": "local", "command": ["mcp-missioncache"]}
-    OPENCODE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        data, indent, used_jsonc = _load_json_object(OPENCODE_CONFIG_PATH)
-    except json.JSONDecodeError as e:
-        ctx.mcp_success["opencode"] = False
-        raise subprocess_utils.CommandFailed(
-            ["missioncache-install", "opencode"], 1, "",
-            f"Cannot parse {OPENCODE_CONFIG_PATH}: {e}. Fix the file and re-run.",
-        )
-
-    mcp = data.get("mcp") if isinstance(data.get("mcp"), dict) else None
-    existing = mcp.get("missioncache") if mcp is not None else None
-    if isinstance(existing, dict) and {**existing, **desired} == existing:
-        # Our owned keys are already set to the desired values; any extra keys
-        # the user added (e.g. "enabled": false) are theirs to keep.
-        ui.detail(f"MissionCache already configured in {OPENCODE_CONFIG_PATH}")
-    elif used_jsonc:
-        # File has comments or trailing commas. json.dumps would silently
-        # strip them; refuse to write and tell the user exactly what to add.
-        ctx.mcp_success["opencode"] = False
-        raise subprocess_utils.CommandFailed(
-            ["missioncache-install", "opencode"], 1, "",
-            f"{OPENCODE_CONFIG_PATH} contains comments or trailing commas. "
-            "Auto-merge would strip them. Add this entry manually under "
-            f'"mcp" and re-run with --update:\n  "missioncache": {json.dumps(desired)}',
-        )
-    else:
-        if mcp is None:
-            mcp = {}
-            data["mcp"] = mcp
-        # Merge our owned keys into any existing entry rather than replacing it,
-        # so a user's custom keys survive an --update re-run.
-        base = existing if isinstance(existing, dict) else {}
-        mcp["missioncache"] = {**base, **desired}
-        fs_utils.write_config_text(OPENCODE_CONFIG_PATH, json.dumps(data, indent=indent))
-
-    state.record_component("opencode", {"path": str(OPENCODE_CONFIG_PATH)})
-    _report_done(ctx, "opencode", f"OpenCode MCP integration installed ({OPENCODE_CONFIG_PATH})")
-    ctx.mcp_success["opencode"] = True
+    _merge_json_server(
+        ctx, "opencode", "OpenCode", OPENCODE_CONFIG_PATH, "mcp",
+        {"type": "local", "command": ["mcp-missioncache"]},
+    )
 
 
 def uninstall_opencode(ctx: "InstallContext") -> None:
     """Remove `mcp.missioncache` from OpenCode config. Preserves every other key."""
-    if not OPENCODE_CONFIG_PATH.exists():
-        ui.detail("OpenCode config not found - nothing to remove")
-        state.remove_component("opencode")
-        return
-    try:
-        data, indent, used_jsonc = _load_json_object(OPENCODE_CONFIG_PATH)
-    except json.JSONDecodeError as e:
-        ui.warn(f"Cannot parse {OPENCODE_CONFIG_PATH}: {e}. Skipping uninstall.")
-        state.remove_component("opencode")
-        return
-    mcp = data.get("mcp")
-    if not isinstance(mcp, dict) or "missioncache" not in mcp:
-        ui.detail("MissionCache not present in OpenCode config")
-        state.remove_component("opencode")
-        return
-    if used_jsonc:
-        # Same data-loss concern as install: writing back via json.dumps
-        # would strip the user's comments. Tell them what to remove instead.
-        ui.warn(
-            f"{OPENCODE_CONFIG_PATH} contains comments or trailing commas. "
-            'Auto-edit would strip them. Remove the "missioncache" entry under '
-            '"mcp" manually.'
-        )
-        state.remove_component("opencode")
-        return
-    mcp.pop("missioncache", None)
-    fs_utils.write_config_text(OPENCODE_CONFIG_PATH, json.dumps(data, indent=indent))
-    ui.detail(f"Removed MissionCache from {OPENCODE_CONFIG_PATH}")
-    state.remove_component("opencode")
+    _remove_json_server("opencode", "OpenCode", OPENCODE_CONFIG_PATH, "mcp")
 
 
 def _opencode_detected() -> bool:
@@ -451,82 +393,154 @@ def install_vscode(ctx: "InstallContext") -> None:
         )
     _note_server_left_busy(ctx, "vscode")
 
-    desired = {"type": "stdio", "command": "mcp-missioncache"}
-    VSCODE_USER_MCP_PATH.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        data, indent, used_jsonc = _load_json_object(VSCODE_USER_MCP_PATH)
-    except json.JSONDecodeError as e:
-        ctx.mcp_success["vscode"] = False
-        raise subprocess_utils.CommandFailed(
-            ["missioncache-install", "vscode"], 1, "",
-            f"Cannot parse {VSCODE_USER_MCP_PATH}: {e}. Fix the file and re-run.",
-        )
-
-    servers = data.get("servers") if isinstance(data.get("servers"), dict) else None
-    existing = servers.get("missioncache") if servers is not None else None
-    if isinstance(existing, dict) and {**existing, **desired} == existing:
-        # Our owned keys are already set to the desired values; any extra keys
-        # the user added (e.g. "env"/"envFile") are theirs to keep.
-        ui.detail(f"MissionCache already configured in {VSCODE_USER_MCP_PATH}")
-    elif used_jsonc:
-        # File has comments or trailing commas; refuse auto-merge to avoid
-        # silently stripping them. mcp.json is JSONC by VSCode convention.
-        ctx.mcp_success["vscode"] = False
-        raise subprocess_utils.CommandFailed(
-            ["missioncache-install", "vscode"], 1, "",
-            f"{VSCODE_USER_MCP_PATH} contains comments or trailing commas. "
-            "Auto-merge would strip them. Add this entry manually under "
-            f'"servers" and re-run with --update:\n  "missioncache": {json.dumps(desired)}',
-        )
-    else:
-        if servers is None:
-            servers = {}
-            data["servers"] = servers
-        # Merge our owned keys into any existing entry rather than replacing it,
-        # so a user's custom keys survive an --update re-run.
-        base = existing if isinstance(existing, dict) else {}
-        servers["missioncache"] = {**base, **desired}
-        fs_utils.write_config_text(VSCODE_USER_MCP_PATH, json.dumps(data, indent=indent))
-
-    state.record_component("vscode", {"path": str(VSCODE_USER_MCP_PATH)})
-    _report_done(ctx, "vscode", f"VSCode MCP integration installed ({VSCODE_USER_MCP_PATH})")
-    ctx.mcp_success["vscode"] = True
+    _merge_json_server(
+        ctx, "vscode", "VSCode", VSCODE_USER_MCP_PATH, "servers",
+        {"type": "stdio", "command": "mcp-missioncache"},
+    )
 
 
 def uninstall_vscode(ctx: "InstallContext") -> None:
     """Remove `servers.missioncache` from VSCode mcp.json. Preserves every other key."""
-    if not VSCODE_USER_MCP_PATH.exists():
-        ui.detail("VSCode mcp.json not found - nothing to remove")
-        state.remove_component("vscode")
-        return
-    try:
-        data, indent, used_jsonc = _load_json_object(VSCODE_USER_MCP_PATH)
-    except json.JSONDecodeError as e:
-        ui.warn(f"Cannot parse {VSCODE_USER_MCP_PATH}: {e}. Skipping uninstall.")
-        state.remove_component("vscode")
-        return
-    servers = data.get("servers")
-    if not isinstance(servers, dict) or "missioncache" not in servers:
-        ui.detail("MissionCache not present in VSCode mcp.json")
-        state.remove_component("vscode")
-        return
-    if used_jsonc:
-        ui.warn(
-            f"{VSCODE_USER_MCP_PATH} contains comments or trailing commas. "
-            'Auto-edit would strip them. Remove the "missioncache" entry under '
-            '"servers" manually.'
-        )
-        state.remove_component("vscode")
-        return
-    servers.pop("missioncache", None)
-    fs_utils.write_config_text(VSCODE_USER_MCP_PATH, json.dumps(data, indent=indent))
-    ui.detail(f"Removed MissionCache from {VSCODE_USER_MCP_PATH}")
-    state.remove_component("vscode")
+    _remove_json_server("vscode", "VSCode", VSCODE_USER_MCP_PATH, "servers")
 
 
 def _vscode_detected() -> bool:
     """True when any known macOS VSCode/VSCodium app bundle exists."""
     return any(p.exists() for p in VSCODE_APP_PATHS)
+
+
+# ---------------------------------------------------------------------------
+# Grok Build (formerly Cursor): idempotent JSON merge into ~/.cursor/mcp.json
+# ---------------------------------------------------------------------------
+
+def install_grok_build(ctx: "InstallContext") -> None:
+    """Register MissionCache in Grok Build's global ~/.cursor/mcp.json.
+
+    The desktop app and the terminal app both read this file, so one entry
+    serves both.
+    """
+    ui.step("14", "Grok Build MCP integration")
+    if not _grok_build_detected():
+        ui.warn(
+            "Grok Build not found - skipping. "
+            "Install Grok Build, then run: missioncache-install --grok-build"
+        )
+        ctx.mcp_success["grok_build"] = False
+        return
+    if not _ensure_mcp_missioncache_on_path(upgrade=ctx.updating):
+        ctx.mcp_success["grok_build"] = False
+        raise subprocess_utils.CommandFailed(
+            ["missioncache-install", "grok_build"], 1, "",
+            "mcp-missioncache prereq failed - Grok Build registration impossible",
+        )
+    _note_server_left_busy(ctx, "grok_build")
+    _merge_json_server(
+        ctx, "grok_build", "Grok Build", GROK_BUILD_MCP_PATH, "mcpServers",
+        {"type": "stdio", "command": "mcp-missioncache"},
+    )
+
+
+def uninstall_grok_build(ctx: "InstallContext") -> None:
+    """Remove `mcpServers.missioncache` from ~/.cursor/mcp.json. Preserves every other key."""
+    _remove_json_server("grok_build", "Grok Build", GROK_BUILD_MCP_PATH, "mcpServers")
+
+
+def _grok_build_detected() -> bool:
+    """True when the Grok Build desktop or terminal app has been set up here.
+
+    Both apps create their home folder on first run, and that works the same
+    on every OS, unlike app bundle paths.
+    """
+    return (
+        GROK_BUILD_MCP_PATH.parent.is_dir()
+        or (Path.home() / ".grok").is_dir()
+        or shutil.which("grok") is not None
+    )
+
+
+# ---------------------------------------------------------------------------
+# Shared JSON merge for clients that list servers in a JSON object
+# ---------------------------------------------------------------------------
+
+def _merge_json_server(
+    ctx: "InstallContext",
+    tool: str,
+    label: str,
+    path: Path,
+    section: str,
+    desired: dict[str, Any],
+) -> None:
+    """Set `<section>.missioncache` in the JSON config at `path`.
+
+    Only our keys are written. Other servers, other top-level keys and any
+    keys the user added to our entry stay. A file with comments or trailing
+    commas is never rewritten, since json.dumps would strip them: the run
+    fails with the entry to add by hand.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        data, indent, used_jsonc = _load_json_object(path)
+    except json.JSONDecodeError as e:
+        ctx.mcp_success[tool] = False
+        raise subprocess_utils.CommandFailed(
+            ["missioncache-install", tool], 1, "",
+            f"Cannot parse {path}: {e}. Fix the file and re-run.",
+        )
+
+    servers = data.get(section) if isinstance(data.get(section), dict) else None
+    existing = servers.get("missioncache") if servers is not None else None
+    if isinstance(existing, dict) and {**existing, **desired} == existing:
+        ui.detail(f"MissionCache already configured in {path}")
+    elif used_jsonc:
+        ctx.mcp_success[tool] = False
+        raise subprocess_utils.CommandFailed(
+            ["missioncache-install", tool], 1, "",
+            f"{path} contains comments or trailing commas. "
+            "Auto-merge would strip them. Add this entry manually under "
+            f'"{section}" and re-run with --update:\n  "missioncache": {json.dumps(desired)}',
+        )
+    else:
+        if servers is None:
+            servers = {}
+            data[section] = servers
+        base = existing if isinstance(existing, dict) else {}
+        servers["missioncache"] = {**base, **desired}
+        fs_utils.write_config_text(path, json.dumps(data, indent=indent))
+
+    state.record_component(tool, {"path": str(path)})
+    _report_done(ctx, tool, f"{label} MCP integration installed ({path})")
+    ctx.mcp_success[tool] = True
+
+
+def _remove_json_server(tool: str, label: str, path: Path, section: str) -> None:
+    """Remove `<section>.missioncache` from `path`. Every other key stays."""
+    if not path.exists():
+        ui.detail(f"{label} config not found - nothing to remove")
+        state.remove_component(tool)
+        return
+    try:
+        data, indent, used_jsonc = _load_json_object(path)
+    except json.JSONDecodeError as e:
+        ui.warn(f"Cannot parse {path}: {e}. Skipping uninstall.")
+        state.remove_component(tool)
+        return
+    servers = data.get(section)
+    if not isinstance(servers, dict) or "missioncache" not in servers:
+        ui.detail(f"MissionCache not present in {path}")
+        state.remove_component(tool)
+        return
+    if used_jsonc:
+        ui.warn(
+            f"{path} contains comments or trailing commas. "
+            'Auto-edit would strip them. Remove the "missioncache" entry under '
+            f'"{section}" manually.'
+        )
+        state.remove_component(tool)
+        return
+    servers.pop("missioncache", None)
+    fs_utils.write_config_text(path, json.dumps(data, indent=indent))
+    ui.detail(f"Removed MissionCache from {path}")
+    state.remove_component(tool)
 
 
 # ---------------------------------------------------------------------------

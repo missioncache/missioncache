@@ -149,6 +149,7 @@ def test_missioncache_db_flag_naming() -> None:
     ("--codex", "codex"),
     ("--opencode", "opencode"),
     ("--vscode", "vscode"),
+    ("--grok-build", "grok_build"),
 ])
 def test_mcp_tool_opt_in_flags(flag: str, dest: str) -> None:
     """--codex / --opencode / --vscode each select the matching component."""
@@ -161,6 +162,7 @@ def test_mcp_tool_opt_in_flags(flag: str, dest: str) -> None:
     ("--no-codex", "no_codex"),
     ("--no-opencode", "no_opencode"),
     ("--no-vscode", "no_vscode"),
+    ("--no-grok-build", "no_grok_build"),
 ])
 def test_mcp_tool_opt_out_flags(flag: str, dest: str) -> None:
     """--no-codex etc. land in the exclusion set when combined with --all."""
@@ -174,6 +176,7 @@ def test_mcp_tool_opt_out_flags(flag: str, dest: str) -> None:
     ("--codex-commands", "codex_commands"),
     ("--opencode-commands", "opencode_commands"),
     ("--vscode-commands", "vscode_commands"),
+    ("--grok-build-commands", "grok_build_commands"),
 ])
 def test_slash_command_opt_in_flags(flag: str, dest: str) -> None:
     """--codex-commands etc. select only the slash command companion (without MCP)."""
@@ -186,6 +189,7 @@ def test_slash_command_opt_in_flags(flag: str, dest: str) -> None:
     ("--no-codex-commands", "no_codex_commands"),
     ("--no-opencode-commands", "no_opencode_commands"),
     ("--no-vscode-commands", "no_vscode_commands"),
+    ("--no-grok-build-commands", "no_grok_build_commands"),
 ])
 def test_slash_command_opt_out_flags(flag: str, dest: str) -> None:
     """--no-<tool>-commands keeps the MCP server but skips slash commands."""

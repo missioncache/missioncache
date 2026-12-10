@@ -68,6 +68,8 @@ _COMPONENT_LABELS: dict[str, str] = {
     "opencode_commands": "OpenCode slash commands",
     "vscode": "VSCode MCP",
     "vscode_commands": "VSCode slash commands",
+    "grok_build": "Grok Build MCP",
+    "grok_build_commands": "Grok Build slash commands",
     "iterm_panels": "iTerm2 panels",
     "wt_panels": "Windows Terminal panels",
 }

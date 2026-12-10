@@ -24,7 +24,7 @@ MissionCache gives every AI coding project a memory that survives compaction: th
 
 When you run several sessions at once, one of them can be the **lead**. It hears from all the others, so you watch one window instead of five.
 
-It works in Claude Code, Codex, OpenCode and VSCode. Claude Code also gets time tracking, a local dashboard and a rich statusline. It runs on your machine and needs [`uv`](https://docs.astral.sh/uv/), so it does not work in claude.ai chat.
+It works in Claude Code, Codex, OpenCode, VSCode and Grok Build (Cursor). Claude Code also gets time tracking, a local dashboard and a rich statusline. It runs on your machine and needs [`uv`](https://docs.astral.sh/uv/), so it does not work in claude.ai chat.
 
 ## Contents
 
@@ -58,7 +58,7 @@ Claude Code already keeps its own memory: notes about you and your codebase, sav
 | Holds | Facts about you and the codebase | A project's plan, tasks, decisions and next step |
 | Tied to | The directory you started in | The project, in whatever repo it runs |
 | Loaded | Its index, into every session there | When you run `/missioncache:load` |
-| Tools | Claude Code | Claude Code, Codex, OpenCode, VSCode |
+| Tools | Claude Code | Claude Code, Codex, OpenCode, VSCode, Grok Build |
 | Other sessions | Not told about a change | Told when the project changes |
 
 Use both. A preference goes in auto memory, and where this project stands goes in MissionCache.
@@ -73,8 +73,9 @@ The installer detects the AI tools you have and asks, per tool, whether to regis
 | Codex CLI | yes | `$missioncache-load`, `$missioncache-save`, ... (native skills) | no |
 | OpenCode | yes | `/missioncache-load`, `/missioncache-save`, ... | no |
 | VSCode (Copilot Chat) | yes | `/missioncache-load`, `/missioncache-save`, ... (macOS) | no |
+| Grok Build (Cursor) | yes | `/missioncache-load`, `/missioncache-save`, ... (skills) | no |
 
-Every command except the two lead commands ships to all four tools. The lead needs Claude Code's session titles and cross-session messaging. How each tool is registered, and how to skip the commands for one of them, is in [docs/installation.md](docs/installation.md#other-tools-codex-opencode-vscode).
+Every command except `lead`, `unlead` and `relay` ships to all five tools. Those need Claude Code's session titles and cross-session messaging. How each tool is registered, and how to skip the commands for one of them, is in [docs/installation.md](docs/installation.md#other-tools-codex-opencode-vscode-grok-build).
 
 ## Install
 
@@ -129,9 +130,9 @@ uvx missioncache-install --update        # full install
 
 Plugin-only: `/plugin update missioncache@missioncache` in Claude Code, then restart the session. Details, including the `uvx` cache trap, in [docs/installation.md](docs/installation.md#upgrading).
 
-### Other tools (Codex, OpenCode, VSCode)
+### Other tools (Codex, OpenCode, VSCode, Grok Build)
 
-The full installer also registers missioncache in any non-Claude tool it detects. See [Supported tools](#supported-tools) above for the per-tool registration mechanics. The MCP server and commands are the same files missioncache ships to Claude. Only the invocation token differs: `/missioncache:load` in Claude Code, `$missioncache-load` in Codex, `/missioncache-load` in OpenCode and VSCode.
+The full installer also registers missioncache in any non-Claude tool it detects. See [Supported tools](#supported-tools) above for the per-tool registration mechanics. The MCP server and commands are the same files missioncache ships to Claude. Only the invocation token differs: `/missioncache:load` in Claude Code, `$missioncache-load` in Codex, `/missioncache-load` in OpenCode, VSCode and Grok Build.
 
 ## Your First Project
 
@@ -235,7 +236,7 @@ MissionCache's load-bearing piece is the `mcp-missioncache` MCP server. Around i
 
 <!-- DIAGRAM: plugin + MCP server + db + dashboard + statusline component graph -->
 
-The MCP server plus `missioncache-db` is the minimum viable install (and the only piece needed for Codex / OpenCode / VSCode). Everything else is opt-in, and each component can be used on its own if you only need that piece. `missioncache-db` is a pip-installable package you can depend on from your own scripts.
+The MCP server plus `missioncache-db` is the minimum viable install (and the only piece needed for Codex / OpenCode / VSCode / Grok Build). Everything else is opt-in, and each component can be used on its own if you only need that piece. `missioncache-db` is a pip-installable package you can depend on from your own scripts.
 
 ### Data storage
 

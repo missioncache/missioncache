@@ -1,20 +1,20 @@
 """Per-tool slash command installers for non-Claude AI coding tools.
 
 Ships MissionCache's canonical slash commands (load, save, new, done, fork,
-rename, brief) into Codex, OpenCode, and VSCode Copilot Chat alongside the
+rename, brief) into Codex, OpenCode, VSCode Copilot Chat and Grok Build alongside the
 existing Claude plugin. The MCP server is registered by mcp_clients.py; this
 module handles only the slash command surface.
 
 Seven transformations apply to every non-Claude variant. All but the filename
 prefix are applied by `_render_for_non_claude`:
 
-1. Filename gets a `missioncache-` prefix (missioncache-load.md etc.). All three tools have
+1. Filename gets a `missioncache-` prefix (missioncache-load.md etc.). All four tools have
    flat slash command namespaces, so the prefix avoids clashes with other
    plugins' /go, /save, etc.
 2. The Claude-specific `argument-hint:` frontmatter line is stripped.
 3. The MCP tool prefix `mcp__plugin_missioncache_pm__` is rewritten to `mcp__missioncache__`.
    Claude registers MissionCache as a plugin (tools surface as plugin_missioncache_pm__*);
-   the other three tools register MissionCache as a top-level MCP server (tools
+   the other four tools register MissionCache as a top-level MCP server (tools
    surface as missioncache__*).
 4. Cross-references between commands are rewritten from `/missioncache:<name>` to
    `/missioncache-<name>` so that "Run /missioncache:save my-project" prose in command
@@ -40,6 +40,8 @@ Per-tool destination summary:
 | Codex    | ~/.missioncache/codex-marketplace/plugins/missioncache/skills/    | codex plugin marketplace add +      |
 |          | missioncache-<name>/SKILL.md (plus marketplace.json + plugin.json) | [plugins."missioncache@missioncache"] stanza in |
 |          |                                                     | ~/.codex/config.toml                |
+| Grok     | ~/.cursor/skills/missioncache-<name>/SKILL.md (desktop and         | filesystem only (folder = skill)    |
+| Build    | terminal apps)                                      |                                     |
 
 Source of truth: MissionCache's repo `commands/*.md`. PyPI mode reads from the
 bundled package (built into the wheel via force-include of ../commands).
@@ -55,7 +57,7 @@ import shutil
 import sys
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from . import fs_utils, mcp_clients, state, subprocess_utils, ui
 from .mcp_clients import _load_json_object
@@ -93,6 +95,16 @@ VSCODE_USER_SETTINGS_PATH = (
 # rules reach no OpenCode session.
 OPENCODE_RULES_PATH = Path.home() / ".missioncache" / "opencode" / "missioncache-rules.md"
 CODEX_MARKETPLACE_DIR = Path.home() / ".missioncache" / "codex-marketplace"
+# Grok Build kept Cursor's folder after the rename: its desktop app reads user
+# skills from ~/.cursor/skills (and ~/.agents/skills), never ~/.grok/skills.
+# Its terminal app reads ~/.cursor too by default, through the same
+# compatibility switch that gives it ~/.cursor/mcp.json, so one copy here
+# serves both apps and stays paired with the server. ~/.agents/skills is left
+# alone: OpenCode reads it too and would list every command twice.
+GROK_BUILD_SKILLS_DIR = Path.home() / ".cursor" / "skills"
+# Frontmatter line that marks a skill folder as written by this installer, so
+# one the user made under the same name is never overwritten or deleted.
+_GROK_BUILD_SKILL_MARKER = "  generated-by: missioncache-install"
 CODEX_CONFIG_TOML = Path.home() / ".codex" / "config.toml"
 
 # Codex plugin manifest version. Independent of missioncache-install's version - the
@@ -220,16 +232,17 @@ def _mcp_ready_for(tool: str, ctx: "InstallContext") -> bool:
         # a green checkmark (and exit 0) for commands whose MCP server never
         # registered.
         raise subprocess_utils.CommandFailed(
-            ["missioncache-install", f"{tool}-commands"], 1, "",
+            ["missioncache-install", f"{tool.replace('_', '-')}-commands"], 1, "",
             f"{tool} MCP registration failed earlier in this run - the "
             "slash commands would have no MCP server to call. Fix the "
             "underlying issue and re-run with --update.",
         )
     # Parent did not run in this session (user's flag choice, e.g.
     # `--codex-commands --no-codex`): a legitimate skip, not a failure.
+    flag = tool.replace("_", "-")
     ui.warn(
-        f"Skipping {tool} slash commands - {tool} MCP server was not "
-        f"registered in this run. Run `missioncache-install --{tool}` first "
+        f"Skipping {flag} slash commands - {flag} MCP server was not "
+        f"registered in this run. Run `missioncache-install --{flag}` first "
         "(idempotent; detects pre-existing manual registrations) so "
         "the commands have an MCP server to call."
     )
@@ -270,31 +283,53 @@ def _write_command_files(
     emit honest "partial install" messaging instead of a misleading success.
     """
     written: list[str] = []
-    for name in CANONICAL_COMMANDS:
-        try:
-            content = _read_canonical_command(name, ctx)
-        except FileNotFoundError as e:
-            ui.warn(str(e))
-            continue
+    for name, content in _read_canonical_commands(ctx).items():
         out_path = dest_dir / f"missioncache-{name}{suffix}"
         out_path.write_text(_render_for_non_claude(content), encoding="utf-8")
         written.append(str(out_path))
-    _prune_stale_command_files(component, dest_dir, suffix)
+    _prune_stale_command_files(component, (dest_dir,), suffix)
     return written
 
 
-def _prune_stale_command_files(component: str, dest_dir: Path, suffix: str) -> None:
-    """Delete the files a previous install of `component` wrote for commands
-    that are no longer in CANONICAL_COMMANDS.
+def _read_canonical_commands(ctx: "InstallContext") -> dict[str, str]:
+    """Every canonical command's source by name. A missing source is warned
+    about and left out, so callers can report a partial install."""
+    sources: dict[str, str] = {}
+    for name in CANONICAL_COMMANDS:
+        try:
+            sources[name] = _read_canonical_command(name, ctx)
+        except FileNotFoundError as e:
+            ui.warn(str(e))
+    return sources
 
-    Only a recorded file that sits in `dest_dir` and carries our
-    `missioncache-<name><suffix>` name is touched, so a hand-edited or stale
-    state file cannot point the delete anywhere else. The comparison is by
-    command name, never by this run's writes: a command whose source failed
-    to read this time keeps its installed file. Names compare case-blind,
-    since macOS and Windows file systems do.
+
+def _unlink_command_file(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as e:
+        ui.warn(f"Could not remove the old command file {path}: {e}")
+
+
+def _prune_stale_command_files(
+    component: str,
+    dest_dirs: tuple[Path, ...],
+    suffix: str,
+    *,
+    key: str = "files",
+    remove: Callable[[Path], object] = _unlink_command_file,
+) -> None:
+    """Delete what a previous install of `component` wrote for commands that
+    are no longer in CANONICAL_COMMANDS.
+
+    Only a recorded path (under `key` in the component's state) that sits in
+    one of `dest_dirs` and carries our `missioncache-<name><suffix>` name is
+    touched, so a hand-edited or stale state file cannot point the delete
+    anywhere else. The comparison is by command name, never by this run's
+    writes: a command whose source failed to read this time keeps its
+    installed file. Names compare case-blind, since macOS and Windows file
+    systems do.
     """
-    recorded = state.load().get("components", {}).get(component, {}).get("files", [])
+    recorded = state.load().get("components", {}).get(component, {}).get(key, [])
     if not isinstance(recorded, list):
         return
     current = {f"missioncache-{name}{suffix}".lower() for name in CANONICAL_COMMANDS}
@@ -304,16 +339,13 @@ def _prune_stale_command_files(component: str, dest_dir: Path, suffix: str) -> N
         path = Path(entry)
         name = path.name.lower()
         if (
-            path.parent != dest_dir
+            path.parent not in dest_dirs
             or not name.startswith("missioncache-")
             or not name.endswith(suffix.lower())
             or name in current
         ):
             continue
-        try:
-            path.unlink(missing_ok=True)
-        except OSError as e:
-            ui.warn(f"Could not remove the old command file {path}: {e}")
+        remove(path)
 
 
 def _emit_command_install_outcome(
@@ -694,19 +726,7 @@ def uninstall_vscode_commands(ctx: "InstallContext") -> None:
                 "chat.promptFilesLocations entry not removed - delete manually."
             )
 
-    if VSCODE_PROMPTS_DIR.exists():
-        try:
-            VSCODE_PROMPTS_DIR.rmdir()
-        except OSError as e:
-            # Only "directory not empty" is acceptable here - user added their
-            # own prompts and we leave the dir alone. Other errnos (EACCES,
-            # EBUSY, EPERM) are real failures the user needs to see.
-            if e.errno == errno.ENOTEMPTY:
-                ui.detail(
-                    f"{VSCODE_PROMPTS_DIR} not removed (still contains user files)"
-                )
-            else:
-                ui.warn(f"Could not remove {VSCODE_PROMPTS_DIR}: {e}")
+    _rmdir_if_empty(VSCODE_PROMPTS_DIR)
 
     ui.detail(f"Removed {removed} VSCode prompt file(s)")
     state.remove_component("vscode_commands")
@@ -866,12 +886,7 @@ def _build_codex_marketplace(ctx: "InstallContext") -> int:
             shutil.rmtree(stale)
 
     written = 0
-    for name in CANONICAL_COMMANDS:
-        try:
-            content = _read_canonical_command(name, ctx)
-        except FileNotFoundError as e:
-            ui.warn(str(e))
-            continue
+    for name, content in _read_canonical_commands(ctx).items():
         skill_dir = skills_dir / f"missioncache-{name}"
         skill_dir.mkdir(parents=True, exist_ok=True)
         (skill_dir / "SKILL.md").write_text(
@@ -891,17 +906,23 @@ _COMMAND_DESCRIPTION_RE = re.compile(
 _FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 
 
-def _render_codex_skill(name: str, content: str) -> str:
-    """Render one canonical command as a Codex native skill document.
-
-    The skill body is the non-Claude render of the command with the source
-    frontmatter stripped; the skill's own frontmatter carries the name Codex
-    invokes it by ($missioncache-<name>) and a description that keeps the
-    command's one-liner as the trigger text.
-    """
+def _skill_description_and_body(name: str, content: str) -> tuple[str, str]:
+    """The command's one-line description, and its non-Claude render with the
+    source frontmatter stripped, for a skill to wrap in its own frontmatter."""
     match = _COMMAND_DESCRIPTION_RE.search(content)
     description = match.group(1).strip() if match else f"MissionCache {name} workflow"
     body = _FRONTMATTER_RE.sub("", _render_for_non_claude(content), count=1)
+    return description, body
+
+
+def _render_codex_skill(name: str, content: str) -> str:
+    """Render one canonical command as a Codex native skill document.
+
+    The skill's frontmatter carries the name Codex invokes it by
+    ($missioncache-<name>) and a description that keeps the command's
+    one-liner as the trigger text.
+    """
+    description, body = _skill_description_and_body(name, content)
     frontmatter = (
         "---\n"
         f"name: missioncache-{name}\n"
@@ -911,6 +932,30 @@ def _render_codex_skill(name: str, content: str) -> str:
         "---\n\n"
     )
     return frontmatter + body
+
+
+def _render_grok_build_skill(name: str, content: str) -> str:
+    """Render one canonical command as a Grok Build skill.
+
+    `disable-model-invocation` keeps it a slash command (/missioncache-<name>)
+    that runs only when the user types it, like the command it comes from.
+    Tool names lose the `mcp__` prefix: Grok Build names MCP tools
+    `<server>__<tool>`.
+    """
+    description, body = _skill_description_and_body(name, content)
+    frontmatter = (
+        "---\n"
+        f"name: missioncache-{name}\n"
+        f"description: >-\n  {description}.\n"
+        "disable-model-invocation: true\n"
+        "metadata:\n"
+        f"{_GROK_BUILD_SKILL_MARKER}\n"
+        "---\n\n"
+    )
+    return frontmatter + _GROK_BUILD_TOOL_PREFIX_RE.sub("missioncache__", body)
+
+
+_GROK_BUILD_TOOL_PREFIX_RE = re.compile(r"\bmcp__missioncache__")
 
 
 def _register_codex_marketplace() -> bool:
@@ -1078,3 +1123,147 @@ def _strip_codex_plugin_stanza(text: str) -> str:
             continue
         out.append(line)
     return "".join(out)
+
+
+# ---------------------------------------------------------------------------
+# Grok Build: skills in ~/.cursor/skills
+# ---------------------------------------------------------------------------
+
+def install_grok_build_commands(ctx: "InstallContext") -> None:
+    """Install MissionCache's commands as /missioncache-<name> skills in Grok Build."""
+    ui.step("15", "Grok Build slash commands")
+    if not mcp_clients._grok_build_detected():
+        ui.warn(
+            "Grok Build not found - skipping. "
+            "Install Grok Build, then run: missioncache-install --grok-build"
+        )
+        return
+    if not _mcp_ready_for("grok_build", ctx):
+        return
+    skills = {
+        name: _render_grok_build_skill(name, content)
+        for name, content in _read_canonical_commands(ctx).items()
+    }
+    if not skills:
+        raise subprocess_utils.CommandFailed(
+            ["missioncache-install", "grok-build-commands"], 1, "",
+            "No MissionCache command sources were found, so no skill was written.",
+        )
+    previous = _recorded_grok_build_skills()
+    written: list[str] = []
+    try:
+        for name, text in skills.items():
+            skill_dir = GROK_BUILD_SKILLS_DIR / f"missioncache-{name}"
+            if not _is_our_skill_dir(skill_dir, previous):
+                ui.warn(
+                    f"{skill_dir} was not made by MissionCache, so it was left alone. "
+                    "Move it away, then run: missioncache-install --update"
+                )
+                continue
+            skill_dir.mkdir(parents=True, exist_ok=True)
+            # Recorded before the write, so a failed write is still ours to clean up.
+            written.append(str(skill_dir))
+            fs_utils.atomic_write_text(skill_dir / "SKILL.md", text)
+    except OSError as e:
+        _record_grok_build_skills(previous, written)
+        raise subprocess_utils.CommandFailed(
+            ["missioncache-install", "grok-build-commands"], 1, "",
+            f"Could not write the Grok Build skills in {GROK_BUILD_SKILLS_DIR}: {e}",
+        ) from e
+    _prune_stale_command_files(
+        "grok_build_commands", (GROK_BUILD_SKILLS_DIR,), "",
+        key="skills", remove=_remove_skill_dir,
+    )
+    _record_grok_build_skills(previous, written)
+    _emit_command_install_outcome(
+        tool="Grok Build",
+        invocation_prefix="/missioncache-",
+        written=[Path(p).name for p in written],
+    )
+
+
+def _recorded_grok_build_skills() -> list[str]:
+    """The skill folders state says we wrote, keeping only paths that are
+    ours by location and name, so a hand-edited state file cannot point a
+    write or a delete anywhere else."""
+    info = state.load().get("components", {}).get("grok_build_commands", {})
+    recorded = info.get("skills", []) if isinstance(info, dict) else []
+    if not isinstance(recorded, list):
+        return []
+    return [
+        entry for entry in recorded
+        if isinstance(entry, str)
+        and Path(entry).parent == GROK_BUILD_SKILLS_DIR
+        and Path(entry).name.startswith("missioncache-")
+    ]
+
+
+def _record_grok_build_skills(previous: list[str], written: list[str]) -> None:
+    """Record this run's skills plus every earlier one still on disk: one
+    whose source failed to read or whose removal failed stays ours."""
+    kept = {p for p in previous if Path(p).is_dir()}
+    state.record_component("grok_build_commands", {"skills": sorted(kept | set(written))})
+
+
+def _is_our_skill_dir(skill_dir: Path, recorded: list[str]) -> bool:
+    """True when the folder is free, or one this installer wrote. A symlink
+    never is: writing through it would change a file somewhere else."""
+    if skill_dir.is_symlink():
+        return False
+    if not skill_dir.exists() or str(skill_dir) in recorded:
+        return True
+    try:
+        return _GROK_BUILD_SKILL_MARKER in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def _remove_skill_dir(path: Path) -> bool:
+    """Delete our SKILL.md and its folder. A folder the user added files to
+    keeps them. True when the skill is gone."""
+    if path.is_symlink():
+        ui.warn(f"{path} is a link, not a MissionCache skill, so it was left alone")
+        return False
+    try:
+        (path / "SKILL.md").unlink(missing_ok=True)
+    except OSError as e:
+        ui.warn(f"Could not remove {path}: {e}")
+        return False
+    return _rmdir_if_empty(path)
+
+
+def _rmdir_if_empty(path: Path) -> bool:
+    """Remove a folder we created. One the user added files to stays, and
+    says so. False only on a real failure (permissions, a busy folder)."""
+    try:
+        path.rmdir()
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        # Only "directory not empty" is acceptable here. Other errnos
+        # (EACCES, EBUSY, EPERM) are real failures the user needs to see.
+        if e.errno == errno.ENOTEMPTY:
+            ui.detail(f"{path} not removed (still contains user files)")
+        else:
+            ui.warn(f"Could not remove {path}: {e}")
+            return False
+    return True
+
+
+def uninstall_grok_build_commands(ctx: "InstallContext") -> None:
+    """Remove only the skills this installer wrote. Other skills are left alone.
+
+    A skill that could not be removed stays recorded, so the next uninstall
+    tries it again instead of refusing a component it thinks is gone.
+    """
+    recorded = _recorded_grok_build_skills()
+    left = [p for p in recorded if Path(p).exists() and not _remove_skill_dir(Path(p))]
+    if left:
+        state.record_component("grok_build_commands", {"skills": left})
+        ui.warn(
+            f"Removed {len(recorded) - len(left)} of {len(recorded)} Grok Build skills. "
+            f"{len(left)} could not be removed, see above, then run the uninstall again."
+        )
+        return
+    ui.detail(f"Removed {len(recorded)} Grok Build skill(s)")
+    state.remove_component("grok_build_commands")

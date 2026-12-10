@@ -1216,3 +1216,97 @@ def test_install_codex_raises_when_mcp_add_fails(
         mcp_clients.install_codex(ctx)
 
     assert ctx.mcp_success["codex"] is False
+
+
+# ---------------------------------------------------------------------------
+# Grok Build: install_grok_build
+# ---------------------------------------------------------------------------
+
+def test_install_grok_build_keeps_other_servers_and_user_keys(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (isolated_home / ".cursor").mkdir()
+    _set_mcp_missioncache_path_ok(monkeypatch)
+    mcp_clients.GROK_BUILD_MCP_PATH.write_text(json.dumps({
+        "mcpServers": {
+            "github": {"command": "mcp-github"},
+            "missioncache": {"command": "old", "env": {"A": "1"}},
+        },
+        "other": True,
+    }))
+    ctx = _make_ctx()
+
+    mcp_clients.install_grok_build(ctx)
+
+    data = json.loads(mcp_clients.GROK_BUILD_MCP_PATH.read_text())
+    assert data["mcpServers"]["github"] == {"command": "mcp-github"}
+    assert data["mcpServers"]["missioncache"] == {
+        "type": "stdio", "command": "mcp-missioncache", "env": {"A": "1"},
+    }
+    assert data["other"] is True
+    assert ctx.mcp_success["grok_build"] is True
+    assert state.load()["components"]["grok_build"]["path"] == str(mcp_clients.GROK_BUILD_MCP_PATH)
+
+
+def test_install_grok_build_skips_when_absent(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mcp_clients.shutil, "which", lambda _name: None)
+    ctx = _make_ctx()
+
+    mcp_clients.install_grok_build(ctx)
+
+    assert not mcp_clients.GROK_BUILD_MCP_PATH.exists()
+    assert ctx.mcp_success["grok_build"] is False
+
+
+def test_install_grok_build_refuses_a_commented_file(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_mcp_missioncache_path_ok(monkeypatch)
+    mcp_clients.GROK_BUILD_MCP_PATH.parent.mkdir(parents=True)
+    original = '{\n  // mine\n  "mcpServers": {},\n}\n'
+    mcp_clients.GROK_BUILD_MCP_PATH.write_text(original)
+
+    with pytest.raises(mcp_clients.subprocess_utils.CommandFailed) as exc:
+        mcp_clients.install_grok_build(_make_ctx())
+
+    assert mcp_clients.GROK_BUILD_MCP_PATH.read_text() == original
+    assert '"mcpServers"' in exc.value.stderr
+
+
+def test_uninstall_grok_build_removes_only_missioncache(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (isolated_home / ".cursor").mkdir()
+    _set_mcp_missioncache_path_ok(monkeypatch)
+    mcp_clients.GROK_BUILD_MCP_PATH.write_text(
+        json.dumps({"mcpServers": {"github": {"command": "mcp-github"}}})
+    )
+    mcp_clients.install_grok_build(_make_ctx())
+    installed = json.loads(mcp_clients.GROK_BUILD_MCP_PATH.read_text())
+    assert "missioncache" in installed["mcpServers"]
+
+    mcp_clients.uninstall_grok_build(_make_ctx())
+
+    data = json.loads(mcp_clients.GROK_BUILD_MCP_PATH.read_text())
+    assert data == {"mcpServers": {"github": {"command": "mcp-github"}}}
+    assert "grok_build" not in state.load().get("components", {})
+
+
+def test_grok_build_detected_by_the_terminal_app_alone(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mcp_clients.shutil, "which", lambda _name: None)
+    assert mcp_clients._grok_build_detected() is False
+    (isolated_home / ".grok").mkdir()
+    assert mcp_clients._grok_build_detected() is True
+
+
+def test_grok_build_detected_by_its_binary_alone(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        mcp_clients.shutil, "which", lambda name: "/usr/local/bin/grok" if name == "grok" else None
+    )
+    assert mcp_clients._grok_build_detected() is True

@@ -31,7 +31,7 @@ uvx missioncache-install --all --yes --no-statusline  # everything but the statu
 | Flag | What it does |
 |---|---|
 | `--all` | Install every part without the wizard. |
-| `--plugin`, `--dashboard`, `--statusline`, `--rules`, `--user-commands`, `--missioncache-db`, `--codex`, `--opencode`, `--vscode` | Install only the parts you name. |
+| `--plugin`, `--dashboard`, `--statusline`, `--rules`, `--user-commands`, `--missioncache-db`, `--codex`, `--opencode`, `--vscode`, `--grok-build` | Install only the parts you name. |
 | `--no-<part>` | Leave a part out. Works only together with `--all` or with named parts. |
 | `--iterm-panels` | Add the [iTerm2 panels](terminal-panels.md) (macOS). Not part of `--all`. |
 | `--wt-panels` | Add the [Windows Terminal panels](terminal-panels.md) (Windows). Not part of `--all`. |
@@ -62,19 +62,20 @@ To add the dashboard and the statusline later:
 uvx missioncache-install --dashboard --statusline --yes
 ```
 
-## Other tools (Codex, OpenCode, VSCode)
+## Other tools (Codex, OpenCode, VSCode, Grok Build)
 
-The full installer finds Codex, OpenCode and VSCode Copilot Chat and asks, per tool, whether to add the MCP server and the MissionCache commands there.
+The full installer finds Codex, OpenCode, VSCode Copilot Chat and Grok Build (Cursor) and asks, per tool, whether to add the MCP server and the MissionCache commands there.
 
 | Tool | How you run a command | Note |
 |---|---|---|
 | Codex | `$missioncache-<name>`, for example `$missioncache-load` | Restart Codex after installing. |
 | OpenCode | `/missioncache-<name>`, for example `/missioncache-save` | Also gets the MissionCache rules, listed in `instructions` in `opencode.json`. |
 | VSCode | `/missioncache-<name>` | macOS only for now. |
+| Grok Build (Cursor) | `/missioncache-<name>` | Works in the desktop app and the terminal app. If the commands do not show, restart Grok Build. Uninstall with `--uninstall grok-build`. |
 
-Every command is there except `lead`. The lead role works in Claude Code only.
+Every command is there except `lead`, `unlead` and `relay`. They work in Claude Code only.
 
-Without the wizard, use `--codex`, `--opencode` or `--vscode`. Add `--no-codex-commands` (or the OpenCode or VSCode version) to skip the commands.
+Without the wizard, use `--codex`, `--opencode`, `--vscode` or `--grok-build`. Add `--no-codex-commands` (or the version for another tool) to skip the commands.
 
 ## Editor extension
 
@@ -90,7 +91,7 @@ Install MissionCache where Claude Code runs. If you use the Windows app, install
 - If a hook times out once on a new machine, run `uv python install` and try again.
 - The dashboard starts at login as a Task Scheduler task. Its log is `~/.claude/logs/missioncache-dashboard-windows.log`.
 - The optional Windows Terminal panels start at login the same way. Their log is `~/.missioncache/wt/run.log`.
-- VSCode is not added on Windows. Codex and OpenCode are.
+- VSCode is not added on Windows. Codex, OpenCode and Grok Build are.
 - You can import a shared project on Windows, but you cannot export one from Windows.
 - If `--update` says the dashboard files are in use, close the processes it names (or reboot) and run `--update` again.
 
@@ -104,7 +105,7 @@ Install MissionCache where Claude Code runs. If you use the Windows app, install
 uvx --refresh missioncache-install --update
 ```
 
-This updates the parts you installed, including the Codex, OpenCode and VSCode commands. `--refresh` stops `uvx` from running an old copy of the installer. Restart Claude Code afterwards.
+This updates the parts you installed, including the Codex, OpenCode, VSCode and Grok Build commands. `--refresh` stops `uvx` from running an old copy of the installer. Restart Claude Code afterwards.
 
 If the installer once installed `missioncache-auto`, the update removes it. For autonomous runs, use Claude Code's `/loop` or `/goal`.
 

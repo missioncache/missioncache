@@ -5,8 +5,8 @@ to accept the common case), but any component can be declined without affecting
 the others. The statusline installer does its own second-level confirmation
 before overwriting an existing settings.json entry.
 
-The non-Claude MCP integrations (Codex, OpenCode, VSCode) are gated by tool
-detection - if the tool's CLI / app bundle is not present, the wizard skips
+The non-Claude MCP integrations (Codex, OpenCode, VSCode, Grok Build) are gated by tool
+detection - if the tool's CLI, app bundle or home folder is not present, the wizard skips
 the prompt silently. Users can still force-install via explicit `--codex`
 etc. flags after installing the tool.
 
@@ -69,6 +69,12 @@ _COMPONENT_DESCRIPTIONS: dict[str, tuple[str, str]] = {
         "install /missioncache-load, /missioncache-save, ... as user-level prompt files "
         "(macOS only).",
     ),
+    "grok_build": (
+        "Grok Build (MCP server + slash commands)",
+        "Register MissionCache's MCP server in ~/.cursor/mcp.json and install "
+        "/missioncache-load, /missioncache-save, ... as skills for the desktop and "
+        "terminal apps.",
+    ),
     "iterm_panels": (
         "iTerm2 panels",
         "Recent Sessions and Saved Tabs in iTerm2's Toolbelt, plus shortcuts to move "
@@ -93,6 +99,7 @@ COMMAND_IMPLIES: dict[str, str] = {
     "codex": "codex_commands",
     "opencode": "opencode_commands",
     "vscode": "vscode_commands",
+    "grok_build": "grok_build_commands",
 }
 _IMPLIED_CHILDREN: frozenset[str] = frozenset(COMMAND_IMPLIES.values())
 
@@ -104,6 +111,7 @@ _TOOL_DETECTORS = {
     "codex": lambda: shutil.which("codex") is not None,
     "opencode": mcp_clients._opencode_detected,
     "vscode": lambda: sys.platform == "darwin" and mcp_clients._vscode_detected(),
+    "grok_build": mcp_clients._grok_build_detected,
     "iterm_panels": iterm_panels.detected,
     "wt_panels": wt_panels.detected,
 }
@@ -157,7 +165,7 @@ def _select_components() -> list[str]:
 
     Slash command companion components (codex_commands, opencode_commands,
     vscode_commands) are NOT prompted independently; saying yes to the parent
-    integration (codex / opencode / vscode) installs both MCP and commands.
+    integration (codex / opencode / vscode / grok_build) installs both MCP and commands.
     The CLI offers `--no-codex-commands` etc. for granular opt-out.
     """
     print()

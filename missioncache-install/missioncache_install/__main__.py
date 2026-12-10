@@ -95,6 +95,8 @@ def build_parser() -> argparse.ArgumentParser:
         ("--opencode-commands", "opencode_commands"),
         ("--vscode", "vscode"),
         ("--vscode-commands", "vscode_commands"),
+        ("--grok-build", "grok_build"),
+        ("--grok-build-commands", "grok_build_commands"),
     ):
         opt_in.add_argument(flag, dest=dest, action="store_true")
     opt_in.add_argument(
@@ -110,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
         "component opt-out",
         "Exclude specific components from --all (e.g. `--all --no-statusline`). "
         "`--no-codex-commands` keeps the Codex MCP server but skips the slash "
-        "command plugin (same for opencode / vscode).",
+        "command plugin (same for opencode / vscode / grok-build).",
     )
     for flag, dest in (
         ("--no-plugin", "no_plugin"),
@@ -125,6 +127,8 @@ def build_parser() -> argparse.ArgumentParser:
         ("--no-opencode-commands", "no_opencode_commands"),
         ("--no-vscode", "no_vscode"),
         ("--no-vscode-commands", "no_vscode_commands"),
+        ("--no-grok-build", "no_grok_build"),
+        ("--no-grok-build-commands", "no_grok_build_commands"),
     ):
         opt_out.add_argument(flag, dest=dest, action="store_true")
     # missioncache-auto was removed. Its flags still parse, so a saved script
@@ -184,7 +188,7 @@ def _expand_implies(selected: list[str], excluded: set[str]) -> list[str]:
     `--codex` (or any `--all` that includes codex) implicitly turns on
     `codex_commands` so that opting in to the Codex integration delivers the
     full parity experience by default. Use `--no-codex-commands` to install
-    MCP without slash commands. Same pattern for opencode and vscode.
+    MCP without slash commands. Same pattern for opencode, vscode and grok-build.
 
     No-op if the child is already in `selected` (e.g. user passed both
     `--codex` and `--codex-commands`) or explicitly excluded.
