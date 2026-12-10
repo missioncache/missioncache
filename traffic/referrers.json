@@ -1282,5 +1282,17 @@
       "referrer": "pypi.org",
       "uniques": 1
     }
+  ],
+  "2026-12-10": [
+    {
+      "count": 1,
+      "referrer": "Bing",
+      "uniques": 1
+    },
+    {
+      "count": 1,
+      "referrer": "pypi.org",
+      "uniques": 1
+    }
   ]
 }
