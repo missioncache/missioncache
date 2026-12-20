@@ -62,17 +62,17 @@ _BARE_LOAD = "/missioncache:load"
 
 # The lead commands have the same timing problem: `lead set` / `lead stop` run
 # after this hook, so the role change would only show on the next prompt.
-_LEAD_COMMAND_RE = re.compile(r"^/missioncache:(lead|unlead)$")
+_LEAD_COMMAND_RE = re.compile(r"^/missioncache:(start-leading|stop-leading)$")
 
 
 def lead_from_prompt(prompt: str) -> bool | None:
-    """True for ``/missioncache:lead`` in ``prompt``, False for ``/missioncache:unlead``, else None.
+    """True for ``/missioncache:start-leading`` in ``prompt``, False for ``/missioncache:stop-leading``, else None.
 
     Taken on trust: if the command then fails to record the role, the next
     prompt reads the database again and gives the title back.
     """
     match = _LEAD_COMMAND_RE.match(prompt.strip())
-    return None if match is None else match.group(1) == "lead"
+    return None if match is None else match.group(1) == "start-leading"
 
 
 def project_from_prompt(

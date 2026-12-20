@@ -129,7 +129,7 @@ list.addEventListener("keydown", e => {
 });
 function meta(r) {
   if (r.lead === "live") return "lead · live · " + esc(r.status);
-  if (r.lead === "off") return "not receiving updates · run /missioncache:lead";
+  if (r.lead === "off") return "not receiving updates · run /missioncache:start-leading";
   return esc(r.status || "shell") + " · " + esc((r.path || "").split(/[\\/]/).pop());  // also a Windows path
 }
 async function refresh() {

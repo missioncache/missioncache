@@ -75,14 +75,14 @@ Each item is independent. Suggested order.
 
 1. **Project scope field.** A `scope` on the project (`work` / `personal`, free text allowed) in the DB, settable by CLI and MCP. Routing filters read it instead of the lead's memory. Events carry it.
 2. **Notice tiers.** The lead interrupts the user only for: a meeting starting in 10 minutes, a blocker on a project with a near due date, an item only the user can clear. Everything else goes into one digest (hourly, or on demand). The page is where the rest lives.
-3. **Meeting reminders.** At `/missioncache:lead`, schedule one-shot wakeups 10 minutes before each remaining meeting from the agenda, instead of hoping a tick falls in the window. Offer it once, like the loop.
+3. **Meeting reminders.** At `/missioncache:start-leading`, schedule one-shot wakeups 10 minutes before each remaining meeting from the agenda, instead of hoping a tick falls in the window. Offer it once, like the loop.
 4. **Meeting prep by attendee.** For each reminder, join the agenda event's attendees (when the calendar source provides them) or the title against waiting-on `who` values across all projects, and list what each person owes. Needs item 5.
 5. **Per-person view.** `GET /api/lead/people`: waiting-on rows grouped by `who` across projects, with oldest age. A third block on the Lead page.
 6. **Pending drafts.** A `draft_pending` event kind, written when a session saves a draft for the user to send, cleared by a `draft_sent` event. Feeds "Waiting on you". Needs a small rule for sessions on when to write it.
 7. **Overlap hints.** When a new `waiting_added` or `recent_change` shares a ticket key or a `who` plus a strong term with an open row in another project, the lead tells the user and may send that project's session an information-only line. Peers act on nothing in it.
 8. **Escalation ladder for stale waits.** 7 days: offer a reminder draft. 14 days: add it to the next meeting prep with that person's manager, when known. 30 days: offer to close it. Weekly list on the page.
 9. **Planned vs reactive.** Tag each event as tied to a planned item (the project has a due date or a ticket label) or reactive. Show the split per day and week. Local only.
-10. **Day close and morning open.** On `/missioncache:unlead` or on request: ask live sessions to save, then write a day summary from the event log. On `/missioncache:lead` in the morning: the first brief includes "since you left" from events.
+10. **Day close and morning open.** On `/missioncache:stop-leading` or on request: ask live sessions to save, then write a day summary from the event log. On `/missioncache:start-leading` in the morning: the first brief includes "since you left" from events.
 
 ## Small fixes found on the way
 

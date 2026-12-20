@@ -5,7 +5,7 @@ argument-hint: "<project> <instruction>"
 
 # Relay an Instruction
 
-> Claude Code only, from the lead session (`/missioncache:lead`).
+> Claude Code only, from the lead session (`/missioncache:start-leading`).
 
 Send one instruction to the live session of a project. Nothing runs on arrival: the session there shows the instruction in a dialog, and it runs only when you pick **Run** in that session. **Drop** discards it. Either way the lead's feed shows what happened.
 

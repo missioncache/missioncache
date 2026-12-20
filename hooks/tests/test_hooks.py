@@ -3577,7 +3577,7 @@ class TestMirrorDrift:
 
 
 class TestLeadSessionTitle:
-    """Spec: a lead session (/missioncache:lead) bound to a project keeps that
+    """Spec: a lead session (/missioncache:start-leading) bound to a project keeps that
     project's title, and that title is the address `lead_session` hands out.
     Only a lead with no project takes the reserved `missioncache-lead`, which
     like a project title is emitted once and stays silent in the steady state."""
@@ -3638,7 +3638,7 @@ class TestLeadSessionTitle:
         db_path = self._redirect(monkeypatch, tmp_path)
         self._bind(db_path, "sid-lead", "some-project")
         out = self._run(
-            monkeypatch, capsys, {"session_id": "sid-lead", "prompt": "/missioncache:lead"}
+            monkeypatch, capsys, {"session_id": "sid-lead", "prompt": "/missioncache:start-leading"}
         )
         assert out["hookSpecificOutput"]["sessionTitle"] == "some-project"
         missioncache_db.set_lead_session("sid-lead")
@@ -3670,7 +3670,7 @@ class TestLeadSessionTitle:
         self, tmp_path, monkeypatch, capsys
     ):
         """Upgrade path: a lead titled `missioncache-lead` by an older version
-        takes its project title on the next prompt, without /unlead, and the
+        takes its project title on the next prompt, without /missioncache:stop-leading, and the
         row follows so the address stays right."""
         import missioncache_db  # type: ignore[import-not-found]
 
@@ -3751,11 +3751,11 @@ class TestLeadSessionTitle:
 
         self._redirect(monkeypatch, tmp_path)
         out = self._run(
-            monkeypatch, capsys, {"session_id": "sid-lead", "prompt": "/missioncache:lead"}
+            monkeypatch, capsys, {"session_id": "sid-lead", "prompt": "/missioncache:start-leading"}
         )
         assert out["hookSpecificOutput"]["sessionTitle"] == missioncache_db.LEAD_SESSION_TITLE
 
-    def test_unlead_gives_the_title_back_in_the_same_prompt(
+    def test_stop_leading_gives_the_title_back_in_the_same_prompt(
         self, tmp_path, monkeypatch, capsys
     ):
         import missioncache_db  # type: ignore[import-not-found]
@@ -3764,9 +3764,9 @@ class TestLeadSessionTitle:
         missioncache_db.set_lead_session("sid-lead")
         assert self._run(monkeypatch, capsys, {"session_id": "sid-lead"}) is not None
 
-        # The row is still there: unlead clears it only after this hook.
+        # The row is still there: stop-leading clears it only after this hook.
         out = self._run(
-            monkeypatch, capsys, {"session_id": "sid-lead", "prompt": "/missioncache:unlead"}
+            monkeypatch, capsys, {"session_id": "sid-lead", "prompt": "/missioncache:stop-leading"}
         )
         assert out["hookSpecificOutput"]["sessionTitle"] == "session-sid-le"
 
@@ -3779,7 +3779,7 @@ class TestLeadSessionTitle:
         import missioncache_db  # type: ignore[import-not-found]
 
         self._redirect(monkeypatch, tmp_path)
-        self._run(monkeypatch, capsys, {"session_id": "sid-x", "prompt": "/missioncache:lead"})
+        self._run(monkeypatch, capsys, {"session_id": "sid-x", "prompt": "/missioncache:start-leading"})
         out = self._run(monkeypatch, capsys, {"session_id": "sid-x", "prompt": "hello"})
         assert out["hookSpecificOutput"]["sessionTitle"] != missioncache_db.LEAD_SESSION_TITLE
 
@@ -3790,9 +3790,15 @@ class TestLeadSessionTitle:
         out = self._run(
             monkeypatch,
             capsys,
-            {"session_id": "sid-x", "prompt": "what does /missioncache:lead do?"},
+            {"session_id": "sid-x", "prompt": "what does /missioncache:start-leading do?"},
         )
         assert out is None
+
+    def test_the_old_command_name_no_longer_makes_the_lead(self, tmp_path, monkeypatch, capsys):
+        """`/missioncache:lead` was renamed to `/missioncache:start-leading`."""
+        self._redirect(monkeypatch, tmp_path)
+        out = self._run(monkeypatch, capsys, {"session_id": "sid-x", "prompt": "/missioncache:lead"})
+        assert out is None, out
 
     def test_a_demoted_lead_that_is_bound_falls_back_to_its_project(
         self, tmp_path, monkeypatch, capsys

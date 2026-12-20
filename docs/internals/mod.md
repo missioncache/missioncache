@@ -62,7 +62,7 @@ The receiving mod takes a delivery that carries the line only from another sessi
 `hooks/mod/missioncache.tsx` is listed under `modules` in `hooks/hooks.json`, beside the Python hooks. It has four jobs.
 
 - **The reporter**, in every session. `turn.start` writes `working` with the prompt, a permission prompt or an `AskUserQuestion` writes `needs_you`, the next tool call clears it, a tool that runs past 5 seconds writes `now`, and `turn.complete` writes `idle` with context, cost, turns today and the start of the answer. Between a turn's start and end, a write goes out only when the state or its reason changed. Subagent turns are skipped, and so are the mod's own MCP calls, which raise `tool.call` under their `mcp__plugin_missioncache_pm__*` names.
-- **The band**, in the lead session only. `/missioncache:lead` starts it, `/missioncache:unlead` stops it, and `session.start` starts it again after a resume when `get_lead_board` says this session is the lead. It polls every 5 seconds with the previous watermark, and every twelfth poll without one. `/missioncache:lead` returns before the model has run `lead set`, so the band waits up to two minutes for the role and closes only when another session takes it.
+- **The band**, in the lead session only. `/missioncache:start-leading` starts it, `/missioncache:stop-leading` stops it, and `session.start` starts it again after a resume when `get_lead_board` says this session is the lead. It polls every 5 seconds with the previous watermark, and every twelfth poll without one. `/missioncache:start-leading` returns before the model has run `lead set`, so the band waits up to two minutes for the role and closes only when another session takes it.
 
 - **Relays**, in every session: `/missioncache:relay` sends, and `session.receive` takes an incoming relay and asks the person. See [Relays](#relays).
 - **The title**, in every session. A MissionCache tool that binds a session answers with `bound_session_id`, and with `session_title` when that session does not carry its title yet. The mod keeps the answer of the last bind of its own session in the turn and, when the turn ends, runs `/rename <title>` through `$.command.run`, then reports the title with `report_session_status(applied_title=...)` so peers find the session under the name it shows. A title that is not a plain project name is ignored, and so are a bind of another session and another server's tool. The call is made off the `turn.complete` hook, because the engine refuses a command run that a turn waits on.
@@ -98,7 +98,7 @@ Measured on Claude Code 2.1.302 in iTerm2 3.7, fullscreen TUI, 230 by 53 cells, 
 
 **Events**
 
-- `command.run` sees plugin commands with the namespace and without the slash: `missioncache:lead`, `missioncache:unlead`.
+- `command.run` sees plugin commands with the namespace and without the slash: `missioncache:start-leading`, `missioncache:stop-leading`.
 - `classic.PermissionRequest` fires in a mod, and a `tool.call` hook's `await next(e)` returns after the person answers.
 - `turn.complete` carries `answer` and `durationMs`. `$.session.usage()` gives `context.percent`.
 - `$.ui.ask` works from a command handler and from inside a `tool.call` hook mid-turn. The tool waits for the answer.

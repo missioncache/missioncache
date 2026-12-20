@@ -5,7 +5,7 @@ argument-hint: "<the update, or where to read it>"
 
 # Broadcast an Update
 
-> Claude Code only, from the lead session (`/missioncache:lead`). It needs `ListAgents` and `SendMessage`.
+> Claude Code only, from the lead session (`/missioncache:start-leading`). It needs `ListAgents` and `SendMessage`.
 
 Pass an update on to the live sessions it concerns: a decision, an outage, a renewed key, news one session found that others need. Each gets it as a message that asks for nothing. MissionCache stores it too, so a session that is closed now reads it later with `/missioncache:catchup`.
 
@@ -15,7 +15,7 @@ Pass an update on to the live sessions it concerns: a decision, an outage, a ren
 
 ### Step 1: Check This Is the Lead
 
-`mcp__plugin_missioncache_pm__get_lead_board()`. When its `lead.is_me` is false, say that only the lead session broadcasts (`/missioncache:lead`) and stop, before anything is sent.
+`mcp__plugin_missioncache_pm__get_lead_board()`. When its `lead.is_me` is false, say that only the lead session broadcasts (`/missioncache:start-leading`) and stop, before anything is sent.
 
 ### Step 2: Read the Source
 

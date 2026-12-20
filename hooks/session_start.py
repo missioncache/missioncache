@@ -759,7 +759,7 @@ def main():
                     print(
                         "\n## Lead session\n\n"
                         "This session is the designated MissionCache lead "
-                        "(`/missioncache:lead`). A delta-brief loop may have "
+                        "(`/missioncache:start-leading`). A delta-brief loop may have "
                         "survived: Claude Code restores unexpired scheduled "
                         "tasks on resume. Check `CronList` for a "
                         "`/missioncache:brief --delta` task first. If one is "
@@ -768,7 +768,7 @@ def main():
                         "active and offer to restart the loop, asking again how "
                         "often to check and for how long. Do not schedule it, "
                         "do not assume the previous pace or window, and do not "
-                        "run a brief unasked. `/missioncache:unlead` ends the "
+                        "run a brief unasked. `/missioncache:stop-leading` ends the "
                         "role.\n"
                     )
             except Exception:

@@ -7904,7 +7904,7 @@
             if (!picks || !picks.items || !picks.items.length) {
                 return b.lead && b.lead.session_id
                     ? '<div class="lb-empty">The lead writes today\'s picks at its next full brief.</div>'
-                    : '<div class="lb-empty">Run /missioncache:lead in Claude Code to get daily picks.</div>';
+                    : '<div class="lb-empty">Run /missioncache:start-leading in Claude Code to get daily picks.</div>';
             }
             const stale = !picks.is_today;
             return `<div class="lb-picks${stale ? ' stale' : ''}">` + picks.items.map((x, i) => `<div class="lb-pick">
@@ -7987,7 +7987,7 @@
             const quiet = b.quiet || [];
             const lead = b.lead || {};
             const leadText = lead.live ? `● lead on since ${escapeHtml(ldHHMM(lead.since))}`
-                : lead.session_id ? '○ lead session not running' : '○ no lead · run /missioncache:lead';
+                : lead.session_id ? '○ lead session not running' : '○ no lead · run /missioncache:start-leading';
             const date = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
             const sessions = ldNum(b.counts.sessions);
             const needs = `<div class="lb-sect"><h2>Waiting on you</h2><span class="n">${b.needs_you.length}</span></div>${ldNeeds(b.needs_you)}`;

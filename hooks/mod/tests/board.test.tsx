@@ -22,7 +22,7 @@ const board = (projects: unknown[], extra: Record<string, unknown> = {}) => ({
 })
 const text = (value: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], isError: false })
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 225 }
-const LEAD = { command: 'missioncache:lead', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 230 } } as const
+const LEAD = { command: 'missioncache:start-leading', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 230 } } as const
 
 // What the engine would answer beneath the mod: an empty band, and quiet
 // logs and toasts.

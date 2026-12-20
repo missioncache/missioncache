@@ -4,9 +4,9 @@ description: "Stop being the lead and end its update loop"
 
 # Stop Leading the Portfolio
 
-> Claude Code only, like `/missioncache:lead`.
+> Claude Code only, like `/missioncache:start-leading`.
 
-End the lead role that `/missioncache:lead` gave a session. Working sessions stop sending it change notices. A lead with a project keeps its project title. A lead with no project gives up the `missioncache-lead` title right away and takes a `session-<id>` name.
+End the lead role that `/missioncache:start-leading` gave a session. Working sessions stop sending it change notices. A lead with a project keeps its project title. A lead with no project gives up the `missioncache-lead` title right away and takes a `session-<id>` name.
 
 ## Workflow
 

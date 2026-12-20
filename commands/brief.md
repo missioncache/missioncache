@@ -5,7 +5,10 @@ argument-hint: "[--all] [--ask] [--delta] [--until <ISO>] [--lang he|en]"
 
 # Brief the Portfolio
 
-One report across every project worked on in parallel: what is on fire, what is stuck with other people, which projects have a live session, what the calendar holds, and a suggested order for the day. Read-only, and it works from any session. `/missioncache:lead` is the role that keeps it live.
+One report across every project worked on in parallel: what is on fire, what is stuck with other people, which projects have a live session, what the calendar holds, and a suggested order for the day. Read-only, and it works from any session.
+<!-- claude-code-only -->
+The lead role (`/missioncache:start-leading`) keeps it live.
+<!-- /claude-code-only -->
 
 ## Goal
 

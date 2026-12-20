@@ -13,7 +13,7 @@ const POLL_MS = 5_000
 // watermark cannot see it go. One poll a minute rebuilds regardless.
 const FULL_EVERY = 12
 const SLOW_TOOL_MS = 5_000
-// /missioncache:lead's command.run returns before the model has run the skill's
+// /missioncache:start-leading's command.run returns before the model has run the skill's
 // `lead set`, so the first polls can still say another session leads. The band
 // waits this many polls for the role before it gives up.
 const CONFIRM_POLLS = 24
@@ -226,13 +226,13 @@ export const register: Register = on => {
     return r
   })
 
-  on('command.run', { command: 'missioncache:lead' }, async ($, e, next) => {
+  on('command.run', { command: 'missioncache:start-leading' }, async ($, e, next) => {
     const r = await next(e)
     start($)
     return r
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'missioncache:unlead' }, async ($, e, next) => {
+  on('command.run', { command: 'missioncache:stop-leading' }, async ($, e, next) => {
     const r = await next(e)
     stop($)
     return r
