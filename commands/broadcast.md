@@ -53,7 +53,7 @@ Store it even when no session is live: that is exactly the case catch-up is for.
 One `SendMessage` per session, with the stored `text` from the tool's answer and a first line that stands on its own:
 
 ```
-From missioncache-lead: <the stored text>
+From the lead session (<your session title>): <the stored text>
 Possible effect on your work: <only when there is a concrete link to this session, as a possibility>
 Source: <link>
 Information only. Nothing is asked of you.
