@@ -8,12 +8,16 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-20.2
+
 - `/missioncache:lead` and `/missioncache:unlead` are now `/missioncache:start-leading` and `/missioncache:stop-leading`, so they no longer look like `/missioncache:load`. (plugin, missioncache-install, missioncache-dashboard)
 - In Claude Code, `/missioncache:load` says how many lead broadcasts this project has not seen, and that `/missioncache:catchup` shows them. (mcp-missioncache, plugin)
 - A broadcast names the lead session by its title, not `missioncache-lead`. (plugin)
 - In Codex the commands are now `$missioncache:load`, `$missioncache:save` and so on, the names Codex shows. Update to pick them up. (missioncache-install)
 - The Codex install no longer reports success when another marketplace named `missioncache` is already added. (missioncache-install)
 - A Codex uninstall no longer warns when the marketplace is already gone. (missioncache-install)
+
+Published package versions: missioncache-db 1.0.45, mcp-missioncache 1.0.55, missioncache-dashboard 1.0.39, missioncache-install 1.0.38. Claude Code plugin 1.0.59.
 
 ## 2026-12-20.1
 
