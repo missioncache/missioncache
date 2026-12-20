@@ -133,3 +133,59 @@ def test_record_relay_logs_the_outcome_on_the_sessions_project(isolated_orbit, m
     assert tools_pm.record_relay(outcome="failed", text="print the date") == {"success": True}
     rows = events.list_events(db, project="api-gateway", kinds=["relayed"])
     assert [(r["what"], r["source_session"]) for r in rows] == [("relay failed: print the date", SID)]
+
+
+
+def _stored_broadcasts():
+    with db_module.get_db().connection() as conn:
+        return [r[0] for r in conn.execute("SELECT topic FROM lead_broadcasts")]
+
+
+def test_only_the_lead_records_a_broadcast(isolated_orbit, monkeypatch):
+    _make_lead(monkeypatch, OTHER)
+    assert tools_pm.record_broadcast(topic="t", text="news") == {
+        "success": False, "reason": "only the lead session records broadcasts"}
+    assert _stored_broadcasts() == []
+
+
+def test_no_lead_means_no_broadcast(isolated_orbit, monkeypatch):
+    db_module.get_db()
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SID)
+    assert tools_pm.record_broadcast(topic="t", text="news")["success"] is False
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    assert tools_pm.record_broadcast(topic="t", text="news")["error"] is True
+    assert _stored_broadcasts() == []
+
+
+def test_the_lead_records_a_broadcast_with_every_field(isolated_orbit, monkeypatch):
+    _make_lead(monkeypatch, SID)
+    db_module.get_db().create_task("api-gateway", task_type="coding", repo_id=None)
+    result = tools_pm.record_broadcast(
+        topic="staging keys", text="Keys renewed.", source="https://example.com/1",
+        tags=["staging"], sent_to=["api-gateway"], projects=["api-gateway"],
+    )
+    row = result["broadcast"]
+    assert (row["source"], row["tags"], row["sent_to"], row["source_session"]) == (
+        "https://example.com/1", ["staging"], ["api-gateway"], SID)
+    assert row["projects"] == [db_module.get_db().get_task_by_name("api-gateway").id]
+    assert tools_pm.record_broadcast(topic="t", text="x", projects=["missing"])["code"] == "VALIDATION_ERROR"
+
+
+def test_catchup_is_read_only_until_acknowledged(isolated_orbit, monkeypatch):
+    _make_lead(monkeypatch, SID)
+    db_module.get_db().create_task("api-gateway", task_type="coding", repo_id=None)
+    tools_pm.record_broadcast(topic="staging keys", text="Keys renewed.")
+
+    first = tools_pm.get_catchup(project_name="api-gateway")
+    assert [b["topic"] for b in first["broadcasts"]] == ["staging keys"]
+    assert [b["topic"] for b in tools_pm.get_catchup(project_name="api-gateway")["broadcasts"]] == ["staging keys"]
+
+    acked = tools_pm.ack_catchup(project_name="api-gateway", **first["ack"])
+    assert acked["success"] is True
+    assert tools_pm.get_catchup(project_name="api-gateway")["broadcasts"] == []
+
+
+def test_catchup_tools_name_a_missing_project(isolated_orbit):
+    db_module.get_db()
+    assert tools_pm.get_catchup(project_name="missing")["code"] == "TASK_NOT_FOUND"
+    assert tools_pm.ack_catchup(project_name="missing", broadcast_id=0, event_id=0)["code"] == "TASK_NOT_FOUND"

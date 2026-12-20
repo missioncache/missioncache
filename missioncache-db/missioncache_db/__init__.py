@@ -1897,6 +1897,31 @@ CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
 CREATE INDEX IF NOT EXISTS idx_events_project ON events(project, created_at);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id);
 
+-- Updates the lead session sent to the sessions they concern
+-- (missioncache_db.broadcasts). Stored once, read by any project's catch-up.
+CREATE TABLE IF NOT EXISTS lead_broadcasts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic TEXT NOT NULL,
+    text TEXT NOT NULL,
+    source TEXT,
+    tags TEXT NOT NULL DEFAULT '[]',
+    sent_to TEXT NOT NULL DEFAULT '[]',
+    -- JSON list of the task ids that may see it in a catch-up. NULL: every project.
+    audience TEXT,
+    source_session TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_lead_broadcasts_created ON lead_broadcasts(created_at);
+
+-- How far each project has caught up: the newest broadcast and event ids it
+-- has been shown.
+CREATE TABLE IF NOT EXISTS catchup_cursors (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    broadcast_id INTEGER NOT NULL DEFAULT 0,
+    event_id INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
 -- Legacy: plans of the removed MCP planning tools. Nothing writes here any more.
 -- Kept so older readers keep working. Drop in a later release.
 CREATE TABLE IF NOT EXISTS plans (
@@ -5753,6 +5778,9 @@ def main():
             from missioncache_db import events
 
             print(f"Deleted {events.prune_events(db)} events older than {events.DEFAULT_RETENTION_DAYS} days")
+            from missioncache_db import broadcasts
+
+            print(f"Deleted {broadcasts.prune_broadcasts(db)} broadcasts older than {events.DEFAULT_RETENTION_DAYS} days")
             from missioncache_db import resume_sessions
 
             with db.connection() as conn:
