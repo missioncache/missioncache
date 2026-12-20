@@ -8,6 +8,9 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- A lead designated by an older `missioncache-db` command now shows as the lead in the terminal panels and dashboard after its next prompt. (missioncache-db, plugin)
+- `--update` outside a clone moves a clone install to the PyPI release instead of stopping. (missioncache-install)
+
 ## 2026-12-20
 
 - Grok Build (Cursor) is supported: the installer adds the MCP server and the `/missioncache-*` commands, as skills, for its desktop and terminal apps. (missioncache-install)
