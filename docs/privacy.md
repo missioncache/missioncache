@@ -15,7 +15,7 @@ MissionCache keeps everything on your machine. There is no account, no telemetry
 
 Uninstalling MissionCache does not delete `~/.missioncache/`, so your projects survive a reinstall. Delete the folder yourself to remove them.
 
-The change log keeps a project's history after you complete, rename or delete the project. `missioncache-db events clear <project>` removes it, and `missioncache-db prune` drops anything older than 90 days.
+The change log keeps a project's history after you complete, rename or delete the project. `missioncache-db events clear <project>` removes it, and `missioncache-db prune` drops anything older than 90 days. The same goes for the updates the lead stores with `/missioncache:broadcast`: `prune` is the way to remove them.
 
 ## What it connects to
 

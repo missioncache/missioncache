@@ -149,7 +149,7 @@ missioncache-db prune-sessions --dry-run     # show what would go
 missioncache-db cleanup --dry-run            # show what would change
 ```
 
-`prune` hides old completed projects from the completed lists. They stay in the database. It also deletes events older than 90 days, and resume entries that can no longer be resumed. Nothing runs it for you, so run it now and then.
+`prune` hides old completed projects from the completed lists. They stay in the database. It also deletes events and lead broadcasts older than 90 days, and resume entries that can no longer be resumed. Nothing runs it for you, so run it now and then.
 
 `prune-sessions` deletes state that closed sessions leave in `~/.claude/hooks/state/`. It keeps anything newer than `--days` (default 7) and any session that still runs.
 

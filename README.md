@@ -203,7 +203,7 @@ That is the full lifecycle. Everything else is optional depth.
 | Dashboard | What you owe, who owes you, and where your hours went, at `localhost:8787`. | [dashboard.md](docs/dashboard.md) |
 | Statusline | Project and progress, git, model, context use and usage limits, one glance up in Claude Code. | [statusline.md](docs/statusline.md) |
 | Editor extension | The active project in the VSCode status bar, and a sidebar with its tasks and next steps. | [extension.md](docs/extension.md) |
-| MCP tools | 41 tools any MCP agent can call, for tasks, files, time, action items and the change log. | [mcp-tools.md](docs/mcp-tools.md) |
+| MCP tools | 44 tools any MCP agent can call, for tasks, files, time, action items and the change log. | [mcp-tools.md](docs/mcp-tools.md) |
 
 ![The dashboard's Projects view](assets/dashboard_projects_screenshot.jpg)
 
@@ -284,6 +284,8 @@ Every destination, and what is sent to it, is listed in [docs/privacy.md](docs/p
 | `/missioncache:lead` | Make this session the lead that keeps the brief live across every project |
 | `/missioncache:unlead` | End the lead role and its update loop |
 | `/missioncache:relay` | Send one instruction from the lead to a project's session, which runs it after you confirm there |
+| `/missioncache:broadcast` | Send an update from the lead to every live session it concerns, as information only |
+| `/missioncache:catchup` | Show what a project missed while its session was closed: lead broadcasts and its fork family's changes |
 
 ## Documentation
 

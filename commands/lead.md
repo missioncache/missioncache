@@ -115,6 +115,8 @@ When the user asks you to have a project's session do something ("tell api-gatew
 
 `/missioncache:relay <project> <instruction>` does the same without a model turn.
 
+To pass information on rather than an instruction (a decision, an outage, news one session found that others need), use `/missioncache:broadcast`. It goes to every live session it concerns, and a session that is closed reads it later with `/missioncache:catchup`.
+
 ### Step 7: After Compaction or Resume
 
 The role and the delta cursor live in the database, not in this conversation. Claude Code restores unexpired scheduled tasks on resume, so the delta loop may still be there. After a compaction or a resume, the session-start hook prints a `## Lead session` reminder. When you see it, check `CronList` for a `/missioncache:brief --delta` task first. If one is there, say in one line that the role and its loop are still active, and schedule nothing. If none is, say in one line that the role is still active and that the delta loop is not running, and offer to restart it, asking again how often and for how long. Do not reschedule it yourself, do not assume the pace or the window it ran with before, and do not run a brief unasked.
@@ -136,5 +138,6 @@ How often should I check the projects, and for how long? Every 15 minutes, half 
 |------|---------|
 | `mcp__plugin_missioncache_pm__get_portfolio` | The rollup behind every brief and delta |
 | `mcp__plugin_missioncache_pm__prepare_relay` | The envelope for an instruction to a project's session |
+| `mcp__plugin_missioncache_pm__record_broadcast` | Stores an update for `/missioncache:broadcast`, so closed sessions can catch up |
 
 The role itself is set and cleared through the `missioncache-db lead` CLI so it works identically in every client.

@@ -5,7 +5,7 @@
 - **MCP Server**: Primary interface (`mcp-server/src/mcp_missioncache/`)
 - **Database**: `missioncache-db/` package (SQLite at `~/.missioncache/tasks.db`)
 - **Hooks**: Auto-save on compaction, detect active project on start
-- **Commands**: Slash commands (`/missioncache:new`, `/missioncache:fork`, `/missioncache:load`, `/missioncache:save`, `/missioncache:done`, `/missioncache:brief`, `/missioncache:lead`, `/missioncache:unlead`, `/missioncache:relay`, `/missioncache:rename`)
+- **Commands**: Slash commands (`/missioncache:new`, `/missioncache:fork`, `/missioncache:load`, `/missioncache:save`, `/missioncache:done`, `/missioncache:brief`, `/missioncache:lead`, `/missioncache:unlead`, `/missioncache:relay`, `/missioncache:broadcast`, `/missioncache:catchup`, `/missioncache:rename`)
 - **MissionCache Dashboard**: Web UI at localhost:8787 (`missioncache-dashboard/`)
 - **Statusline**: Optional terminal status display (bundled in `missioncache-dashboard/missioncache_dashboard/statusline.py`, installed via the `missioncache-statusline` pip entry point)
 - **Rules** (`rules/`): Claude behavioral guidance symlinked into `~/.claude/rules/` by the installer
@@ -26,6 +26,7 @@
 | `mcp-server/src/mcp_missioncache/tools_pm.py` | PM tools: action items, stakeholders, tickets, due dates |
 | `missioncache-db/missioncache_db/__init__.py` | Core database layer |
 | `missioncache-db/missioncache_db/pm_items.py` | PM layer: CRUD + context-file mirror render (single write path for MCP/dashboard/CLI) |
+| `missioncache-db/missioncache_db/broadcasts.py` | Lead broadcasts and the per-project catch-up cursor |
 | `missioncache-dashboard/missioncache_dashboard/server.py` | FastAPI dashboard backend |
 | `hooks/hooks.json` | Hook definitions |
 | `hooks/session_start.py` | SessionStart hook |

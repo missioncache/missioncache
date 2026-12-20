@@ -68,8 +68,8 @@ if TYPE_CHECKING:
 
 # Canonical MissionCache commands. Order matches the existing Claude plugin layout.
 #
-# The lead commands (`CLAUDE_ONLY_COMMANDS`) are deliberately ABSENT, and they
-# are the only ones that are. The role is built out of four Claude-Code-only
+# The lead commands and `catchup` (`CLAUDE_ONLY_COMMANDS`) are deliberately
+# ABSENT. The role is built out of four Claude-Code-only
 # mechanisms: the session-title hook that gives it its address, SendMessage
 # for the notices, the loop machinery for its tick, and the pid record its own
 # liveness check reads. Outside Claude Code a
@@ -77,12 +77,14 @@ if TYPE_CHECKING:
 # even see it. Rendering it for the other clients also produced a document that
 # contradicted itself, because the region resolving the session id is stripped
 # and the step below it still referred to the value that region computed.
-# `relay` sends from the lead through SendMessage, so it stays with them.
+# `relay` and `broadcast` send from the lead through SendMessage, so they stay
+# with them. `catchup` needs only MCP tools, but stays here until it has been
+# tried in the other clients.
 # `brief` ships: every one of its steps carries a stated fallback.
 CANONICAL_COMMANDS: tuple[str, ...] = (
     "load", "save", "new", "done", "fork", "rename", "brief",
 )
-CLAUDE_ONLY_COMMANDS: tuple[str, ...] = ("lead", "unlead", "relay")
+CLAUDE_ONLY_COMMANDS: tuple[str, ...] = ("lead", "unlead", "relay", "broadcast", "catchup")
 
 # Per-tool destination paths. Module-level so tests can monkeypatch.
 OPENCODE_COMMANDS_DIR = Path.home() / ".config" / "opencode" / "commands"

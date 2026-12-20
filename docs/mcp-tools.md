@@ -1,6 +1,6 @@
 # MCP Tools
 
-This document covers the MissionCache MCP server: the 41 tools that expose MissionCache's task database, MissionCache files, time tracking, and project-management items to Claude Code over the Model Context Protocol. It is the layer that makes `/missioncache:new`, `/missioncache:load`, and the rest of the slash commands work - the command files are thin wrappers that tell Claude which MCP tools to call in what order, and this doc is the reference for everything those tools do.
+This document covers the MissionCache MCP server: the 44 tools that expose MissionCache's task database, MissionCache files, time tracking, and project-management items to Claude Code over the Model Context Protocol. It is the layer that makes `/missioncache:new`, `/missioncache:load`, and the rest of the slash commands work - the command files are thin wrappers that tell Claude which MCP tools to call in what order, and this doc is the reference for everything those tools do.
 
 It assumes you have read [`architecture.md`](./architecture.md) for the shared vocabulary (`tasks.db`, `~/.missioncache/active/<project>/`, `full_path`, heartbeats and sessions, the repo model). If a term in this doc is not defined here, it is defined there.
 
@@ -57,9 +57,9 @@ The `dict` return is also a FastMCP quirk. Tools could return Pydantic models di
 | `tools_docs.py` | 7 | MissionCache files: create, get, update context, get digest, update tasks, get progress, move between projects |
 | `tools_tracking.py` | 7 | Time tracking and repository management |
 | `tools_active.py` | 2 | Active-task pointer for the statusline: set/clear in-progress checklist tasks |
-| `tools_pm.py` | 14 | Project management: action items, stakeholders, tickets, project due date, cross-project portfolio, event log, plus the lead board and relay tools |
+| `tools_pm.py` | 17 | Project management: action items, stakeholders, tickets, project due date, cross-project portfolio, event log, plus the lead board, relay, broadcast and catch-up tools |
 
-**Total: 41 tools.** The rest of this doc walks through them module by module. The style is reference-oriented: each tool gets a brief "when to use this", its parameter list with types and defaults, and what comes back on success. Error behavior is uniform across tools and covered in the [error handling](#error-handling) section instead of being repeated per tool.
+**Total: 44 tools.** The rest of this doc walks through them module by module. The style is reference-oriented: each tool gets a brief "when to use this", its parameter list with types and defaults, and what comes back on success. Error behavior is uniform across tools and covered in the [error handling](#error-handling) section instead of being repeated per tool.
 
 ## Task lifecycle tools (`tools_tasks.py`)
 
@@ -589,6 +589,34 @@ Thin wrappers over `missioncache_db.lead_board`. The MissionCache mod calls them
 **Parameters:** `outcome: str` (`ran`, `dropped`, or `failed` when Run was picked but the prompt could not be submitted), `text: str`.
 
 **Returns:** `{"success": True}` after logging a `relayed` event on the session's project, or `{"success": False, "reason"}` when the session is bound to no project.
+
+## Broadcast and catch-up tools (`tools_pm.py`)
+
+Wrappers over `missioncache_db.broadcasts`. The lead stores an update once, and a project session that was closed reads what it missed later. The rows live only in the local `tasks.db`.
+
+### `record_broadcast`
+
+**When to use:** In the lead session, before sending an update to the live sessions it concerns. It checks the text, and the returned `text` is the clean line to send. `/missioncache:broadcast` does both. Only the lead session may call it.
+
+**Parameters:** `topic: str` (up to 120 characters), `text: str` (the facts common to every recipient, up to 1000 characters), `source: str | None` (a link, a ticket or a session, up to 300), `tags: list[str] | None` (up to 12 of up to 40 characters, lowercased, to help a later catch-up judge relevance), `sent_to: list[str] | None` (the session titles it goes to), `projects: list[str] | None` (only these projects see it in a catch-up, leave out for every project). Anything too long is refused, not cut.
+
+**Returns:** `{"success": True, "broadcast"}` with the stored row, `{"success": False, "reason"}` when the caller is not the lead, or a validation error.
+
+### `get_catchup`
+
+**When to use:** In a project session that was closed for a while, to see what it missed. `/missioncache:catchup` calls it. Read-only, and works without the lead session.
+
+**Parameters:** `project_name: str`.
+
+**Returns:** `{"success": True, "project", "since", "first_catchup", "broadcasts", "family_changes", "has_more", "ack"}`. `broadcasts` holds the broadcasts meant for this project since its cursor, for the caller to judge. `family_changes` holds the Recent Changes of the project's parent, forks and sibling forks, one level deep. The first catch-up covers the last 7 days. Each log returns at most 25 rows: with `has_more`, the oldest part comes first, newest first inside it. All text is scrubbed of control characters.
+
+### `ack_catchup`
+
+**When to use:** After the catch-up was shown, so the next one starts after it.
+
+**Parameters:** `project_name: str`, `broadcast_id: int` and `event_id: int` from `get_catchup`'s `ack`.
+
+**Returns:** `{"success": True, "project", "broadcast_id", "event_id"}` with the cursor as stored. The cursor only moves forward and follows a rename, so a repeated or late call is harmless.
 
 ## Error handling
 

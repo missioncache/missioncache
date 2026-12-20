@@ -13,6 +13,9 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 - The lead session keeps its project name. Only a lead with no project is renamed to `missioncache-lead`. (missioncache-db, mcp-missioncache, plugin)
 - `/missioncache:load` cuts a long Next Steps list to the first three and the last two, with a count of the rest. (plugin)
 - A session no longer stops to ask which peer to notify when the other same-named row is an offline Remote Control session. (plugin)
+- `/missioncache:broadcast` sends a lead update to the live sessions it concerns and stores it for later. (missioncache-db, mcp-missioncache, missioncache-install, plugin)
+- `/missioncache:catchup` shows a reopened project the broadcasts and fork-family changes it missed. (missioncache-db, mcp-missioncache, missioncache-install, plugin)
+- `missioncache-db prune` also deletes lead broadcasts older than 90 days. (missioncache-db)
 
 ## 2026-12-06.2
 

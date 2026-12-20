@@ -17,7 +17,7 @@ Everything else is either a producer (hooks write heartbeats, MCP tools create f
 
 | Component | Directory | What it does | When it runs |
 |-----------|-----------|--------------|--------------|
-| MCP server | `mcp-server/` | Exposes 41 tools to Claude Code over stdio for managing projects, files, time, and project-management items | One subprocess per Claude Code session, started on demand via `uvx` |
+| MCP server | `mcp-server/` | Exposes 44 tools to Claude Code over stdio for managing projects, files, time, and project-management items | One subprocess per Claude Code session, started on demand via `uvx` |
 | missioncache-db | `missioncache-db/` | SQLite schema, data classes, and all direct DB operations. Every other component calls into this instead of opening the DB themselves | In-process library - embedded by MCP server, hooks, and dashboard |
 | Hooks | `hooks/` | Short-lived Python scripts Claude Code invokes on session lifecycle events (prompt submitted, session started, context compacting, session ended) | One shot per event. Six hooks on four events, each with a timeout budget between 5 and 30 seconds, except SessionEnd, which gets 1.5 seconds by default |
 | Commands | `commands/` | Slash command markdown files that describe workflows to Claude. They do not run code - Claude reads them and decides which MCP tools to call | Parsed by Claude Code on plugin load, rendered when user types `/missioncache:<name>` |
