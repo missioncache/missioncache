@@ -8,6 +8,10 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- A lead broadcast counts as delivered to a session only after its send was confirmed. A failed send leaves it waiting in that project's catch-up. (mcp-missioncache, missioncache-db, plugin)
+- A Codex uninstall that could not remove the marketplace keeps its files and its record and exits with an error, so the next run tries again. (missioncache-install)
+- When another marketplace named `missioncache` blocks the Codex install, the message says how to remove it. (missioncache-install)
+
 ## 2026-12-20.2
 
 - `/missioncache:lead` and `/missioncache:unlead` are now `/missioncache:start-leading` and `/missioncache:stop-leading`, so they no longer look like `/missioncache:load`. (plugin, missioncache-install, missioncache-dashboard)

@@ -1605,31 +1605,76 @@ def test_register_codex_marketplace_refuses_another_source(
     ):
         def _fake(cmd: list[str], _err: str = stderr, **kw: Any) -> subprocess.CompletedProcess[str]:
             raise command_clients.subprocess_utils.CommandFailed(cmd=cmd, returncode=1, stdout="", stderr=_err)
+        warn_calls: list[str] = []
         monkeypatch.setattr(command_clients.subprocess_utils, "run", _fake)
-        monkeypatch.setattr(command_clients.ui, "warn", lambda msg: None)
+        monkeypatch.setattr(command_clients.ui, "warn", lambda msg: warn_calls.append(msg))
         assert command_clients._register_codex_marketplace() is False, stderr
+        # The way out is named, since Codex's own message is the only other hint.
+        assert any("codex plugin marketplace remove missioncache" in m for m in warn_calls), warn_calls
 
 
-def test_codex_uninstall_is_quiet_when_the_marketplace_is_already_gone(
+def _failing_codex_remove(stderr: str, returncode: int = 1):
+    def _fake(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[:4] == ["codex", "plugin", "marketplace", "remove"]:
+            raise command_clients.subprocess_utils.CommandFailed(
+                cmd=cmd, returncode=returncode, stdout="", stderr=stderr)
+        return _proc()
+    return _fake
+
+
+@pytest.mark.parametrize(
+    ("stderr", "returncode"),
+    [
+        ("Error: failed to write config.toml: permission denied", 1),
+        # The codex binary could not be run. This says nothing about the plugin.
+        ("[Errno 2] No such file or directory: 'codex'", -1),
+    ],
+)
+def test_codex_uninstall_keeps_everything_when_a_remove_fails(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stderr: str,
+    returncode: int,
+) -> None:
+    """Spec: when Codex could not remove the marketplace, the uninstall stops
+    there. The marketplace folder and the install state stay, so Codex is
+    not left pointing at a folder that is gone and a later run tries again."""
+    _set_codex_present(monkeypatch, True)
+    command_clients.CODEX_MARKETPLACE_DIR.mkdir(parents=True)
+    command_clients.state.record_component("codex_commands", {"mode": "pypi"})
+    warn_calls: list[str] = []
+    monkeypatch.setattr(command_clients.subprocess_utils, "run", _failing_codex_remove(stderr, returncode))
+    monkeypatch.setattr(command_clients.ui, "warn", lambda msg: warn_calls.append(msg))
+
+    command_clients.uninstall_codex_commands(_make_ctx())
+
+    assert command_clients.CODEX_MARKETPLACE_DIR.exists()
+    assert "codex_commands" in command_clients.state.installed_components()
+    assert any("not uninstalled" in m for m in warn_calls), warn_calls
+
+
+def test_codex_uninstall_finishes_quietly_when_the_marketplace_is_already_gone(
     isolated_home: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """codex 0.179.0 answers a remove of a missing marketplace with "is not
-    configured or installed". That is the state uninstall wants, not a warning."""
+    configured or installed". That is the state uninstall wants: no warning,
+    and the folder and the install state go."""
     _set_codex_present(monkeypatch, True)
-
-    def _fake(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
-        if cmd[:4] == ["codex", "plugin", "marketplace", "remove"]:
-            raise command_clients.subprocess_utils.CommandFailed(
-                cmd=cmd, returncode=1, stdout="",
-                stderr="Error: marketplace `missioncache` is not configured or installed")
-        return _proc()
-
+    command_clients.CODEX_MARKETPLACE_DIR.mkdir(parents=True)
+    command_clients.state.record_component("codex_commands", {"mode": "pypi"})
     warn_calls: list[str] = []
-    monkeypatch.setattr(command_clients.subprocess_utils, "run", _fake)
+    monkeypatch.setattr(
+        command_clients.subprocess_utils, "run",
+        _failing_codex_remove("Error: marketplace `missioncache` is not configured or installed"),
+    )
     monkeypatch.setattr(command_clients.ui, "warn", lambda msg: warn_calls.append(msg))
+
     command_clients.uninstall_codex_commands(_make_ctx())
+
     assert warn_calls == [], warn_calls
+    assert not command_clients.CODEX_MARKETPLACE_DIR.exists()
+    assert "codex_commands" not in command_clients.state.installed_components()
 
 
 # ---------------------------------------------------------------------------

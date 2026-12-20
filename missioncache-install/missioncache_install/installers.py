@@ -1606,17 +1606,20 @@ def print_summary(selected: list[str], failed: list[str], ctx: InstallContext) -
         )
 
 
-def uninstall_components(components: list[str], ctx: InstallContext) -> None:
-    """Uninstall in reverse order of ALL_COMPONENTS."""
+def uninstall_components(components: list[str], ctx: InstallContext) -> list[str]:
+    """Uninstall in reverse order of ALL_COMPONENTS. Returns the components
+    that could not be removed: an uninstaller says so by returning False."""
     ordered = [c for c in reversed(ALL_COMPONENTS) if c in components]
-    retried = [c for c in ordered if c in state.failed_components()]
-    for c in ordered:
-        _UNINSTALLERS[c](ctx)
-    # An uninstalled component has nothing left to retry.
-    state.update_failures(attempted=ordered, failed=[])
+    incomplete = [c for c in ordered if _UNINSTALLERS[c](ctx) is False]
+    removed = [c for c in ordered if c not in incomplete]
+    retried = [c for c in removed if c in state.failed_components()]
+    # An uninstalled component has nothing left to retry. One that could not
+    # be removed keeps its record, so a later run still finds it.
+    state.update_failures(attempted=removed, failed=[])
     if retried:
         ui.detail("`--update` will no longer try: " + ", ".join(c.replace("_", "-") for c in retried))
     _invalidate_update_cache()
+    return incomplete
 
 
 def update_all(ctx: InstallContext) -> list[str]:

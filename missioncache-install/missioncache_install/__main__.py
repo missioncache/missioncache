@@ -300,7 +300,8 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
                 f"{state.STATE_FILE}."
             )
             return 0 if retired else 1
-        installers.uninstall_components(tracked, ctx)
+        if installers.uninstall_components(tracked, ctx):
+            return 1
         return 0 if retired else 1
 
     if isinstance(uninstall_arg, str):
@@ -384,7 +385,8 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
             )
             raise AssertionError("unreachable")  # ui.fail exits
 
-        installers.uninstall_components(expanded, ctx)
+        if installers.uninstall_components(expanded, ctx):
+            return 1
         return 0 if retired else 1
 
     # Bare `--uninstall` -> interactive wizard.
@@ -406,8 +408,7 @@ def _run_uninstall(args: argparse.Namespace, ctx: installers.InstallContext) -> 
             f"Auto-adding paired components: {', '.join(added)} "
             "(parent install pairs them; uninstall keeps the pairing)."
         )
-    installers.uninstall_components(expanded, ctx)
-    return 0
+    return 1 if installers.uninstall_components(expanded, ctx) else 0
 
 
 def main() -> int:

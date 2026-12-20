@@ -1027,6 +1027,12 @@ def _register_codex_marketplace() -> bool:
             f"codex plugin marketplace add failed: "
             f"{e.stderr.strip() or e.stdout.strip() or 'unknown error'}"
         )
+        if _CODEX_OTHER_SOURCE_RE.search(combined):
+            ui.warn(
+                "Codex already has a marketplace named `missioncache` from another place. "
+                "`codex plugin marketplace remove missioncache` removes that one. "
+                "Then run the install again."
+            )
         return False
 
 
@@ -1069,39 +1075,27 @@ def _install_codex_plugin() -> None:
         ui.detail("Refreshed installed plugin (remove + re-add) so the cached commands match this build")
 
 
-def uninstall_codex_commands(ctx: "InstallContext") -> None:
-    """Reverse install: plugin remove, marketplace remove, legacy stanza strip, tree delete."""
+def uninstall_codex_commands(ctx: "InstallContext") -> bool:
+    """Reverse install: plugin remove, marketplace remove, legacy stanza strip, tree delete.
+    False when Codex could not remove them, and then nothing else is removed."""
     if shutil.which("codex"):
         # New-style installs: codex plugin add wrote the config stanza and
         # the plugin cache copy; codex plugin remove reverses both.
-        try:
-            subprocess_utils.run(
-                ["codex", "plugin", "remove", "missioncache@missioncache"]
+        removed = [
+            _codex_remove(["codex", "plugin", "remove", "missioncache@missioncache"], "plugin"),
+            _codex_remove(["codex", "plugin", "marketplace", "remove", "missioncache"], "marketplace"),
+        ]
+        if not all(removed):
+            # Deleting the tree now would leave Codex pointing at a folder
+            # that is gone, and dropping the state would stop a later run
+            # from trying again.
+            ui.warn(
+                "The Codex commands were not uninstalled, and nothing else of them was "
+                "removed. Fix the error above and run the uninstall again, or first run "
+                "`codex plugin remove missioncache@missioncache` and "
+                "`codex plugin marketplace remove missioncache` yourself."
             )
-            ui.detail("Removed missioncache plugin from Codex")
-        except subprocess_utils.CommandFailed as e:
-            combined = (e.stderr or "") + (e.stdout or "")
-            if _CODEX_ABSENT_RE.search(combined):
-                ui.detail("Codex plugin already absent")
-            else:
-                ui.warn(
-                    f"codex plugin remove failed: "
-                    f"{e.stderr.strip() or e.stdout.strip() or 'unknown error'}"
-                )
-        try:
-            subprocess_utils.run(
-                ["codex", "plugin", "marketplace", "remove", "missioncache"]
-            )
-            ui.detail("Removed missioncache marketplace from Codex")
-        except subprocess_utils.CommandFailed as e:
-            combined = (e.stderr or "") + (e.stdout or "")
-            if _CODEX_ABSENT_RE.search(combined):
-                ui.detail("Codex marketplace already absent")
-            else:
-                ui.warn(
-                    f"codex plugin marketplace remove failed: "
-                    f"{e.stderr.strip() or e.stdout.strip() or 'unknown error'}"
-                )
+            return False
 
     if CODEX_CONFIG_TOML.exists():
         text = CODEX_CONFIG_TOML.read_text(encoding="utf-8")
@@ -1115,6 +1109,28 @@ def uninstall_codex_commands(ctx: "InstallContext") -> None:
         ui.detail(f"Deleted {CODEX_MARKETPLACE_DIR}")
 
     state.remove_component("codex_commands")
+    return True
+
+
+def _codex_remove(cmd: list[str], what: str) -> bool:
+    """Run one `codex ... remove`. True when the plugin or marketplace is
+    gone afterwards, which includes one that was not there."""
+    try:
+        subprocess_utils.run(cmd)
+    except subprocess_utils.CommandFailed as e:
+        combined = (e.stderr or "") + (e.stdout or "")
+        # -1 is a codex binary that could not be run. Its "No such file or
+        # directory" says nothing about the plugin.
+        if e.returncode != -1 and _CODEX_ABSENT_RE.search(combined):
+            ui.detail(f"Codex {what} already absent")
+            return True
+        ui.warn(
+            f"{' '.join(cmd[:-1])} failed: "
+            f"{e.stderr.strip() or e.stdout.strip() or 'unknown error'}"
+        )
+        return False
+    ui.detail(f"Removed missioncache {what} from Codex")
+    return True
 
 
 def _strip_codex_plugin_stanza(text: str) -> str:

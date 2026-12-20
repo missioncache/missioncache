@@ -928,3 +928,20 @@ def test_uninstalling_a_part_ends_its_retry(isolated_home, monkeypatch) -> None:
 
     assert ran == ["plugin"]
     assert state.failed_components() == ["codex"], "only the part that was uninstalled"
+
+
+def test_a_part_that_could_not_be_removed_keeps_its_retry_and_fails_the_run(isolated_home, monkeypatch) -> None:
+    """Spec: an uninstaller that could not remove its part says so. The part
+    keeps its record, so a later run still finds it, and the command exits 1."""
+    from missioncache_install import installers, state
+
+    _seed_install_state(["rules"])
+    state.update_failures(attempted=["codex_commands"], failed=["codex_commands"])
+    monkeypatch.setattr(
+        installers, "_UNINSTALLERS",
+        {"codex_commands": lambda ctx: False, "rules": lambda ctx: None},
+    )
+    monkeypatch.setattr("sys.argv", ["missioncache-install", "--uninstall", "--all"])
+
+    assert main() == 1
+    assert state.failed_components() == ["codex_commands"]
