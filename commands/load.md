@@ -60,7 +60,7 @@ Lead with the project line, then only the fields that have something in them:
 
 **Action items:** <table: ID, What, From, Owner, Due, overdue marked>
 **Waiting on:** <table: What, Who, Since, Gates, stale rows marked>
-**Next Steps:** <numbered, verbatim from the digest>
+**Next Steps:** <numbered, verbatim from the digest. Over 5: the first 3 and the last 2 with their own numbers, then "+N more (say 'all next steps')">
 **Recent activity:** <one or two lines synthesized from the last three changes>
 **Health:** <warnings on one line>
 **Update:** <only when an update is available>
@@ -71,6 +71,7 @@ Ready to continue. What would you like to work on? (say "full context" for the w
 Criteria for the fields:
 
 - **Waiting on sits next to Next Steps:** together they answer "what now".
+- **Next Steps over 5 are cut** to the first 3, which are usually the most urgent, and the last 2, which a later session added. For a fork, cut each list on its own. "all next steps" prints the whole list from the digest already loaded, with no new read.
 - **For a fork, say whether the shared layer is up to date** or was changed by a parallel session since this session last read it.
 - **Dashboard:** include `http://localhost:8787/#projects?task=<name>` only when `curl -sf --max-time 1 http://localhost:8787/health` succeeds (or `$MISSIONCACHE_DASHBOARD_URL`).
 - **Update:** read `~/.missioncache/update-check.json` and show its `command` only when `update_available` is true and `checked_at` is under 7 days old. Never fetch anything yourself.
