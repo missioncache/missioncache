@@ -139,5 +139,6 @@ How often should I check the projects, and for how long? Every 15 minutes, half 
 | `mcp__plugin_missioncache_pm__get_portfolio` | The rollup behind every brief and delta |
 | `mcp__plugin_missioncache_pm__prepare_relay` | The envelope for an instruction to a project's session |
 | `mcp__plugin_missioncache_pm__record_broadcast` | Stores an update for `/missioncache:broadcast`, so closed sessions can catch up |
+| `mcp__plugin_missioncache_pm__record_broadcast_delivery` | Records which sessions the stored update reached |
 
 The role itself is set and cleared through the `missioncache-db lead` CLI so it works identically in every client.

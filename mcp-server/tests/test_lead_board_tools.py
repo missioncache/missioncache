@@ -165,10 +165,46 @@ def test_the_lead_records_a_broadcast_with_every_field(isolated_orbit, monkeypat
         tags=["staging"], sent_to=["api-gateway"], projects=["api-gateway"],
     )
     row = result["broadcast"]
+    # sent_to holds confirmed deliveries only, so what is passed here is not stored.
     assert (row["source"], row["tags"], row["sent_to"], row["source_session"]) == (
-        "https://example.com/1", ["staging"], ["api-gateway"], SID)
+        "https://example.com/1", ["staging"], [], SID)
     assert row["projects"] == [db_module.get_db().get_task_by_name("api-gateway").id]
     assert tools_pm.record_broadcast(topic="t", text="x", projects=["missing"])["code"] == "VALIDATION_ERROR"
+
+
+def test_a_broadcast_waits_on_load_until_its_delivery_is_recorded(isolated_orbit, monkeypatch):
+    """Spec: a broadcast counts as waiting for a project until the lead
+    records that it reached one of that project's sessions. A send that
+    failed, or a delivery never recorded, leaves it waiting."""
+    from missioncache_db import broadcasts
+
+    _make_lead(monkeypatch, SID)
+    db = db_module.get_db()
+    gateway = db.create_task("api-gateway", task_type="coding", repo_id=None)
+    billing = db.create_task("billing", task_type="coding", repo_id=None)
+    stored = tools_pm.record_broadcast(topic="staging keys", text="Keys renewed.")["broadcast"]
+    assert stored["sent_to"] == []
+    assert broadcasts.unseen_broadcasts(db, gateway)["count"] == 1
+
+    marked = tools_pm.record_broadcast_delivery(broadcast_id=stored["id"], delivered_to=["api-gateway"])
+    assert marked["broadcast"]["sent_to"] == ["api-gateway"]
+    assert broadcasts.unseen_broadcasts(db, gateway)["count"] == 0
+    assert broadcasts.unseen_broadcasts(db, billing)["count"] == 1
+
+    # A second call adds to what is recorded, it does not replace it.
+    again = tools_pm.record_broadcast_delivery(broadcast_id=stored["id"], delivered_to=["billing-2", "api-gateway"])
+    assert again["broadcast"]["sent_to"] == ["api-gateway", "billing-2"]
+    assert broadcasts.unseen_broadcasts(db, billing)["count"] == 0
+
+
+def test_delivery_is_recorded_only_by_the_lead_for_a_stored_broadcast(isolated_orbit, monkeypatch):
+    _make_lead(monkeypatch, SID)
+    stored = tools_pm.record_broadcast(topic="t", text="news")["broadcast"]
+    assert tools_pm.record_broadcast_delivery(broadcast_id=stored["id"] + 1, delivered_to=["x"])["code"] == "VALIDATION_ERROR"
+
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", OTHER)
+    assert tools_pm.record_broadcast_delivery(broadcast_id=stored["id"], delivered_to=["x"]) == {
+        "success": False, "reason": "only the lead session records broadcasts"}
 
 
 def test_catchup_is_read_only_until_acknowledged(isolated_orbit, monkeypatch):

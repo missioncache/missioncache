@@ -748,14 +748,15 @@ def record_broadcast(
     text: Annotated[str, Field(description="The facts common to every recipient, as one line, without the From, Possible effect, Source and Information only lines. Up to 1000 characters. A longer text is refused, never cut")],
     source: Annotated[str | None, Field(description="Where the update came from: a link, a ticket, a session. Up to 300 characters")] = None,
     tags: Annotated[list[str] | None, Field(description="Up to 12 tags of up to 40 characters that help a later catch-up judge relevance: environments, systems, people")] = None,
-    sent_to: Annotated[list[str] | None, Field(description="The session titles it will be sent to")] = None,
+    sent_to: Annotated[list[str] | None, Field(description="No longer used and not stored. After sending, pass the session titles it reached to record_broadcast_delivery")] = None,
     projects: Annotated[list[str] | None, Field(description="Only these projects see it in a catch-up. Leave out to reach every project")] = None,
 ) -> dict:
     """
     Store an update from the lead, so a project session that is closed can
     read it later with get_catchup. Only the lead session may call it. Call it
     before sending: it checks the text, and the returned 'text' is the clean
-    line to send.
+    line to send. After sending, call record_broadcast_delivery with the
+    returned 'id'.
     """
     try:
         import missioncache_db
@@ -768,7 +769,7 @@ def record_broadcast(
         if not lead or caller != lead:
             return {"success": False, "reason": "only the lead session records broadcasts"}
         row = broadcasts.record_broadcast(
-            get_db(), topic, text, source=source, tags=tags, sent_to=sent_to, projects=projects,
+            get_db(), topic, text, source=source, tags=tags, projects=projects,
             source_session=caller,
         )
         return {"success": True, "broadcast": row}
@@ -776,6 +777,34 @@ def record_broadcast(
         return {"error": True, "code": "VALIDATION_ERROR", "message": str(e)}
     except Exception as e:
         logger.exception("Error in record_broadcast")
+        return {"error": True, "message": str(e)}
+
+
+@mcp.tool()
+def record_broadcast_delivery(
+    broadcast_id: Annotated[int, Field(description="The 'id' record_broadcast returned")],
+    delivered_to: Annotated[list[str], Field(description="The session titles whose SendMessage was confirmed. Leave out a session the send to failed for")],
+) -> dict:
+    """
+    Record which sessions a stored broadcast reached, after sending it. A
+    project whose session is not named here still sees the broadcast as
+    waiting in its catch-up and on load. Only the lead session may call it.
+    """
+    try:
+        import missioncache_db
+        from missioncache_db import broadcasts
+
+        caller = _resolve_session_id(None)
+        if not caller:
+            return {"error": True, "message": "no session id: CLAUDE_CODE_SESSION_ID is not set"}
+        lead = missioncache_db.lead_session_id()
+        if not lead or caller != lead:
+            return {"success": False, "reason": "only the lead session records broadcasts"}
+        return {"success": True, "broadcast": broadcasts.mark_delivered(get_db(), broadcast_id, delivered_to)}
+    except ValueError as e:
+        return {"error": True, "code": "VALIDATION_ERROR", "message": str(e)}
+    except Exception as e:
+        logger.exception("Error in record_broadcast_delivery")
         return {"error": True, "message": str(e)}
 
 

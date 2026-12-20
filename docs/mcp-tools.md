@@ -598,9 +598,17 @@ Wrappers over `missioncache_db.broadcasts`. The lead stores an update once, and 
 
 **When to use:** In the lead session, before sending an update to the live sessions it concerns. It checks the text, and the returned `text` is the clean line to send. `/missioncache:broadcast` does both. Only the lead session may call it.
 
-**Parameters:** `topic: str` (up to 120 characters), `text: str` (the facts common to every recipient, up to 1000 characters), `source: str | None` (a link, a ticket or a session, up to 300), `tags: list[str] | None` (up to 12 of up to 40 characters, lowercased, to help a later catch-up judge relevance), `sent_to: list[str] | None` (the session titles it goes to), `projects: list[str] | None` (only these projects see it in a catch-up, leave out for every project). Anything too long is refused, not cut.
+**Parameters:** `topic: str` (up to 120 characters), `text: str` (the facts common to every recipient, up to 1000 characters), `source: str | None` (a link, a ticket or a session, up to 300), `tags: list[str] | None` (up to 12 of up to 40 characters, lowercased, to help a later catch-up judge relevance), `sent_to: list[str] | None` (no longer used and not stored, `record_broadcast_delivery` fills it), `projects: list[str] | None` (only these projects see it in a catch-up, leave out for every project). Anything too long is refused, not cut.
 
 **Returns:** `{"success": True, "broadcast"}` with the stored row, `{"success": False, "reason"}` when the caller is not the lead, or a validation error.
+
+### `record_broadcast_delivery`
+
+**When to use:** In the lead session, after sending a stored broadcast. It adds the sessions the update reached to the broadcast's `sent_to`. A project with no session named there still sees the broadcast as waiting, in its catch-up and in the `catchup_waiting` count on load. Only the lead session may call it.
+
+**Parameters:** `broadcast_id: int` (the `id` `record_broadcast` returned), `delivered_to: list[str]` (the session titles whose send was confirmed).
+
+**Returns:** `{"success": True, "broadcast"}` with the updated row, `{"success": False, "reason"}` when the caller is not the lead, or a validation error for an unknown id.
 
 ### `get_catchup`
 

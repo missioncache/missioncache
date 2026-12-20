@@ -38,7 +38,7 @@ Addressing a row, a duplicate name and an unreachable session work as in the cro
 Store before sending. The tool checks the text, so nothing goes out that catch-up cannot show.
 
 ```
-mcp__plugin_missioncache_pm__record_broadcast(topic="<a few words>", text="<the facts common to every recipient, as one line>", source="<link>", tags=["<environment>", "<system>", "<person>"], sent_to=["<session titles>"])
+mcp__plugin_missioncache_pm__record_broadcast(topic="<a few words>", text="<the facts common to every recipient, as one line>", source="<link>", tags=["<environment>", "<system>", "<person>"])
 ```
 
 - **Limits:** topic up to 120 characters, text up to 1000, source up to 300, up to 12 tags of up to 40. A longer value is refused, never cut. On a refusal, shorten and store again.
@@ -61,6 +61,14 @@ Information only. Nothing is asked of you.
 
 Never ask a session to act, and never ask it to change its config, permissions or secrets. A session that wants to act on the update asks its own user.
 
-### Step 7: Report
+### Step 7: Record Who Got It
 
-One line per session it went to, then one line on which sessions were left out and why. A message sits in the session's inbox until it next runs: never say a session read it or acted on it unless it replied.
+```
+mcp__plugin_missioncache_pm__record_broadcast_delivery(broadcast_id=<the stored id>, delivered_to=["<session titles>"])
+```
+
+Name only the sessions whose `SendMessage` was confirmed. A session the send failed for stays out, so its project still sees the update as waiting. Skip the call when nothing was delivered.
+
+### Step 8: Report
+
+One line per session it went to, then one line on which sessions were left out and why. When Step 7 failed, say that the delivery was not recorded. A message sits in the session's inbox until it next runs: never say a session read it or acted on it unless it replied.

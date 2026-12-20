@@ -116,6 +116,30 @@ def record_broadcast(
     return _broadcast_dict(row)
 
 
+def mark_delivered(db, broadcast_id: int, delivered_to: Iterable[str]) -> dict[str, Any]:
+    """Add the session titles a stored broadcast reached to its ``sent_to``
+    and return the broadcast. Called after the sends, so ``sent_to`` holds
+    deliveries and a send that failed leaves the broadcast waiting in that
+    project's catch-up."""
+    with db.connection() as conn:
+        # Take the write lock before reading, so two calls cannot both read
+        # the same list and the later write drop the earlier one's titles.
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT sent_to FROM lead_broadcasts WHERE id = ?", (broadcast_id,)).fetchone()
+        if row is None:
+            conn.rollback()
+            raise ValueError(f"no broadcast with id {broadcast_id}")
+        merged = _checked_list(
+            [*json.loads(row["sent_to"] or "[]"), *delivered_to], "recipient", MAX_RECIPIENTS, RECIPIENT_MAX_CHARS
+        )
+        row = conn.execute(
+            f"UPDATE lead_broadcasts SET sent_to = ? WHERE id = ? RETURNING {_BROADCAST_COLUMNS}",
+            (json.dumps(merged), broadcast_id),
+        ).fetchone()
+        conn.commit()
+    return _broadcast_dict(row)
+
+
 def _broadcast_dict(r) -> dict[str, Any]:
     return {
         "id": r["id"], "topic": r["topic"], "text": r["text"], "source": r["source"],
@@ -145,9 +169,11 @@ def _window(conn, task_id: int) -> tuple:
 
 
 def unseen_broadcasts(db, task) -> dict[str, Any]:
-    """How many broadcasts a catch-up would show ``task`` that were not sent
-    to one of its sessions live, counted over the whole window rather than
-    one page. Read-only."""
+    """How many broadcasts a catch-up would show ``task`` that did not reach
+    one of its sessions live, counted over the whole window rather than one
+    page. Sessions are known by title only, so a delivery to a project named
+    like this one's second session (``<name>-2``) reads as a delivery here.
+    Read-only."""
     from . import is_project_session_title
 
     with db.connection() as conn:
