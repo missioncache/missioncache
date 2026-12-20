@@ -7,7 +7,7 @@ argument-hint: "[--project <name>] [topics to focus on]"
 
 > Claude Code only for now.
 
-Run it in a project session that was closed for a while. It shows the updates the lead broadcast since this project last caught up, and the Recent Changes of its parent, its forks and its sibling forks. It reads them from MissionCache, so it works when the lead session is closed too.
+Run it in a project session that was closed for a while. It shows the updates the lead broadcast since this project last caught up, and the Recent Changes of its parent, its forks and its sibling forks. It reads them from MissionCache, so it works when the lead session is closed too. `/missioncache:load` tells you when broadcasts wait.
 
 ## Workflow
 

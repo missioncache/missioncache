@@ -822,7 +822,7 @@ def live_lead_session() -> Optional[Dict[str, Any]]:
 
     Returns ``{session_id, title, since}`` or None. A lead row whose session is
     dead or unknown is ignored here and dropped by ``prune_session_state``, so
-    a session closed without ``/missioncache:unlead`` stops being notified
+    a session closed without ``/missioncache:stop-leading`` stops being notified
     the moment its pid is gone.
     """
     if not HOOKS_STATE_DB_PATH.exists():
@@ -1076,6 +1076,12 @@ def prune_session_state(
     return counts
 
 
+def is_project_session_title(project_name: str, title: str) -> bool:
+    """True when ``title`` is one choose_session_title hands out for the
+    project: its name, or its name with a suffix of 2 or more."""
+    return re.fullmatch(re.escape(project_name) + r"(-[2-9]|-[1-9][0-9]+)?", title) is not None
+
+
 def choose_session_title(
     project_name: str, session_id: str, previous: Optional[str] = None
 ) -> str:
@@ -1101,9 +1107,7 @@ def choose_session_title(
         )
         if session["title"]
     }
-    if previous and previous not in taken and re.fullmatch(
-        re.escape(project_name) + r"(-[2-9]|-[1-9][0-9]+)?", previous
-    ):
+    if previous and previous not in taken and is_project_session_title(project_name, previous):
         return previous
     if project_name not in taken:
         return project_name

@@ -63,6 +63,9 @@ Lead with the project line, then only the fields that have something in them:
 **Next Steps:** <numbered, verbatim from the digest. Over 5: the first 3 and the last 2 with their own numbers, then "+N more (say 'all next steps')">
 **Recent activity:** <one or two lines synthesized from the last three changes>
 **Health:** <warnings on one line>
+<!-- claude-code-only -->
+**Catch-up:** <when catchup_waiting is set>
+<!-- /claude-code-only -->
 **Update:** <only when an update is available>
 
 Ready to continue. What would you like to work on? (say "full context" for the whole file)
@@ -76,6 +79,7 @@ Criteria for the fields:
 - **Dashboard:** include `http://localhost:8787/#projects?task=<name>` only when `curl -sf --max-time 1 http://localhost:8787/health` succeeds (or `$MISSIONCACHE_DASHBOARD_URL`).
 - **Update:** read `~/.missioncache/update-check.json` and show its `command` only when `update_available` is true and `checked_at` is under 7 days old. Never fetch anything yourself.
 <!-- claude-code-only -->
+- **Catch-up:** when the digest's `catchup_waiting` is set, say in one line how many lead broadcasts this project has not seen since its `since` date and that `/missioncache:catchup` shows them. Never run it unasked.
 - **PreCompact warning:** when `~/.claude/hooks/state/last-precompact-error.json` exists and its `task_name` is this project or empty, show its `timestamp` and `reason` near the top, because the last automatic snapshot did not save. Then delete the file so the warning shows once.
 <!-- /claude-code-only -->
 

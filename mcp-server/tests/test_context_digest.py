@@ -92,7 +92,7 @@ class TestGetContextDigest:
         for key in (
             "last_updated", "hub", "related_projects", "waiting_on", "next_steps",
             "recent_changes_last3", "section_index", "file_size_bytes",
-            "health_warnings",
+            "health_warnings", "catchup_waiting",
         ):
             assert key in result
 
@@ -142,6 +142,7 @@ class TestDigestPmExtras:
         result = tools_docs.get_context_digest(project_name="demo-project")
         assert result["due_date"] is None
         assert result["action_items_open"] == []
+        assert result["catchup_waiting"] is None
 
     def test_populated_from_db(self, project, tmp_path):
         from datetime import date, timedelta
@@ -320,3 +321,92 @@ class TestSharedSeenAutoStamp:
         )
         assert result["shared_seen_stamped"] is True
         assert (fork_reader / "sess-stamp-1.json").exists()
+
+
+class TestDigestCatchupWaiting:
+    """Spec: /missioncache:load says when lead broadcasts wait for
+    /missioncache:catchup. It counts only broadcasts the project has not seen:
+    not one that reached its session live, not one already acknowledged.
+    Family changes stay out, since a fork's resume already shows them."""
+
+    @pytest.fixture
+    def db(self, project):
+        from mcp_missioncache import db as db_module
+
+        db = db_module.get_db()
+        db.create_task("demo-project", task_type="coding", repo_id=None)
+        return db
+
+    @staticmethod
+    def _broadcast(db, sent_to=()):
+        from missioncache_db import broadcasts
+
+        return broadcasts.record_broadcast(db, "staging keys", "Keys renewed.", sent_to=list(sent_to))
+
+    def test_counts_a_broadcast_the_project_has_not_seen(self, db):
+        self._broadcast(db)
+        self._broadcast(db, sent_to=["other-project"])
+
+        waiting = tools_docs.get_context_digest(project_name="demo-project")["catchup_waiting"]
+        assert waiting["broadcasts"] == 2, waiting
+        assert waiting["since"]
+
+        # Reading the digest moved nothing: the same count comes back.
+        again = tools_docs.get_context_digest(project_name="demo-project")["catchup_waiting"]
+        assert again["broadcasts"] == 2, again
+
+    def test_a_broadcast_that_reached_a_session_live_is_not_counted(self, db):
+        self._broadcast(db, sent_to=["demo-project"])
+        self._broadcast(db, sent_to=["demo-project-2", "api-gateway"])
+        assert tools_docs.get_context_digest(project_name="demo-project")["catchup_waiting"] is None
+
+        # A title that only starts with the project name is another project.
+        self._broadcast(db, sent_to=["demo-project-old"])
+        waiting = tools_docs.get_context_digest(project_name="demo-project")["catchup_waiting"]
+        assert waiting["broadcasts"] == 1, waiting
+
+    def test_family_changes_alone_show_nothing(self, project):
+        from missioncache_db import events
+
+        from mcp_missioncache import db as db_module
+
+        db = db_module.get_db()
+        parent = db.create_task("demo-project", task_type="coding", repo_id=None)
+        child = db.create_task("demo-child", task_type="coding", repo_id=None)
+        with db.connection() as conn:
+            conn.execute("UPDATE tasks SET parent_id = ? WHERE id = ?", (parent.id, child.id))
+            conn.commit()
+        events.record_events(db, "demo-child", [("recent_change", "child saved", None)])
+        assert tools_docs.get_context_digest(project_name="demo-project")["catchup_waiting"] is None
+
+    def test_acknowledged_broadcasts_are_not_counted(self, db):
+        from missioncache_db import broadcasts
+
+        self._broadcast(db)
+        ack = broadcasts.catchup(db, "demo-project")["ack"]
+        broadcasts.ack_catchup(db, "demo-project", ack["broadcast_id"], ack["event_id"])
+        assert tools_docs.get_context_digest(project_name="demo-project")["catchup_waiting"] is None
+
+    def test_counts_past_the_catchup_page(self, db):
+        """The whole backlog counts, not one page of it: a page of broadcasts
+        that already reached the project live hides none behind it."""
+        from missioncache_db import broadcasts
+
+        for _ in range(broadcasts.CATCHUP_LIMIT):
+            self._broadcast(db, sent_to=["demo-project"])
+        for _ in range(2):
+            self._broadcast(db)
+        waiting = tools_docs.get_context_digest(project_name="demo-project")["catchup_waiting"]
+        assert waiting["broadcasts"] == 2, waiting
+
+    def test_a_failed_count_is_a_health_warning_not_a_silent_none(self, db, monkeypatch):
+        from missioncache_db import broadcasts
+
+        def broken(*a, **k):
+            raise ValueError("Expecting value: line 1 column 2 (char 1)")
+
+        monkeypatch.setattr(broadcasts, "unseen_broadcasts", broken)
+        result = tools_docs.get_context_digest(project_name="demo-project")
+        assert result["success"] is True
+        assert result["catchup_waiting"] is None
+        assert any("lead broadcasts" in w for w in result["health_warnings"]), result["health_warnings"]

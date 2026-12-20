@@ -131,6 +131,39 @@ def _page(conn, sql: str, params: dict[str, Any]) -> tuple[list, bool]:
     return rows[:CATCHUP_LIMIT], len(rows) > CATCHUP_LIMIT
 
 
+def _window(conn, task_id: int) -> tuple:
+    """Where a project's catch-up starts: after its acknowledged cursor, or
+    FIRST_CATCHUP_DAYS back when it never caught up."""
+    seen = conn.execute(
+        "SELECT broadcast_id, event_id, updated_at FROM catchup_cursors WHERE task_id = ?",
+        (task_id,),
+    ).fetchone()
+    if seen:
+        return seen, seen["updated_at"], "id > :start", seen["broadcast_id"], seen["event_id"]
+    since = (datetime.now() - timedelta(days=FIRST_CATCHUP_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    return None, since, "created_at >= :start", since, since
+
+
+def unseen_broadcasts(db, task) -> dict[str, Any]:
+    """How many broadcasts a catch-up would show ``task`` that were not sent
+    to one of its sessions live, counted over the whole window rather than
+    one page. Read-only."""
+    from . import is_project_session_title
+
+    with db.connection() as conn:
+        _, since, window, start, _ = _window(conn, task.id)
+        rows = conn.execute(
+            f"SELECT sent_to FROM lead_broadcasts WHERE {window} "
+            "AND (audience IS NULL OR EXISTS (SELECT 1 FROM json_each(audience) WHERE value = :me))",
+            {"start": start, "me": task.id},
+        ).fetchall()
+    count = sum(
+        not any(is_project_session_title(task.name, t) for t in json.loads(r["sent_to"] or "[]"))
+        for r in rows
+    )
+    return {"count": count, "since": since}
+
+
 def catchup(db, project_name: str) -> dict[str, Any]:
     """What ``project_name`` missed since its last acknowledged catch-up:
     broadcasts and its family's Recent Changes, the oldest part first when a
@@ -146,18 +179,7 @@ def catchup(db, project_name: str) -> dict[str, Any]:
             "SELECT (SELECT COALESCE(MAX(id), 0) FROM lead_broadcasts) AS broadcast, "
             "(SELECT COALESCE(MAX(id), 0) FROM events) AS event"
         ).fetchone()
-        seen = conn.execute(
-            "SELECT broadcast_id, event_id, updated_at FROM catchup_cursors WHERE task_id = ?",
-            (task.id,),
-        ).fetchone()
-        if seen:
-            since = seen["updated_at"]
-            window = "id > :start"
-            broadcast_from, event_from = seen["broadcast_id"], seen["event_id"]
-        else:
-            since = (datetime.now() - timedelta(days=FIRST_CATCHUP_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
-            window = "created_at >= :start"
-            broadcast_from = event_from = since
+        seen, since, window, broadcast_from, event_from = _window(conn, task.id)
 
         broadcast_rows, more_broadcasts = _page(
             conn,

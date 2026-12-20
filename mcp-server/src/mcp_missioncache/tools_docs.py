@@ -690,6 +690,25 @@ def _stamp_shared_seen_for_fork_reader(
     return True
 
 
+def _catchup_waiting(project_name: str) -> dict | None:
+    """The lead broadcasts a catch-up would show this project and it has not
+    seen, or None when there are none or the project has no database row.
+
+    Family changes are left out: a fork's resume already shows its parent's
+    newest changes, and they include the project's own saves. A broadcast
+    whose ``sent_to`` names one of this project's sessions already arrived
+    live. Read-only. Raises on a database error, for the caller to report.
+    """
+    from missioncache_db import broadcasts
+
+    db = get_db()
+    task = db.get_task_by_name(project_name)
+    if task is None:
+        return None
+    unseen = broadcasts.unseen_broadcasts(db, task)
+    return {"broadcasts": unseen["count"], "since": unseen["since"]} if unseen["count"] else None
+
+
 @mcp.tool()
 def get_context_digest(
     project_name: Annotated[str, Field(description="Project name")],
@@ -725,7 +744,10 @@ def get_context_digest(
     Also carries the PM layer (DB-side, best-effort): ``due_date`` (the
     project's target date or null) and ``action_items_open`` (open action
     items with an ``overdue`` flag each), with PM health warnings (overdue
-    items, due-soon project) merged into ``health_warnings``. When the DB
+    items, due-soon project) merged into ``health_warnings``. ``catchup_waiting``
+    counts the lead broadcasts get_catchup would show that did not already
+    arrive live ({broadcasts, since}), or is null when none wait. A
+    failed count adds a health warning. When the DB
     is unavailable these degrade to null/empty - a resume never fails on
     them.
 
@@ -794,6 +816,15 @@ def get_context_digest(
                 project_name,
                 exc_info=True,
             )
+
+        digest["catchup_waiting"] = None
+        try:
+            digest["catchup_waiting"] = _catchup_waiting(project_name)
+        except Exception:
+            logger.warning("catch-up count unavailable for %r", project_name, exc_info=True)
+            digest["health_warnings"] = digest["health_warnings"] + [
+                "could not count the lead broadcasts this project has not seen"
+            ]
 
         parent_digest = None
         # is_fork lets the caller tell "not a fork" (parent_digest null, no
