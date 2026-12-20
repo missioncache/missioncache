@@ -8,17 +8,20 @@ module handles only the slash command surface.
 Seven transformations apply to every non-Claude variant. All but the filename
 prefix are applied by `_render_for_non_claude`:
 
-1. Filename gets a `missioncache-` prefix (missioncache-load.md etc.). All four tools have
-   flat slash command namespaces, so the prefix avoids clashes with other
-   plugins' /go, /save, etc.
+1. Filename gets a `missioncache-` prefix (missioncache-load.md etc.) in OpenCode,
+   VSCode and Grok Build. Their slash command namespaces are flat, so the
+   prefix avoids clashes with other plugins' /go, /save, etc. Codex puts the
+   plugin name in front of each plugin skill itself, so its skills are named
+   `<name>` and show as `$missioncache:<name>`.
 2. The Claude-specific `argument-hint:` frontmatter line is stripped.
 3. The MCP tool prefix `mcp__plugin_missioncache_pm__` is rewritten to `mcp__missioncache__`.
    Claude registers MissionCache as a plugin (tools surface as plugin_missioncache_pm__*);
    the other four tools register MissionCache as a top-level MCP server (tools
    surface as missioncache__*).
 4. Cross-references between commands are rewritten from `/missioncache:<name>` to
-   `/missioncache-<name>` so that "Run /missioncache:save my-project" prose in command
-   bodies points at a slash command that actually exists in the target tool.
+   `/missioncache-<name>` (`$missioncache:<name>` in Codex) so that "Run
+   /missioncache:save my-project" prose in command bodies points at a command
+   that actually exists in the target tool.
 5. `<!-- claude-code-only -->` ... `<!-- /claude-code-only -->` regions are
    dropped - session-id resolution and statusline/binding steps that are
    meaningless in other tools and, worse, can hijack a live Claude session's
@@ -38,7 +41,7 @@ Per-tool destination summary:
 | VSCode   | ~/.missioncache/vscode/prompts/missioncache-<name>.prompt.md      | chat.promptFilesLocations in user   |
 |          |                                                     | settings.json                       |
 | Codex    | ~/.missioncache/codex-marketplace/plugins/missioncache/skills/    | codex plugin marketplace add +      |
-|          | missioncache-<name>/SKILL.md (plus marketplace.json + plugin.json) | [plugins."missioncache@missioncache"] stanza in |
+|          | <name>/SKILL.md (plus marketplace.json + plugin.json) | [plugins."missioncache@missioncache"] stanza in |
 |          |                                                     | ~/.codex/config.toml                |
 | Grok     | ~/.cursor/skills/missioncache-<name>/SKILL.md (desktop and         | filesystem only (folder = skill)    |
 | Build    | terminal apps)                                      |                                     |
@@ -84,7 +87,7 @@ if TYPE_CHECKING:
 CANONICAL_COMMANDS: tuple[str, ...] = (
     "load", "save", "new", "done", "fork", "rename", "brief",
 )
-CLAUDE_ONLY_COMMANDS: tuple[str, ...] = ("lead", "unlead", "relay", "broadcast", "catchup")
+CLAUDE_ONLY_COMMANDS: tuple[str, ...] = ("start-leading", "stop-leading", "relay", "broadcast", "catchup")
 
 # Per-tool destination paths. Module-level so tests can monkeypatch.
 OPENCODE_COMMANDS_DIR = Path.home() / ".config" / "opencode" / "commands"
@@ -106,7 +109,7 @@ CODEX_MARKETPLACE_DIR = Path.home() / ".missioncache" / "codex-marketplace"
 GROK_BUILD_SKILLS_DIR = Path.home() / ".cursor" / "skills"
 # Frontmatter line that marks a skill folder as written by this installer, so
 # one the user made under the same name is never overwritten or deleted.
-_GROK_BUILD_SKILL_MARKER = "  generated-by: missioncache-install"
+_GENERATED_SKILL_MARKER = "  generated-by: missioncache-install"
 CODEX_CONFIG_TOML = Path.home() / ".codex" / "config.toml"
 
 # Codex plugin manifest version. Independent of missioncache-install's version - the
@@ -114,7 +117,7 @@ CODEX_CONFIG_TOML = Path.home() / ".codex" / "config.toml"
 # installer-tooling changes. Codex caches the plugin by this version, so any
 # change to the rendered command content MUST bump it or updated installs
 # keep serving the old cached copy.
-CODEX_PLUGIN_VERSION = "1.5.1"
+CODEX_PLUGIN_VERSION = "1.6.0"
 
 # Substitution regex for the MCP tool prefix. Anchored at a word boundary so
 # the rewrite only matches the full `mcp__plugin_missioncache_pm__` literal and not
@@ -123,10 +126,11 @@ _MCP_PREFIX_RE = re.compile(r"\bmcp__plugin_missioncache_pm__")
 
 # Cross-reference rewrite. Source command files reference each other by
 # Claude-namespaced slug ("/missioncache:save my-project"); in flat-namespace
-# tools (Codex / OpenCode / VSCode) the corresponding slash command is
-# `/missioncache-save`. The capture restricts to lowercase a-z so we don't
-# rewrite unrelated `:` separators (timestamps, ratios, etc.).
-_MISSIONCACHE_SLASH_REF_RE = re.compile(r"/missioncache:([a-z]+)")
+# tools (OpenCode / VSCode / Grok Build) the corresponding slash command is
+# `/missioncache-save`, and the Codex render turns that into `$missioncache:save`.
+# The capture restricts to lowercase letters and hyphens so we don't rewrite
+# unrelated `:` separators (timestamps, ratios, etc.).
+_MISSIONCACHE_SLASH_REF_RE = re.compile(r"/missioncache:([a-z][a-z-]*)")
 
 # Claude-only region markers. Command sources wrap Claude Code-specific
 # blocks (session-id resolution bash, statusline/hooks-state.db binding
@@ -178,11 +182,16 @@ _NON_CLAUDE_NOTICE = (
 # "already <verb>" wordings; anything ambiguous (e.g. "marketplace exists at
 # this path with different content" or "already in use by another marketplace")
 # is treated as a real failure rather than silently swallowed as success.
-# Wordings validated against codex 0.144.1.
+# Re-adding the same source exits 0 on codex 0.179.0, so this only matters on
+# older versions. A marketplace of the same name "already added from a
+# different source" is a real failure, checked first with
+# `_CODEX_OTHER_SOURCE_RE` wherever it sits in the text.
+# Wordings validated against codex 0.144.1 and 0.179.0.
 _CODEX_ALREADY_REGISTERED_RE = re.compile(
     r"\balready (added|registered|installed|exists)\b",
     re.IGNORECASE,
 )
+_CODEX_OTHER_SOURCE_RE = re.compile(r"\b(different|another|other) (source|location|path)\b", re.IGNORECASE)
 # Plugin add uses a narrower sniff: "already exists" is a common phrase in
 # REAL failures ("destination already exists and is not empty"), and a false
 # positive here converts a broken plugin install into recorded success.
@@ -193,7 +202,7 @@ _CODEX_PLUGIN_ALREADY_RE = re.compile(
 # Symmetric pattern for the uninstall path: a remove against a non-registered
 # marketplace produces one of these wordings; anything else is a real failure.
 _CODEX_ABSENT_RE = re.compile(
-    r"\b(not found|no such|does not exist|unknown marketplace)\b",
+    r"\b(not found|no such|does not exist|unknown marketplace|not configured or installed)\b",
     re.IGNORECASE,
 )
 
@@ -797,7 +806,7 @@ def install_codex_commands(ctx: "InstallContext") -> None:
             "fixing them."
         )
         return
-    listed = ", ".join(f"$missioncache-{name}" for name in CANONICAL_COMMANDS)
+    listed = ", ".join(f"$missioncache:{name}" for name in CANONICAL_COMMANDS)
     ui.success(
         f"Installed Codex MissionCache plugin ({command_count} skills). "
         f"Restart Codex to load {listed}."
@@ -810,16 +819,19 @@ def _build_codex_marketplace(ctx: "InstallContext") -> int:
     Layout:
       <root>/.agents/plugins/marketplace.json   - registry pointing at MissionCache
       <root>/plugins/missioncache/.codex-plugin/plugin.json   - plugin manifest
-      <root>/plugins/missioncache/skills/missioncache-<name>/SKILL.md  - native skills
+      <root>/plugins/missioncache/skills/<name>/SKILL.md  - native skills
 
     Commands ship as NATIVE SKILLS, not commands/*.md. Codex has no plugin
     slash commands (hardcoded enum); it migrates plugin commands/*.md into
     skills at install time, but only files under MAX_MIGRATED_COMMAND_SKILL_BYTES
-    = 4,000 bytes (codex-rs/core-plugins/src/command_migration/plugin.rs), which
-    covered exactly 1 of our 8 (done, 3,607 bytes; the rest are 5,231-13,620).
-    Native skills under skills/ have no content cap (name capped at 64 chars)
-    and are invoked as `$missioncache-<name>`. No commands/ dir is written -
-    it would make Codex migrate `done` into a SECOND, duplicate skill.
+    = 4,000 bytes (codex-rs/plugin-materialization/src/command_migration/plugin.rs
+    in 0.179.0), which covered exactly 1 of our commands (done). Native skills
+    under skills/ have no content cap (name capped at 64 chars). Codex puts
+    the plugin name in front of a plugin skill's name, so skill `load` is
+    `$missioncache:load`, the same name as `/missioncache:load` in Claude Code.
+    A typed `$name` selects a skill only on that full name. No commands/ dir
+    is written - it would make Codex migrate `done` into a SECOND, duplicate
+    skill.
 
     Returns the count of skills written.
     """
@@ -849,7 +861,7 @@ def _build_codex_marketplace(ctx: "InstallContext") -> int:
             "shortDescription": "Project management with time tracking",
             "longDescription": (
                 "MissionCache's project workflows inside Codex, as skills. Provides "
-                + ", ".join(f"$missioncache-{name}" for name in CANONICAL_COMMANDS)
+                + ", ".join(f"$missioncache:{name}" for name in CANONICAL_COMMANDS)
                 + " for managing MissionCache projects. Requires the MissionCache MCP server "
                 "to be registered separately via `codex mcp add missioncache -- mcp-missioncache`."
             ),
@@ -880,23 +892,41 @@ def _build_codex_marketplace(ctx: "InstallContext") -> int:
     }
     registry_path.write_text(json.dumps(marketplace, indent=2) + "\n", encoding="utf-8")
 
-    # The skills tree is MissionCache's own, so a skill for a command that was
-    # dropped from CANONICAL_COMMANDS can go without consulting install state.
-    current = {f"missioncache-{name}" for name in CANONICAL_COMMANDS}
-    for stale in skills_dir.glob("missioncache-*"):
-        if stale.is_dir() and not stale.is_symlink() and stale.name not in current:
-            shutil.rmtree(stale)
-
-    written = 0
+    written_names: set[str] = set()
     for name, content in _read_canonical_commands(ctx).items():
-        skill_dir = skills_dir / f"missioncache-{name}"
+        skill_dir = skills_dir / name
         skill_dir.mkdir(parents=True, exist_ok=True)
         (skill_dir / "SKILL.md").write_text(
             _render_codex_skill(name, content), encoding="utf-8"
         )
-        written += 1
-    ui.detail(f"Built Codex marketplace at {CODEX_MARKETPLACE_DIR} ({written} skills)")
-    return written
+        written_names.add(name)
+    _remove_stale_codex_skills(skills_dir, written_names)
+    ui.detail(f"Built Codex marketplace at {CODEX_MARKETPLACE_DIR} ({len(written_names)} skills)")
+    return len(written_names)
+
+
+def _remove_stale_codex_skills(skills_dir: Path, written: set[str]) -> None:
+    """Drop the skills an earlier run of this installer left behind.
+
+    That is a folder under the old `missioncache-<name>` name, once its
+    `<name>` replacement was written in this run, and a folder rendered for a
+    command no longer in CANONICAL_COMMANDS (its SKILL.md carries the
+    generated-by line). Only the SKILL.md goes: a file a user added keeps
+    the folder. A folder this installer did not make, and anything reached
+    through a symlink, stays.
+    """
+    if skills_dir.is_symlink():
+        return
+    for folder in skills_dir.iterdir():
+        if not folder.is_dir() or folder.is_symlink() or folder.name in CANONICAL_COMMANDS:
+            continue
+        if folder.name.startswith("missioncache-"):
+            replacement = folder.name.removeprefix("missioncache-")
+            stale = replacement not in CANONICAL_COMMANDS or replacement in written
+        else:
+            stale = _has_install_marker(folder)
+        if stale and _remove_skill_dir(folder):
+            ui.detail(f"Removed the old Codex skill {folder.name}")
 
 
 # Frontmatter description extractor for skill generation. The canonical
@@ -920,20 +950,28 @@ def _skill_description_and_body(name: str, content: str) -> tuple[str, str]:
 def _render_codex_skill(name: str, content: str) -> str:
     """Render one canonical command as a Codex native skill document.
 
-    The skill's frontmatter carries the name Codex invokes it by
-    ($missioncache-<name>) and a description that keeps the command's
-    one-liner as the trigger text.
+    The skill is named `<name>`, which Codex shows as `$missioncache:<name>`,
+    and its description keeps the command's one-liner as the trigger text.
+    References to other commands take that form too.
     """
     description, body = _skill_description_and_body(name, content)
     frontmatter = (
         "---\n"
-        f"name: missioncache-{name}\n"
+        f"name: {name}\n"
         f"description: >-\n  {description}.\n"
-        f"  Use when the user invokes $missioncache-{name} or asks for this "
+        f"  Use when the user invokes $missioncache:{name} or asks for this "
         "MissionCache workflow by name.\n"
+        "metadata:\n"
+        f"{_GENERATED_SKILL_MARKER}\n"
         "---\n\n"
     )
-    return frontmatter + body
+    return frontmatter + _CODEX_COMMAND_REF_RE.sub(r"$missioncache:\1", body)
+
+
+# A rendered reference to a command (`/missioncache-save`), as Codex names the skill.
+_CODEX_COMMAND_REF_RE = re.compile(
+    r"/missioncache-(" + "|".join(sorted(CANONICAL_COMMANDS, key=len, reverse=True)) + r")\b(?!-)"
+)
 
 
 def _render_grok_build_skill(name: str, content: str) -> str:
@@ -951,7 +989,7 @@ def _render_grok_build_skill(name: str, content: str) -> str:
         f"description: >-\n  {description}.\n"
         "disable-model-invocation: true\n"
         "metadata:\n"
-        f"{_GROK_BUILD_SKILL_MARKER}\n"
+        f"{_GENERATED_SKILL_MARKER}\n"
         "---\n\n"
     )
     return frontmatter + _GROK_BUILD_TOOL_PREFIX_RE.sub("missioncache__", body)
@@ -982,7 +1020,7 @@ def _register_codex_marketplace() -> bool:
         return True
     except subprocess_utils.CommandFailed as e:
         combined = (e.stderr or "") + (e.stdout or "")
-        if _CODEX_ALREADY_REGISTERED_RE.search(combined):
+        if _CODEX_ALREADY_REGISTERED_RE.search(combined) and not _CODEX_OTHER_SOURCE_RE.search(combined):
             ui.detail("Codex marketplace already registered")
             return True
         ui.warn(
@@ -1002,6 +1040,9 @@ def _install_codex_plugin() -> None:
     populated the plugin cache, so Codex listed the plugin "not installed"
     and the commands never loaded (verified live on codex 0.144.1,
     2026-07-16).
+
+    Codex 0.179.0 replaces the cached copy in place on a re-add and exits 0,
+    so the remove + re-add below only runs on older versions that refuse.
 
     Raises CommandFailed on real failure so the component lands in the
     installer's failed list. An already-installed plugin is REFRESHED
@@ -1212,10 +1253,13 @@ def _is_our_skill_dir(skill_dir: Path, recorded: list[str]) -> bool:
     never is: writing through it would change a file somewhere else."""
     if skill_dir.is_symlink():
         return False
-    if not skill_dir.exists() or str(skill_dir) in recorded:
-        return True
+    return not skill_dir.exists() or str(skill_dir) in recorded or _has_install_marker(skill_dir)
+
+
+def _has_install_marker(skill_dir: Path) -> bool:
+    """True when the folder's SKILL.md carries the line this installer writes."""
     try:
-        return _GROK_BUILD_SKILL_MARKER in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+        return _GENERATED_SKILL_MARKER in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return False
 

@@ -54,9 +54,9 @@ _COMPONENT_DESCRIPTIONS: dict[str, tuple[str, str]] = {
         "Complements the dashboard web UI for shell or script use.",
     ),
     "codex": (
-        "Codex (MCP server + slash commands)",
-        "Register MissionCache's MCP server via `codex mcp add` and install /missioncache-load, "
-        "/missioncache-save, ... as a Codex plugin (~/.missioncache/codex-marketplace/).",
+        "Codex (MCP server + skills)",
+        "Register MissionCache's MCP server via `codex mcp add` and install $missioncache:load, "
+        "$missioncache:save, ... as a Codex plugin (~/.missioncache/codex-marketplace/).",
     ),
     "opencode": (
         "OpenCode (MCP server + slash commands)",

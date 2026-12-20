@@ -68,12 +68,12 @@ The full installer finds Codex, OpenCode, VSCode Copilot Chat and Grok Build (Cu
 
 | Tool | How you run a command | Note |
 |---|---|---|
-| Codex | `$missioncache-<name>`, for example `$missioncache-load` | Restart Codex after installing. |
+| Codex | `$missioncache:<name>`, for example `$missioncache:load` | Restart Codex after installing. |
 | OpenCode | `/missioncache-<name>`, for example `/missioncache-save` | Also gets the MissionCache rules, listed in `instructions` in `opencode.json`. |
 | VSCode | `/missioncache-<name>` | macOS only for now. |
 | Grok Build (Cursor) | `/missioncache-<name>` | Works in the desktop app and the terminal app. If the commands do not show, restart Grok Build. Uninstall with `--uninstall grok-build`. |
 
-Every command is there except the lead commands (`lead`, `unlead`, `relay`, `broadcast`) and `catchup`, which work in Claude Code only.
+Every command is there except the lead commands (`start-leading`, `stop-leading`, `relay`, `broadcast`) and `catchup`, which work in Claude Code only.
 
 Without the wizard, use `--codex`, `--opencode`, `--vscode` or `--grok-build`. Add `--no-codex-commands` (or the version for another tool) to skip the commands.
 

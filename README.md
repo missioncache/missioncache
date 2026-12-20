@@ -44,7 +44,7 @@ It works in Claude Code, Codex, OpenCode, VSCode and Grok Build (Cursor). Claude
 ## Why MissionCache
 
 - **Your project keeps its memory.** Sessions end and context windows compact, and every compaction summary drops details, like a constraint or a "don't do X". Anthropic calls this [goal drift](https://claude.dev/blog/a-harness-for-every-task-dynamic-workflows-in-claude-code/). The plan, your decisions and the next step stay in files, and `/missioncache:load` brings them back.
-- **One session keeps the others in view.** `/missioncache:lead` makes one session the lead, and `/missioncache:unlead` ends the role. Every other session tells it when its project changes.
+- **One session keeps the others in view.** `/missioncache:start-leading` makes one session the lead, and `/missioncache:stop-leading` ends the role. Every other session tells it when its project changes.
 - **You see where the time went.** A local dashboard shows hours per project, per repo and per day, including Claude Code sessions outside any project.
 
 No other single tool does all three. [docs/comparison.md](docs/comparison.md) has the honest comparison.
@@ -70,12 +70,12 @@ The installer detects the AI tools you have and asks, per tool, whether to regis
 | Tool | Project files + MCP tools | Commands | Lead, hooks, statusline, dashboard |
 |------|---------------------------|----------|------------------------------------|
 | Claude Code | yes | `/missioncache:load`, `/missioncache:save`, ... | yes |
-| Codex CLI | yes | `$missioncache-load`, `$missioncache-save`, ... (native skills) | no |
+| Codex CLI | yes | `$missioncache:load`, `$missioncache:save`, ... (native skills) | no |
 | OpenCode | yes | `/missioncache-load`, `/missioncache-save`, ... | no |
 | VSCode (Copilot Chat) | yes | `/missioncache-load`, `/missioncache-save`, ... (macOS) | no |
 | Grok Build (Cursor) | yes | `/missioncache-load`, `/missioncache-save`, ... (skills) | no |
 
-Every command except `lead`, `unlead` and `relay` ships to all five tools. Those need Claude Code's session titles and cross-session messaging. How each tool is registered, and how to skip the commands for one of them, is in [docs/installation.md](docs/installation.md#other-tools-codex-opencode-vscode-grok-build).
+Every command except `start-leading`, `stop-leading`, `relay`, `broadcast` and `catchup` ships to all five tools. The lead commands need Claude Code's session titles and cross-session messaging, and catch-up reads what the lead broadcast. How each tool is registered, and how to skip the commands for one of them, is in [docs/installation.md](docs/installation.md#other-tools-codex-opencode-vscode-grok-build).
 
 ## Install
 
@@ -132,7 +132,7 @@ Plugin-only: `/plugin update missioncache@missioncache` in Claude Code, then res
 
 ### Other tools (Codex, OpenCode, VSCode, Grok Build)
 
-The full installer also registers missioncache in any non-Claude tool it detects. See [Supported tools](#supported-tools) above for the per-tool registration mechanics. The MCP server and commands are the same files missioncache ships to Claude. Only the invocation token differs: `/missioncache:load` in Claude Code, `$missioncache-load` in Codex, `/missioncache-load` in OpenCode, VSCode and Grok Build.
+The full installer also registers missioncache in any non-Claude tool it detects. See [Supported tools](#supported-tools) above for the per-tool registration mechanics. The MCP server and commands are the same files missioncache ships to Claude. Only the invocation token differs: `/missioncache:load` in Claude Code, `$missioncache:load` in Codex, `/missioncache-load` in OpenCode, VSCode and Grok Build.
 
 ## Your First Project
 
@@ -281,8 +281,8 @@ Every destination, and what is sent to it, is listed in [docs/privacy.md](docs/p
 | `/missioncache:done` | Mark a project as completed and archive |
 | `/missioncache:rename` | Rename the current project |
 | `/missioncache:brief` | Cross-project brief: what is urgent, what is waiting, which sessions are live, and a schedule for today |
-| `/missioncache:lead` | Make this session the lead that keeps the brief live across every project |
-| `/missioncache:unlead` | End the lead role and its update loop |
+| `/missioncache:start-leading` | Make this session the lead that keeps the brief live across every project |
+| `/missioncache:stop-leading` | End the lead role and its update loop |
 | `/missioncache:relay` | Send one instruction from the lead to a project's session, which runs it after you confirm there |
 | `/missioncache:broadcast` | Send an update from the lead to every live session it concerns, as information only |
 | `/missioncache:catchup` | Show what a project missed while its session was closed: lead broadcasts and its fork family's changes |

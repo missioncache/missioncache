@@ -772,14 +772,14 @@ def test_install_codex_commands_builds_full_marketplace_tree(
     ).exists()
     skills = sorted(p.parent.name for p in (plugin_dir / "skills").glob("*/SKILL.md"))
     assert skills == sorted(
-        f"missioncache-{name}" for name in command_clients.CANONICAL_COMMANDS
+        command_clients.CANONICAL_COMMANDS
     )
     # No commands/ dir: Codex would migrate any sub-4,000-byte command into a
     # duplicate skill next to the native one.
     assert not (plugin_dir / "commands").exists()
 
-    load_skill = (plugin_dir / "skills" / "missioncache-load" / "SKILL.md").read_text()
-    assert load_skill.startswith("---\nname: missioncache-load\n")
+    load_skill = (plugin_dir / "skills" / "load" / "SKILL.md").read_text()
+    assert load_skill.startswith("---\nname: load\n")
     assert "description: >-" in load_skill
     # Source frontmatter is stripped from the body, not carried through.
     assert "argument-hint" not in load_skill
@@ -1507,25 +1507,129 @@ def test_vscode_update_removes_a_command_the_last_install_wrote(
     assert not stale.exists()
 
 
-def test_codex_update_removes_a_skill_for_a_dropped_command(
+def _codex_skills_dir() -> Path:
+    return command_clients.CODEX_MARKETPLACE_DIR / "plugins" / "missioncache" / "skills"
+
+
+def _install_codex_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_codex_present(monkeypatch, True)
+    monkeypatch.setattr(command_clients.subprocess_utils, "run", lambda cmd, **kw: _proc())
+    command_clients.install_codex_commands(_make_ctx())
+
+
+def test_codex_update_replaces_the_old_skills_and_keeps_what_it_did_not_make(
     isolated_home: Path,
     monkeypatch: pytest.MonkeyPatch,
     fake_bundled_commands: Path,
 ) -> None:
-    _set_codex_present(monkeypatch, True)
-    monkeypatch.setattr(
-        command_clients.subprocess_utils, "run", lambda cmd, **kw: _proc()
-    )
-    skills = command_clients.CODEX_MARKETPLACE_DIR / "plugins" / "missioncache" / "skills"
-    (skills / "missioncache-prompts").mkdir(parents=True)
-    (skills / "missioncache-prompts" / "SKILL.md").write_text("old")
+    """Spec: an update from the `missioncache-<name>` skills leaves one skill
+    set, `<name>`, and drops a skill for a command that is gone. A file or
+    folder this installer did not write stays where it is."""
+    skills = _codex_skills_dir()
+    for old in ("missioncache-prompts", "missioncache-load", "missioncache-save"):
+        (skills / old).mkdir(parents=True)
+        (skills / old / "SKILL.md").write_text("old")
+    (skills / "missioncache-save" / "notes.md").write_text("mine")
+    (skills / "mode").mkdir()
+    (skills / "mode" / "SKILL.md").write_text(
+        command_clients._render_codex_skill("mode", '---\ndescription: "Pick a mode"\n---\nbody\n'))
     (skills / "other-skill").mkdir()
+    (skills / "other-skill" / "SKILL.md").write_text(
+        "---\nname: other-skill\n---\nUse when the user invokes $missioncache:load\n")
 
-    command_clients.install_codex_commands(_make_ctx())
+    _install_codex_offline(monkeypatch)
 
+    assert sorted(p.parent.name for p in skills.glob("*/SKILL.md")) == sorted(
+        [*command_clients.CANONICAL_COMMANDS, "other-skill"])
     assert not (skills / "missioncache-prompts").exists()
-    assert (skills / "missioncache-load" / "SKILL.md").exists()
-    assert (skills / "other-skill").exists()
+    assert not (skills / "missioncache-load").exists()
+    assert not (skills / "mode").exists()
+    assert (skills / "missioncache-save" / "notes.md").read_text() == "mine"
+    assert not (skills / "missioncache-save" / "SKILL.md").exists()
+
+
+def test_codex_update_keeps_an_old_skill_whose_source_is_missing(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bundled_commands: Path,
+) -> None:
+    """A command source that cannot be read leaves its old skill in place, so
+    an incomplete update never takes away a command that worked."""
+    (fake_bundled_commands / "load.md").unlink()
+    skills = _codex_skills_dir()
+    (skills / "missioncache-load").mkdir(parents=True)
+    (skills / "missioncache-load" / "SKILL.md").write_text("old")
+    monkeypatch.setattr(command_clients.ui, "warn", lambda msg: None)
+
+    _install_codex_offline(monkeypatch)
+
+    assert (skills / "missioncache-load" / "SKILL.md").read_text() == "old"
+    assert not (skills / "load").exists()
+
+
+def test_codex_cleanup_never_follows_a_symlink(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bundled_commands: Path,
+    tmp_path: Path,
+) -> None:
+    """Folders reached through a symlink, a linked skill or a linked skills
+    folder, belong somewhere else and are never removed."""
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "missioncache-old").mkdir(parents=True)
+    (elsewhere / "missioncache-old" / "SKILL.md").write_text("theirs")
+    skills = _codex_skills_dir()
+    skills.mkdir(parents=True)
+    (skills / "missioncache-linked").symlink_to(elsewhere / "missioncache-old")
+
+    _install_codex_offline(monkeypatch)
+    assert (elsewhere / "missioncache-old" / "SKILL.md").read_text() == "theirs"
+
+    linked_skills = tmp_path / "linked-skills"
+    linked_skills.symlink_to(elsewhere)
+    command_clients._remove_stale_codex_skills(linked_skills, set())
+    assert (elsewhere / "missioncache-old" / "SKILL.md").read_text() == "theirs"
+
+
+def test_register_codex_marketplace_refuses_another_source(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spec: a marketplace named `missioncache` added from another place is a
+    failure, whatever the order of the words in Codex's message."""
+    for stderr in (
+        # Verbatim from codex 0.179.0.
+        "Error: marketplace 'missioncache' is already added from a different source; remove it before adding this source",
+        "a different source is already registered for marketplace 'missioncache'",
+        "already added from another location",
+    ):
+        def _fake(cmd: list[str], _err: str = stderr, **kw: Any) -> subprocess.CompletedProcess[str]:
+            raise command_clients.subprocess_utils.CommandFailed(cmd=cmd, returncode=1, stdout="", stderr=_err)
+        monkeypatch.setattr(command_clients.subprocess_utils, "run", _fake)
+        monkeypatch.setattr(command_clients.ui, "warn", lambda msg: None)
+        assert command_clients._register_codex_marketplace() is False, stderr
+
+
+def test_codex_uninstall_is_quiet_when_the_marketplace_is_already_gone(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """codex 0.179.0 answers a remove of a missing marketplace with "is not
+    configured or installed". That is the state uninstall wants, not a warning."""
+    _set_codex_present(monkeypatch, True)
+
+    def _fake(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[:4] == ["codex", "plugin", "marketplace", "remove"]:
+            raise command_clients.subprocess_utils.CommandFailed(
+                cmd=cmd, returncode=1, stdout="",
+                stderr="Error: marketplace `missioncache` is not configured or installed")
+        return _proc()
+
+    warn_calls: list[str] = []
+    monkeypatch.setattr(command_clients.subprocess_utils, "run", _fake)
+    monkeypatch.setattr(command_clients.ui, "warn", lambda msg: warn_calls.append(msg))
+    command_clients.uninstall_codex_commands(_make_ctx())
+    assert warn_calls == [], warn_calls
 
 
 # ---------------------------------------------------------------------------
@@ -1760,3 +1864,19 @@ def test_skip_hint_names_a_flag_the_parser_accepts(
     text = " ".join((out.out + out.err).split())
     assert "missioncache-install --grok-build`" in text
     assert build_parser().parse_args(["--grok-build"]).grok_build is True
+
+
+def test_codex_skill_names_other_commands_as_codex_does() -> None:
+    """Spec: a Codex user calls a command as $missioncache:<name>, so a skill
+    that points at another command names it that way, never /missioncache-<name>."""
+    source = (
+        '---\ndescription: "Resume a project"\n---\n\n'
+        "Run /missioncache:save first, then /missioncache:new.\n"
+        "Then /missioncache-loader and /missioncache-save-point stay.\n"
+    )
+    out = command_clients._render_codex_skill("load", source)
+    assert out.startswith("---\nname: load\n")
+    assert "$missioncache:load or asks" in out
+    assert "Run $missioncache:save first, then $missioncache:new." in out
+    assert "/missioncache-save first" not in out
+    assert "/missioncache-loader and /missioncache-save-point stay." in out
