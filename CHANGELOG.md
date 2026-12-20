@@ -8,8 +8,12 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-20.1
+
 - A lead designated by an older `missioncache-db` command now shows as the lead in the terminal panels and dashboard after its next prompt. (missioncache-db, plugin)
 - `--update` outside a clone moves a clone install to the PyPI release instead of stopping. (missioncache-install)
+
+Published package versions: missioncache-db 1.0.44, mcp-missioncache 1.0.54, missioncache-install 1.0.37. Claude Code plugin 1.0.58. missioncache-dashboard is unchanged.
 
 ## 2026-12-20
 
