@@ -127,7 +127,6 @@ def mark_delivered(db, broadcast_id: int, delivered_to: Iterable[str]) -> dict[s
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT sent_to FROM lead_broadcasts WHERE id = ?", (broadcast_id,)).fetchone()
         if row is None:
-            conn.rollback()
             raise ValueError(f"no broadcast with id {broadcast_id}")
         merged = _checked_list(
             [*json.loads(row["sent_to"] or "[]"), *delivered_to], "recipient", MAX_RECIPIENTS, RECIPIENT_MAX_CHARS

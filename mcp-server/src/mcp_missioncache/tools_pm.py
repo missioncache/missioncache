@@ -748,7 +748,7 @@ def record_broadcast(
     text: Annotated[str, Field(description="The facts common to every recipient, as one line, without the From, Possible effect, Source and Information only lines. Up to 1000 characters. A longer text is refused, never cut")],
     source: Annotated[str | None, Field(description="Where the update came from: a link, a ticket, a session. Up to 300 characters")] = None,
     tags: Annotated[list[str] | None, Field(description="Up to 12 tags of up to 40 characters that help a later catch-up judge relevance: environments, systems, people")] = None,
-    sent_to: Annotated[list[str] | None, Field(description="No longer used and not stored. After sending, pass the session titles it reached to record_broadcast_delivery")] = None,
+    sent_to: Annotated[list[str] | None, Field(description="Ignored. After sending, pass the session titles it reached to record_broadcast_delivery")] = None,
     projects: Annotated[list[str] | None, Field(description="Only these projects see it in a catch-up. Leave out to reach every project")] = None,
 ) -> dict:
     """

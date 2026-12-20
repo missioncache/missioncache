@@ -201,6 +201,9 @@ def test_delivery_is_recorded_only_by_the_lead_for_a_stored_broadcast(isolated_o
     _make_lead(monkeypatch, SID)
     stored = tools_pm.record_broadcast(topic="t", text="news")["broadcast"]
     assert tools_pm.record_broadcast_delivery(broadcast_id=stored["id"] + 1, delivered_to=["x"])["code"] == "VALIDATION_ERROR"
+    # A refused call leaves nothing behind: the next one is recorded.
+    assert tools_pm.record_broadcast_delivery(broadcast_id=stored["id"], delivered_to=["x" * 500])["code"] == "VALIDATION_ERROR"
+    assert tools_pm.record_broadcast_delivery(broadcast_id=stored["id"], delivered_to=["x"])["broadcast"]["sent_to"] == ["x"]
 
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", OTHER)
     assert tools_pm.record_broadcast_delivery(broadcast_id=stored["id"], delivered_to=["x"]) == {
