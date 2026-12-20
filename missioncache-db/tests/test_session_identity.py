@@ -766,6 +766,26 @@ class TestLeadSession:
         path.write_text(json.dumps({"sessionId": "sid-lead", "title": "proj-z", "projectName": "proj-z"}))
         assert m.live_lead_session()["title"] == "proj-z"
 
+    def test_the_lead_heals_a_stale_row_on_its_next_prompt(self, home):
+        """An older CLI designates the lead with the reserved title while the
+        session keeps its project title. Readers that take the row (an older
+        dashboard or iTerm daemon) then miss the lead, so the lead's next
+        title check writes the title it shows back into the row."""
+        _bind_live(home, [("sid-lead", "proj-x")])
+        m.write_session_title("sid-lead", "proj-x", "proj-x")
+        m.set_lead_session("sid-lead")
+        conn = sqlite3.connect(m.HOOKS_STATE_DB_PATH)
+        conn.execute("UPDATE lead_session SET title = ?", (m.LEAD_SESSION_TITLE,))
+        conn.commit()
+        conn.close()
+
+        assert m.resolve_session_title("sid-lead") is None
+
+        conn = sqlite3.connect(m.HOOKS_STATE_DB_PATH)
+        row = conn.execute("SELECT title FROM lead_session").fetchone()
+        conn.close()
+        assert row == ("proj-x",)
+
     def test_a_new_designation_replaces_the_old_one(self, home):
         _seed_pid(home, "sid-first", os.getpid())
         _seed_pid(home, "sid-second", os.getpid())

@@ -1151,6 +1151,11 @@ def resolve_session_title(
     # comparison below meaningful for that lead too.
     applied = read_session_title(session_id) or {}
     is_lead = lead_session_id() == session_id if prompt_lead is None else prompt_lead
+    if is_lead and applied.get("title"):
+        # An older CLI may have designated this lead with the reserved title.
+        # Readers on older versions take the row as the address, so put the
+        # title the session shows back into it on every check.
+        _sync_lead_title(session_id, applied["title"])
     project_name = prompt_project or bound_project_for_session(session_id)
     if is_lead and not project_name:
         if applied.get("title") == LEAD_SESSION_TITLE and not applied.get("reapply"):
