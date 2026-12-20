@@ -209,35 +209,27 @@ def test_main_update_exits_1_on_a_failed_component(
     assert cli.main() == 1
 
 
-def test_update_all_refuses_recorded_local_mode_without_a_clone(
+def test_update_all_switches_a_clone_install_to_pypi_outside_a_clone(
     isolated_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A maintainer install updated from outside its clone must fail with a
-    readable message before any component runs.
+    """A maintainer install updated from outside its clone updates to the PyPI
+    release instead of stopping, says so, and records the switch so the next
+    update does not meet the same question.
 
-    update_all adopts the RECORDED mode so an update cannot flip a pypi install
-    to an editable one. Adopting "local" without a repo_root used to produce
-    `RuntimeError: Internal error: local-mode installer called without
-    repo_root set` partway through, after the first step header had printed.
-    It reached a real machine on 2026-08-19."""
+    Decided by the maintainer on 2026-12-20: the released version is what a
+    machine should run, and an update that refuses leaves it on old code."""
     state.set_mode("local")
     state.record_component("dashboard", {"mode": "local"})
     calls = _fake_installers(monkeypatch)
-    messages: list[str] = []
+    warnings: list[str] = []
+    monkeypatch.setattr(installers.ui, "warn", lambda msg, **kw: warnings.append(msg))
 
-    def fake_fail(msg: str, exit_code: int = 1) -> None:
-        messages.append(msg)
-        raise SystemExit(exit_code)
+    installers.update_all(_make_ctx(mode="pypi", repo_root=None))
 
-    monkeypatch.setattr(installers.ui, "fail", fake_fail)
-
-    with pytest.raises(SystemExit):
-        installers.update_all(_make_ctx(mode="pypi", repo_root=None))
-
-    assert calls == [], "must fail before running any component"
-    assert messages, "must fail through ui.fail, not an internal traceback"
-    assert "clone" in messages[0].lower(), \
-        f"the message must name what to do about it; got {messages[0]!r}"
+    assert calls == ["dashboard"], "the update must run, not stop"
+    assert any("pypi" in w.lower() for w in warnings), \
+        f"the switch must be named to the user; got {warnings!r}"
+    assert state.load()["mode"] == "pypi", "the next update must start from PyPI mode"
 
 
 def test_update_all_accepts_recorded_local_mode_from_a_clone(

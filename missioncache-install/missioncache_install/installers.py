@@ -1646,20 +1646,20 @@ def update_all(ctx: InstallContext) -> list[str]:
     # globally at install; prefer it so an update run from a clone doesn't flip
     # a pypi install to an editable one (or vice versa).
     recorded = st.get("mode")
+    # Adopting "local" needs a clone: every local-mode installer resolves paths
+    # through _require_repo, and repo_root is only populated when the run
+    # started inside one. State records the mode, never where the clone was.
+    # Outside a clone the update moves the install to the PyPI release rather
+    # than stopping, and records it, so the next update starts from there.
+    if recorded == "local" and ctx.repo_root is None:
+        ui.warn(
+            "This install was set up from a missioncache clone, and this run is not "
+            "in one. Updating to the PyPI release, and later updates will use it too. "
+            "Run the update from your clone to keep the clone install."
+        )
+        recorded = "pypi"
+        state.set_mode("pypi")
     if recorded in ("pypi", "local") and recorded != ctx.mode:
-        # Adopting "local" needs a clone: every local-mode installer resolves
-        # paths through _require_repo, and repo_root is only populated when the
-        # run started inside one. Without this check the mismatch surfaces as an
-        # internal-error traceback partway through the update, after the first
-        # component has already printed its step header. State is not enough to
-        # recover the path - it records the mode, never where the clone was.
-        if recorded == "local" and ctx.repo_root is None:
-            ui.fail(
-                "This install is recorded as maintainer (local) mode, which updates "
-                "from a missioncache clone, but this is not a clone. Either re-run "
-                "the update from your clone, or run `uvx missioncache-install` from a "
-                "non-clone directory to switch the install to PyPI mode."
-            )
         ctx = replace(ctx, mode=recorded)
     ctx = replace(ctx, updating=True)
     ui.info(f"Updating: {', '.join(c.replace('_', '-') for c in tracked)}")

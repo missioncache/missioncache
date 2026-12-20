@@ -68,6 +68,8 @@ uvx missioncache-install --uninstall                     # remove everything (pr
 uvx missioncache-install --all --yes --port 9999         # dashboard on a non-default port
 ```
 
+`--update` keeps the mode each part was installed in. A clone (`--local`) install updated from outside its clone moves to the PyPI release instead, says so, and records it, so later updates use PyPI too. Run the update from the clone to keep the clone install.
+
 Opt-out flags (`--no-statusline`, `--no-dashboard`, etc.) only take effect alongside `--all` or explicit opt-ins. Running them on their own drops you into the interactive wizard.
 
 State is tracked at `~/.claude/missioncache-install.state.json` so subsequent runs can reconcile what is already installed. Re-running the installer is idempotent.
