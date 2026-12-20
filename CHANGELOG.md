@@ -8,9 +8,13 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-21
+
 - A lead broadcast counts as delivered to a session only after its send was confirmed. A failed send leaves it waiting in that project's catch-up. (mcp-missioncache, missioncache-db, plugin)
 - A Codex uninstall that could not remove the marketplace keeps its files and record and exits with an error, so the next run retries. (missioncache-install)
 - When another marketplace named `missioncache` blocks the Codex install, the message says how to remove it. (missioncache-install)
+
+Published package versions: missioncache-db 1.0.46, mcp-missioncache 1.0.56, missioncache-install 1.0.39. Claude Code plugin 1.0.60. missioncache-dashboard is unchanged.
 
 ## 2026-12-20.2
 
