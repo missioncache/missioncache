@@ -154,6 +154,10 @@ Your projects in `~/.missioncache/` are never deleted, so you can install again 
 | WSL without systemd | `~/.claude/logs/missioncache-dashboard-autostart.log` |
 | Windows | `~/.claude/logs/missioncache-dashboard-windows.log` |
 
+**Grok Build refuses to call MissionCache tools.** Grok Build runs your Claude Code hooks from `~/.claude/settings.json`, even on tools outside a hook's matcher, and refuses the call when a hook prints anything that is not JSON. Make such a hook check the tool name and exit quietly for other tools.
+
+**MissionCache shows up twice in Grok Build's MCP list.** You also have the Claude Code plugin, and Grok Build loads it too. This is harmless. Leave both.
+
 **No statusline.** Open `~/.claude/settings.json`. `statusLine.command` must be `missioncache-statusline`. If it is not, run `uvx missioncache-install --statusline --yes`.
 
 ## More

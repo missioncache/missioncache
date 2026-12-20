@@ -95,9 +95,9 @@ VSCODE_USER_SETTINGS_PATH = (
 # rules reach no OpenCode session.
 OPENCODE_RULES_PATH = Path.home() / ".missioncache" / "opencode" / "missioncache-rules.md"
 CODEX_MARKETPLACE_DIR = Path.home() / ".missioncache" / "codex-marketplace"
-# Grok Build kept Cursor's folder after the rename: its desktop app reads user
-# skills from ~/.cursor/skills (and ~/.agents/skills), never ~/.grok/skills.
-# Its terminal app reads ~/.cursor too by default, through the same
+# Grok Build kept Cursor's folder after the rename. Its desktop app reads user
+# skills from several folders, ~/.cursor/skills and ~/.grok/skills among them.
+# Its terminal app reads ~/.cursor by default, through the same
 # compatibility switch that gives it ~/.cursor/mcp.json, so one copy here
 # serves both apps and stays paired with the server. ~/.agents/skills is left
 # alone: OpenCode reads it too and would list every command twice.
