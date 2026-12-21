@@ -1,0 +1,8 @@
+{
+  "name": "missioncache-extension-publish",
+  "private": true,
+  "description": "Pins vsce and its whole dependency tree for the Marketplace publish job.",
+  "dependencies": {
+    "@vscode/vsce": "4.1.1"
+  }
+}

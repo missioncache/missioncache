@@ -18,7 +18,8 @@ permissions:
   contents: read
 
 jobs:
-  # Holds no secrets, so repo and npm code never runs in a job that has a token.
+  # Holds no secrets and no id-token, so the extension's code and its npm
+  # dependencies never run in a job that can publish.
   build:
     runs-on: ubuntu-latest
     # Tag only. A dispatch from a branch would otherwise publish that branch's
@@ -76,12 +77,13 @@ jobs:
           if-no-files-found: error
 
   # Both publishes take the SAME artifact, so the registries cannot diverge, and
-  # neither packages anything: packaging inside a token-holding step would run
-  # package.json's vscode:prepublish as a child that inherits the token.
+  # neither packages anything: packaging inside a job that can publish would run
+  # package.json's vscode:prepublish as a child that inherits the credential.
   # They are independent jobs so that "Re-run failed jobs" retries only the one
-  # that failed. That is what recovers a half-publish, which is why skipDuplicate
-  # is off: a version that already exists now fails loudly instead of going green
-  # and shipping nothing, which is what a moved tag used to do.
+  # that failed. That is what recovers a half-publish, which is why neither skips
+  # duplicates (skipDuplicate is off, and vsce's --skip-duplicate is not passed):
+  # a version that already exists fails loudly instead of going green and
+  # shipping nothing, which is what a moved tag used to do.
   publish-open-vsx:
     needs: build
     runs-on: ubuntu-latest
@@ -105,11 +107,30 @@ jobs:
           dependencies: false
           skipDuplicate: false
 
+  # Trusted Publishing: no stored token. The Marketplace trusts this workflow
+  # file in this repo (a policy on the publisher's Trusted Publishing page) and
+  # swaps the job's GitHub OIDC token for a publish credential valid for up to
+  # 15 minutes. Any process in this job can ask for that token, so everything
+  # that runs here is locked: actions by commit, vsce and its whole dependency
+  # tree by .github/extension-publish/package-lock.json.
+  # The policy also names the marketplace environment, which GitHub lets only
+  # extension-v* tags deploy to. A branch can change the tag check above in its
+  # own copy of this file, but it cannot get a token the policy accepts.
   publish-marketplace:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
     steps:
+      # Only the lockfile directory, not the extension.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/extension-publish
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: missioncache-vsix
@@ -119,10 +140,22 @@ jobs:
         id: vsix
         run: echo "path=$(ls vsix/*.vsix)" >> "$GITHUB_OUTPUT"
 
-      - uses: HaaLeo/publish-vscode-extension@ca5561daa085dee804bf9f37fe0165785a9b14db # v2.0.0
+      # --oidc needs vsce 4.0.0 or newer, which needs Node 22. No npm cache: a
+      # cache restored into the job that can publish is one more thing to trust.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          pat: ${{ secrets.VSCE_PAT }}
-          registryUrl: https://marketplace.visualstudio.com
-          extensionFile: ${{ steps.vsix.outputs.path }}
-          dependencies: false
-          skipDuplicate: false
+          node-version: '22'
+
+      # --ignore-scripts skips vsce-sign's postinstall, which installs a signing
+      # binary. Publishing a ready vsix without --sign-tool never calls it.
+      - name: Install vsce from the lockfile
+        working-directory: .github/extension-publish
+        run: npm ci --ignore-scripts
+
+      # The path goes through env, not ${{ }} in the script, so a file name from
+      # the build artifact is never parsed as shell.
+      - name: Publish to the VS Marketplace
+        working-directory: .github/extension-publish
+        env:
+          VSIX: ${{ github.workspace }}/${{ steps.vsix.outputs.path }}
+        run: npx --no-install vsce publish --oidc --packagePath "$VSIX"
