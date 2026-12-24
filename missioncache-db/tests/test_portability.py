@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 import missioncache_db
-from missioncache_db import TaskDB, machine_map, portability
+from missioncache_db import TaskDB, events, machine_map, portability
 
 SSH_REMOTE = "git@github.com:example-org/web-app.git"
 CANON_REMOTE = "github.com/example-org/web-app"
@@ -1280,6 +1280,8 @@ class TestImportIdempotent:
         r2 = _import(mc_b, monkeypatch, bundle)
         assert r2["action"] == "updated"
         assert mc_b.db.get_task_by_name(name).id == first_id
+        # The change log names a new project once, not on the update.
+        assert [e["project"] for e in events.list_events(mc_b.db, kinds=["created"])] == [name]
         with mc_b.db.connection() as conn:
             count = conn.execute(
                 "SELECT COUNT(*) c FROM tasks WHERE name = ?", (name,)
@@ -1426,6 +1428,7 @@ class TestImportPlacementFailureRollback:
         assert any("rolled back" in n for n in report["notes"])
         assert report["task_id"] is None
         assert mc_b.db.get_task_by_name(name) is None
+        assert events.list_events(mc_b.db) == []
         assert not (mc_b.root / "active" / name).exists()
 
     def test_updated_row_restored_when_placement_fails(

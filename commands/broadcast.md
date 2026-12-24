@@ -11,6 +11,17 @@ Pass an update on to the live sessions it concerns: a decision, an outage, a ren
 
 `/missioncache:relay` is different: it sends one instruction to one session, which runs it only after you confirm there.
 
+## Passing a Change On (`--pass-on`)
+
+`--pass-on event <id> to <projects>` (or `events <id>, <id>`, up to five) comes from the lead itself, after Step 5 of `/missioncache:start-leading` read the events and picked the projects. Follow the workflow with these differences:
+
+- **Step 1:** skip it. `record_broadcast` refuses a session that is not the lead.
+- **Step 2:** the source is those event rows, read in this turn with `get_events`.
+- **Step 4:** exactly the named projects, and their sessions come from the tool's answer in Step 5: send to each title in `project_sessions` that `ListAgents` also shows. Never match a session to a project by its name here, because `billing-2` can be a project of its own. A title that two rows of `ListAgents` share gets no message. A project with no title there gets no message and reads the stored copy in its catch-up.
+- **Step 5:** pass `from_event_ids=[<id>]` and `projects=["<projects>"]`, and no `source`. The tool fills in the source and opens the text with "<project> recorded:", because the lead read the record and did not check the fact. With events of several projects, name the project and the date next to each fact. Pass `user_approved=true` only after the user said yes to this send. When the tool refuses, do not send. Two refusals you fix yourself and store again: a text that is too long, and an event that already went to a project (leave out what the message lists). Any other one waits for the user. Never store it again without `from_event_ids` or `projects`.
+- **Step 6:** the "Possible effect" line names the open item you quoted from that project.
+- **Step 8:** one line, as Step 5 of `/missioncache:start-leading` shows it.
+
 ## Workflow
 
 ### Step 1: Check This Is the Lead

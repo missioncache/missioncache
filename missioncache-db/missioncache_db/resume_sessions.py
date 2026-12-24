@@ -28,7 +28,7 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 CLOSED_CAP = 500
 NO_PID_CLOSE_HOURS = 24
@@ -76,19 +76,18 @@ def _clean(text: object) -> Optional[str]:
 
 def migrate(conn: sqlite3.Connection) -> None:
     """Add the columns the DDL has and an existing table lacks."""
-    from missioncache_db import RESUME_SESSIONS_SCHEMA
+    from missioncache_db import RESUME_SESSIONS_SCHEMA, add_missing_columns
 
-    have = {r[1] for r in conn.execute("PRAGMA table_info(resume_sessions)")}
     mem = sqlite3.connect(":memory:")
     try:
         mem.executescript(RESUME_SESSIONS_SCHEMA)
         wanted = mem.execute("PRAGMA table_info(resume_sessions)").fetchall()
     finally:
         mem.close()
-    for _cid, name, col_type, notnull, default, _pk in wanted:
-        if name not in have:
-            extra = (" NOT NULL" if notnull else "") + (f" DEFAULT {default}" if default is not None else "")
-            conn.execute(f"ALTER TABLE resume_sessions ADD COLUMN {name} {col_type}{extra}")
+    add_missing_columns(conn, "resume_sessions", {
+        name: col_type + (" NOT NULL" if notnull else "") + (f" DEFAULT {default}" if default is not None else "")
+        for _cid, name, col_type, notnull, default, _pk in wanted
+    })
 
 
 def hook_connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
@@ -116,6 +115,39 @@ def claude_session_record(pid: int) -> Optional[Dict[str, Any]]:
     """Claude Code's own ``~/.claude/sessions/<pid>.json``: the session id the
     process runs now and its name. It exists only while the process runs."""
     return _read_json(Path.home() / ".claude" / "sessions" / f"{pid}.json")
+
+
+def _own_record(session_id: str) -> Dict[str, Any]:
+    """Claude Code's record of the process ``session_id`` was started in."""
+    from missioncache_db import session_pid_path
+
+    pid = (_read_json(session_pid_path(session_id)) or {}).get("pid")
+    return (claude_session_record(pid) if isinstance(pid, int) else None) or {}
+
+
+def gave_way(session_id: str) -> bool:
+    """Whether the process of ``session_id`` runs another session now, after a
+    /clear or a /resume. False when Claude Code's record does not say."""
+    return _own_record(session_id).get("sessionId", session_id) != session_id
+
+
+def shown_name(session_id: str) -> Optional[Tuple[str, str]]:
+    """The name Claude Code shows for a running session, which is the address
+    ``SendMessage`` takes, and the local time it got it.
+
+    The title MissionCache applied can differ: a resumed session shows another
+    name until its first prompt, and the user can rename one. None when Claude
+    Code's record does not say, or its process runs another session now.
+    """
+    own = _own_record(session_id)
+    name, since = _clean(own.get("name")), own.get("nameSince")
+    # A name that had to be cleaned is not the address any more.
+    if own.get("sessionId") != session_id or not name or name != own["name"]:
+        return None
+    try:
+        return name, datetime.fromtimestamp(since / 1000).strftime(_STAMP)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
 def scan_titles(path: Optional[str], offset: int, titles: Dict[str, Optional[str]]) -> int:

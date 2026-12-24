@@ -8,6 +8,15 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+- The lead session now passes a change in one project on to others it affects, and tells you what it sent. (plugin, mcp-missioncache, missioncache-db)
+- A new project's session gets what the other projects already know about its work, sent by the lead. (plugin, mcp-missioncache, missioncache-db)
+- A session says when lead updates wait for it, also when only an earlier session of the project got them. (plugin, mcp-missioncache, missioncache-db)
+- A lead that starts within 3 days goes on from the last lead's check, also after `/missioncache:stop-leading`. (plugin, missioncache-db)
+- Change notices reach a session also after it was resumed or renamed. (missioncache-db, mcp-missioncache)
+- `get_events` takes `contains`, to find changes by a word in the text, the ticket or the project name. (mcp-missioncache, missioncache-db)
+- New `get_broadcasts` tool: the lead sees what it already sent, and to which projects. (mcp-missioncache, missioncache-db)
+- The change log shows when a project was created, in the dashboard too. (missioncache-dashboard, mcp-missioncache, missioncache-db)
+
 ## 2026-12-21
 
 - A lead broadcast counts as delivered to a session only after its send was confirmed. A failed send leaves it waiting in that project's catch-up. (mcp-missioncache, missioncache-db, plugin)

@@ -195,6 +195,11 @@ def create_missioncache_files(
         else:
             repo_id = repo.id
 
+        # force=True can rewrite a project that already exists, and a new one
+        # can take the name of a completed one, so new means a new id.
+        with db.connection() as conn:
+            known = {r[0] for r in conn.execute("SELECT id FROM tasks WHERE name = ?", (project_name,))}
+
         # Create the files under MISSIONCACHE_ROOT
         files = project_files.create_missioncache_files(
             task_name=project_name,
@@ -238,6 +243,13 @@ def create_missioncache_files(
                 )
 
         _notify_dashboard_task_created()
+        # The description and first tasks, because the lead session judges from
+        # this row what the other projects already know about the new one.
+        if task and task.id not in known:
+            titles = [str(t.get("title") or "") if isinstance(t, dict) else str(t) for t in tasks or []]
+            titles = [t for t in titles if t][:5]
+            first = f". First tasks: {'; '.join(titles)}" if titles else ""
+            record_tool_events(project_name, [("created", f"Project created: {description}{first}", None)])
 
         # Bind the current session to the new project so the statusline
         # picks it up immediately, atomically with task creation. None or
@@ -291,7 +303,7 @@ def create_missioncache_files(
                     "The link self-heals on the next scan once the parent "
                     "resolves unambiguously."
                 )
-        return result
+        return attach_lead_session(result)
 
     except MissionCacheError as e:
         return e.to_dict()
@@ -690,14 +702,15 @@ def _stamp_shared_seen_for_fork_reader(
     return True
 
 
-def _catchup_waiting(project_name: str) -> dict | None:
+def _catchup_waiting(project_name: str, session_id: str | None) -> dict | None:
     """The lead broadcasts a catch-up would show this project and it has not
     seen, or None when there are none or the project has no database row.
 
     Family changes are left out: a fork's resume already shows its parent's
     newest changes, and they include the project's own saves. A broadcast
-    whose ``sent_to`` names one of this project's sessions already arrived
-    live. Read-only. Raises on a database error, for the caller to report.
+    that reached ``session_id`` live is not counted, one that reached only
+    another session of the project is. Read-only.
+    Raises on a database error, for the caller to report.
     """
     from missioncache_db import broadcasts
 
@@ -705,7 +718,7 @@ def _catchup_waiting(project_name: str) -> dict | None:
     task = db.get_task_by_name(project_name)
     if task is None:
         return None
-    unseen = broadcasts.unseen_broadcasts(db, task)
+    unseen = broadcasts.unseen_broadcasts(db, task, session_id)
     return {"broadcasts": unseen["count"], "since": unseen["since"]} if unseen["count"] else None
 
 
@@ -746,7 +759,7 @@ def get_context_digest(
     items with an ``overdue`` flag each), with PM health warnings (overdue
     items, due-soon project) merged into ``health_warnings``. ``catchup_waiting``
     counts the lead broadcasts get_catchup would show that did not already
-    arrive live ({broadcasts, since}), or is null when none wait. A
+    arrive live in this session ({broadcasts, since}), or is null when none wait. A
     failed count adds a health warning. When the DB
     is unavailable these degrade to null/empty - a resume never fails on
     them.
@@ -819,7 +832,7 @@ def get_context_digest(
 
         digest["catchup_waiting"] = None
         try:
-            digest["catchup_waiting"] = _catchup_waiting(project_name)
+            digest["catchup_waiting"] = _catchup_waiting(project_name, _resolve_session_id(session_id))
         except Exception:
             logger.warning("catch-up count unavailable for %r", project_name, exc_info=True)
             digest["health_warnings"] = digest["health_warnings"] + [

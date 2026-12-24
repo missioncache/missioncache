@@ -238,9 +238,11 @@ def test_get_events_pages_from_the_cursor_and_flags_more(project):
     assert [e["what"] for e in page["events"]] == ["b"] and page["has_more"] is True
     rest = tools_pm.get_events(after_id=page["events"][0]["id"], limit=1)
     assert [e["what"] for e in rest["events"]] == ["c"] and rest["has_more"] is False
+    assert [e["what"] for e in tools_pm.get_events(kinds=["recent_change"], contains="B")["events"]] == ["b"]
 
 
 def test_get_events_refuses_bad_input(project):
+    assert tools_pm.get_events(contains="x" * 201)["code"] == "VALIDATION_ERROR"
     result = tools_pm.get_events(kinds=["recnet_change"])
     assert result["error"] is True and "recnet_change" in result["message"]
     result = tools_pm.get_events(since="yesterday")

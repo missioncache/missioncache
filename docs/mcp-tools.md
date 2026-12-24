@@ -1,6 +1,6 @@
 # MCP Tools
 
-This document covers the MissionCache MCP server: the 44 tools that expose MissionCache's task database, MissionCache files, time tracking, and project-management items to Claude Code over the Model Context Protocol. It is the layer that makes `/missioncache:new`, `/missioncache:load`, and the rest of the slash commands work - the command files are thin wrappers that tell Claude which MCP tools to call in what order, and this doc is the reference for everything those tools do.
+This document covers the MissionCache MCP server: the 46 tools that expose MissionCache's task database, MissionCache files, time tracking, and project-management items to Claude Code over the Model Context Protocol. It is the layer that makes `/missioncache:new`, `/missioncache:load`, and the rest of the slash commands work - the command files are thin wrappers that tell Claude which MCP tools to call in what order, and this doc is the reference for everything those tools do.
 
 It assumes you have read [`architecture.md`](./architecture.md) for the shared vocabulary (`tasks.db`, `~/.missioncache/active/<project>/`, `full_path`, heartbeats and sessions, the repo model). If a term in this doc is not defined here, it is defined there.
 
@@ -57,9 +57,9 @@ The `dict` return is also a FastMCP quirk. Tools could return Pydantic models di
 | `tools_docs.py` | 7 | MissionCache files: create, get, update context, get digest, update tasks, get progress, move between projects |
 | `tools_tracking.py` | 7 | Time tracking and repository management |
 | `tools_active.py` | 2 | Active-task pointer for the statusline: set/clear in-progress checklist tasks |
-| `tools_pm.py` | 17 | Project management: action items, stakeholders, tickets, project due date, cross-project portfolio, event log, plus the lead board, relay, broadcast and catch-up tools |
+| `tools_pm.py` | 19 | Project management: action items, stakeholders, tickets, project due date, cross-project portfolio, event log, plus the lead board, relay, broadcast and catch-up tools |
 
-**Total: 44 tools.** The rest of this doc walks through them module by module. The style is reference-oriented: each tool gets a brief "when to use this", its parameter list with types and defaults, and what comes back on success. Error behavior is uniform across tools and covered in the [error handling](#error-handling) section instead of being repeated per tool.
+**Total: 46 tools.** The rest of this doc walks through them module by module. The style is reference-oriented: each tool gets a brief "when to use this", its parameter list with types and defaults, and what comes back on success. Error behavior is uniform across tools and covered in the [error handling](#error-handling) section instead of being repeated per tool.
 
 ## Task lifecycle tools (`tools_tasks.py`)
 
@@ -132,7 +132,7 @@ The resolution order is documented in `find_task_for_cwd`: per-session file (`pr
 - `jira_key: str | None = None` - Optional JIRA ticket ID for display.
 - `category: str | None = None` - Project category, one of the 13 `CATEGORIES` values (bug, feature, refactor, test, docs, infra, ui, api, database, security, perf, coding, noncoding) or an existing custom category (defined in the dashboard Settings). Validated inline; invalid values return `VALIDATION_ERROR`.
 
-**Returns:** `CreateTaskResult` with `task_id`, `task_name`, `task_type`, `category`, and `missioncache_path` (the directory created on disk, or `None` for non-coding tasks).
+**Returns:** `CreateTaskResult` with `task_id`, `task_name`, `task_type`, `category`, and `missioncache_path` (the directory created on disk, or `None` for non-coding tasks), plus `lead_session` when another session is the live lead.
 
 Non-coding tasks do not get a directory - they exist only as DB rows and use `add_task_update` for progress notes. This is the split between "projects with files you edit" and "projects you log notes against" (meetings, reviews, investigations).
 
@@ -224,7 +224,7 @@ These tools operate on the `-tasks.md`, `-context.md`, `-plan.md` files under `~
 - `plan: dict | None = None` - Plan content dict with keys like `summary`, `goals`, `approach`. Structure is flexible - the template renderer picks up what it finds.
 - `fork_of: str | None = None` - Parent project name to fork from. Writes a `**Fork of:** <parent>` line into the new context header; the registration scan reconciles that header into the DB parent link, and the parent's context file becomes this project's shared knowledge layer. `/missioncache:fork` sets this. The parent should already exist (active or completed).
 
-**Returns:** `{"success": True, "task_id": int, "task_name": str, "category": str | None, "files": MissionCacheFiles}` where `MissionCacheFiles` has `task_dir`, `plan_file`, `context_file`, `tasks_file`, `prompts_dir`. When `fork_of` was passed, also `fork_of`, `fork_linked` (whether the DB link now points at the requested parent - `False` if the parent did not resolve unambiguously yet), and, when not linked, `fork_warning`.
+**Returns:** `{"success": True, "task_id": int, "task_name": str, "category": str | None, "files": MissionCacheFiles}` where `MissionCacheFiles` has `task_dir`, `plan_file`, `context_file`, `tasks_file`, `prompts_dir`. `lead_session` is added when another session is the live lead. When `fork_of` was passed, also `fork_of`, `fork_linked` (whether the DB link now points at the requested parent - `False` if the parent did not resolve unambiguously yet), and, when not linked, `fork_warning`.
 
 Internally this is a four-step dance:
 
@@ -280,7 +280,7 @@ The underlying writer (`project_files.update_context_file`) updates the "Last Up
 
 **`live_sessions`** is the notification hook, and it is not unique to this tool: every MCP tool that rewrites or moves a project's files carries it - `update_context_file`, `update_tasks_file`, `move_to_project`, the five PM mutators, `rename_task`, and `complete_task` / `reopen_task` (see each tool's section). Here it lists other live Claude Code sessions bound to the project that owns `context_file` - derived from the filename, so it covers writes into *another* project's context as well as your own - each as `{session_id, title, last_active}`. The key is omitted when the list is empty, when the context filename carries no project name (the subtask layout writes a bare `context.md`), and when this session's own id cannot be resolved (without it the caller cannot exclude itself, and since `ListAgents` never lists the calling session, its own row would always fail to match). Dashboard and CLI writes do not notify: the notification is acted on by Claude reading the tool response, and those writers have no Claude on the response side.
 
-**`lead_session`** rides the same set of tools, alongside `live_sessions` and under the same conditions, whenever a session has been designated project manager with `/missioncache:start-leading` and it is not the caller. It is a single `{title, since}` object rather than a list, since there is one lead by construction, and its `title` is the lead's session title: its project's title, or `missioncache-lead` for a lead with no project. It is project-independent, so it appears on every write to every project, including ones with no live peers at all. When the lead is already in `live_sessions` for the written project, it is left out here, so the lead hears about the change once. The writing session tells it about the change the same way it tells project peers, per the "Telling the lead" procedure in `rules/missioncache.md`. The key is omitted when there is no lead, when the designated session is not running, and when the caller is the lead.
+**`lead_session`** rides the same set of tools, alongside `live_sessions` and under the same conditions, whenever a session has been designated project manager with `/missioncache:start-leading` and it is not the caller. It is a single `{title, since}` object rather than a list, since there is one lead by construction, and its `title` is the lead's session title: its project's title, or `missioncache-lead` for a lead with no project. The two create tools, `create_task` and `create_missioncache_files`, return it too. It is project-independent, so it appears on every write to every project, including ones with no live peers at all. When the lead is already in `live_sessions` for the written project, it is left out here, so the lead hears about the change once. The writing session tells it about the change the same way it tells project peers, per the "Telling the lead" procedure in `rules/missioncache.md`. The key is omitted when there is no lead, when the designated session is not running, and when the caller is the lead.
 
 The caller identifies itself through `CLAUDE_CODE_SESSION_ID` in the MCP subprocess's own environment. Do not try to derive this from the process tree: a single `claude` process hosts many sessions at once (measured: twelve sessions under one pid), so pid to session is one-to-many and cannot identify the caller. The env var is imperfect - during a resume a subprocess was once observed carrying an id the conversation did not use - but a wrong exclusion only costs one spurious ask-the-user, never a wrong write.
 
@@ -300,7 +300,7 @@ A session is listed only when its recorded pid **proves** it is still running. `
 
 `waiting_on` and `next_steps` are the verbatim section bodies. `section_index` gives every `## ` heading with its 1-based line number, so a follow-up targeted Read (offset/limit) can fetch one specific section without loading the file. `health_warnings` carries the same per-project findings as `missioncache-db health`.
 
-The digest also carries the PM layer (DB-side, best-effort): `due_date` (the project's target date or `None`) and `action_items_open` (open action items as `{"id", "label", "what", "requested_by", "assignee", "due_date", "overdue", "source"}`), with the PM health warnings merged into `health_warnings`. When the DB is unavailable these degrade to `None`/`[]` - a resume never fails on them. `catchup_waiting` counts the lead broadcasts `get_catchup` would show that did not already reach one of the project's sessions live, as `{"broadcasts", "since"}`, or is `None` when none wait. A failed count adds a line to `health_warnings`.
+The digest also carries the PM layer (DB-side, best-effort): `due_date` (the project's target date or `None`) and `action_items_open` (open action items as `{"id", "label", "what", "requested_by", "assignee", "due_date", "overdue", "source"}`), with the PM health warnings merged into `health_warnings`. When the DB is unavailable these degrade to `None`/`[]` - a resume never fails on them. `catchup_waiting` counts the lead broadcasts `get_catchup` would show that did not reach the calling session live, as `{"broadcasts", "since"}`, or is `None` when none wait. A failed count adds a line to `health_warnings`.
 
 For a **fork** (its context header carries `**Fork of:** <parent>`), `is_fork` is `True` and `parent_digest` describes the parent's shared context: `{"name", "context_file", "last_updated", "context_mtime", "changed_since_seen"}`. The parent is resolved from `active/` then `completed/`, so a completed parent's shared layer stays reachable. If the parent cannot be read, `parent_digest` is `None` and `fork_parent_error` explains why - `is_fork` stays `True` so the caller can still show the fork and prompt a manual re-read rather than silently downgrading to a plain resume. `changed_since_seen` is `True`/`False` when `seen_mtime` was passed, else `None`.
 
@@ -532,9 +532,9 @@ Read-only and session-neutral: unlike `get_task`, it never binds the calling ses
 
 **When to use:** A lead or tracking session wants to know what changed since its last look, without depending on peers' messages. The lead's `--delta` tick is the main caller: it passes the `after_id` that `missioncache-db lead show --json` returns as its cursor and stamps the newest id back with `lead mark`.
 
-**What is recorded:** each Recent Changes line, Waiting-on row added or resolved, and task ticked through `update_context_file` / `update_tasks_file`; a move between projects; and every action-item, due-date, complete, reopen and rename write, whether it came from a session, the dashboard or the CLI. Next Steps, Gotchas, decisions, removals, stakeholders and tickets are not recorded.
+**What is recorded:** each Recent Changes line, Waiting-on row added or resolved, and task ticked through `update_context_file` / `update_tasks_file`; a move between projects; a new project (from a create tool, `missioncache-db create-task` or an import, not a folder the scan finds); and every action-item, due-date, complete, reopen and rename write, whether it came from a session, the dashboard or the CLI. Next Steps, Gotchas, decisions, removals, stakeholders and tickets are not recorded.
 
-**Parameters:** `after_id: int | None` (only events newer than this id: the exact cursor for "what is new"), `since: str | None` (local `YYYY-MM-DD` or `YYYY-MM-DD HH:MM[:SS]`, an ISO `T` accepted), `project: str | None`, `kinds: list[str] | None` (`recent_change`, `waiting_added`, `waiting_resolved`, `task_done`, `action_item`, `due_date`, `moved`, `renamed`, `completed`, `reopened`, `relayed`), `limit: int = 100` (at most 1000).
+**Parameters:** `after_id: int | None` (only events newer than this id: the exact cursor for "what is new"), `since: str | None` (local `YYYY-MM-DD` or `YYYY-MM-DD HH:MM[:SS]`, an ISO `T` accepted), `project: str | None`, `kinds: list[str] | None` (`created`, `recent_change`, `waiting_added`, `waiting_resolved`, `task_done`, `action_item`, `due_date`, `moved`, `renamed`, `completed`, `reopened`, `relayed`), `contains: str | None` (only events whose text, ticket or project name holds this, up to 200 characters, ignoring the case of ASCII letters), `limit: int = 100` (at most 1000).
 
 **Returns:** `count`, `has_more` and `events`, newest first, each with `id`, `project`, `task_id`, `kind`, `what`, `ticket`, `section`, `source_session` and `created_at`. With `after_id` the page is the oldest events after the cursor, so a reader that stamps the newest `id` it got never skips one, and `has_more` says the log holds rows past the page. An unknown kind or a malformed `since` is a validation error.
 
@@ -598,13 +598,23 @@ Wrappers over `missioncache_db.broadcasts`. The lead stores an update once, and 
 
 **When to use:** In the lead session, before sending an update to the live sessions it concerns. It checks the text, and the returned `text` is the clean line to send. `/missioncache:broadcast` does both. Only the lead session may call it.
 
-**Parameters:** `topic: str` (up to 120 characters), `text: str` (the facts common to every recipient, up to 1000 characters), `source: str | None` (a link, a ticket or a session, up to 300), `tags: list[str] | None` (up to 12 of up to 40 characters, lowercased, to help a later catch-up judge relevance), `sent_to: list[str] | None` (ignored, pass the titles to `record_broadcast_delivery` after sending), `projects: list[str] | None` (only these projects see it in a catch-up, leave out for every project). Anything too long is refused, not cut.
+**Parameters:** `topic: str` (up to 120 characters), `text: str` (the facts common to every recipient, up to 1000 characters), `source: str | None` (a link, a ticket or a session, up to 300), `tags: list[str] | None` (up to 12 of up to 40 characters, lowercased, to help a later catch-up judge relevance), `sent_to: list[str] | None` (ignored, pass the titles to `record_broadcast_delivery` after sending), `projects: list[str] | None` (only these projects see it in a catch-up, leave out for every project), `from_event_ids: list[int] | None` (pass these logged changes on to `projects`, up to 5), `user_approved: bool` (default `False`). Anything too long is refused, not cut.
 
-**Returns:** `{"success": True, "broadcast"}` with the stored row, `{"success": False, "reason"}` when the caller is not the lead, or a validation error.
+**Returns:** `{"success": True, "broadcast"}` with the stored row, plus `project_sessions` (`[{"project", "title"}]`, the live sessions bound to the named projects, each under the name Claude Code shows for it now, without a session whose name or project cannot be checked) when `projects` was given, and a `warning` when they could not be listed, `{"success": False, "reason"}` when the caller is not the lead, or a validation error.
+
+**Passing a change on:** with `from_event_ids`, the tool sets `source` to `<project> event <id>` for each event, opens `text` with `<project> recorded:` (`Recorded by <projects>:` for several) and stores the event ids in `from_events`. It refuses a call with no `projects` or with its own `source`, a project one of the events came from, and a project that already got one of them. A change that would reach more than 5 projects over all its sends, a sixth send within an hour, or a text or tag that looks like it holds a secret needs `user_approved=True`, which the lead passes only after the user said yes. The row is then tagged `user-approved`.
+
+### `get_broadcasts`
+
+**When to use:** In the lead session, before passing a change on, to see what was already sent. Only the lead session may call it. Read-only.
+
+**Parameters:** `limit: int = 10` (at most 50), `since: str | None` (local time, as in `get_events`).
+
+**Returns:** `{"success": True, "broadcasts"}`, newest first, with project names in each row's `projects` (`None` means every project), `{"success": False, "reason"}` when the caller is not the lead, or a validation error.
 
 ### `record_broadcast_delivery`
 
-**When to use:** In the lead session, after sending a stored broadcast. It adds the sessions the update reached to the broadcast's `sent_to`. A project with no session named there still sees the broadcast as waiting, in its catch-up and in the `catchup_waiting` count on load. Only the lead session may call it.
+**When to use:** In the lead session, after sending a stored broadcast. It adds the sessions the update reached to the broadcast's `sent_to`, and keeps the id of the live session that had each title since before the broadcast was stored. When no single session did, the update is announced again rather than missed. A project with no session named there, or another session of the project than the one it reached, still sees the broadcast as waiting, in its catch-up and in the `catchup_waiting` count on load. Only the lead session may call it.
 
 **Parameters:** `broadcast_id: int` (the `id` `record_broadcast` returned), `delivered_to: list[str]` (the session titles whose send was confirmed).
 

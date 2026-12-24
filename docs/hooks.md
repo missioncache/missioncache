@@ -45,7 +45,7 @@ Six hooks, four events: `UserPromptSubmit` runs *three* scripts (activity_tracke
 |-------|-------------|---------|--------------|
 | `SessionStart` | `session_start.py` | 10s | Detect active task for cwd, write session state, install bundled rules, emit context block to Claude |
 | `UserPromptSubmit` | `activity_tracker.py` | 5s | Record a heartbeat in the DB for time tracking |
-| `UserPromptSubmit` | `task_tracker.py` | 5s | Detect task-vs-context divergence and emit a reminder if Claude is forgetting to flip checkboxes |
+| `UserPromptSubmit` | `task_tracker.py` | 5s | Detect task-vs-context divergence and emit a reminder if Claude is forgetting to flip checkboxes. Say once when lead updates wait for the project |
 | `UserPromptSubmit` | `session_title.py` | 5s | Name the session after the project it is bound to, so other sessions can address it |
 | `PreCompact` | `pre_compact.py` | 30s | Save the recent turns to the journal and leave a one-line Pre-Compact Snapshot pointer in Recent Changes |
 | `SessionEnd` | `session_end.py` | 1.5s by default, shared by every SessionEnd hook (the user can raise it with `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS`, a plugin cannot) | Close the session's entry in the resume lists, into Saved or Closed |
@@ -87,7 +87,8 @@ The fallback is keyed on `CLAUDE_SESSION_ID`, which Claude Code does **not** inj
    - Includes a `/missioncache:load` tip and a task-tracking discipline reminder telling Claude to use `mcp__plugin_missioncache_pm__update_tasks_file` instead of the built-in TaskCreate tool for MissionCache tasks.
 A SessionStart that carries `agent_id` belongs to a subagent that compacted, and the hook returns at once: the project block is for the main session. A `fork` source (a session forked from another) is handled like `resume` and `compact`: an unbound fork gets the hint to bind, and the parallel-session warning leaves out the parent it was forked from. The exception is a parent still running in another process, such as a fork opened in a second terminal: that is two live sessions in one folder, so it is warned about.
 
-4. **Skip silently on failure.** If `missioncache_db` cannot be imported (minimal install, not set up yet, whatever), the hook bails out quietly. Nothing on stdout, nothing in stderr, Claude's session proceeds as if no hook ran. Rules installation still runs independently - it does not depend on `missioncache_db` at all.
+4. **Remind the lead.** On `resume` and `compact`, a session that holds the lead role gets a `## Lead session` block: the role survived, the loop may need an offer to restart, and the Step 5 rules read from `commands/start-leading.md`. On `resume` it also says how many changes other sessions logged since the last check. Rules that cannot be read become "pass nothing on", and a count that fails is said rather than left out.
+5. **Skip silently on failure.** If `missioncache_db` cannot be imported (minimal install, not set up yet, whatever), the hook bails out quietly. Nothing on stdout, nothing in stderr, Claude's session proceeds as if no hook ran. Rules installation still runs independently - it does not depend on `missioncache_db` at all.
 
 **State files written:**
 
@@ -165,6 +166,8 @@ The rationale is embedded in the module docstring and worth quoting:
 5. Otherwise, if the context file was saved after the tasks file while items are still unchecked, print one line saying the tasks file may be stale. It names both save times and the unchecked count, not the tasks themselves, since Claude can read the tasks file when it needs them. Each context save gets this line at most once.
 
 Both reminders are one line on purpose. They land in the context on every save that leaves the tasks file behind, and most of those saves finished nothing, so a long reminder costs context for no gain. The note that Claude Code's built-in `TaskCreate` is not the MissionCache tasks file lives once in the `session_start` output instead of in every reminder.
+
+**Lead updates:** before the two checks, the hook counts the lead broadcasts that wait for this session's project and says once how many there are, with `/missioncache:catchup` as the way to read them. The newest one it told is kept per project in its state file, so a newer one is said again and a session that moves to another project hears about that project's too. A slash command gets no line and marks nothing as said, so after a `/missioncache:load` that showed the count the next prompt can repeat it once.
 
 **Same skip patterns as activity_tracker**, same subagent guard, same `source` filter, same list-vs-string prompt flattening. These two hooks mirror each other in structure because they fire on the same event and share the same input shape.
 
@@ -252,6 +255,7 @@ Hooks write to a surprising number of places. Here is the complete map:
 | `~/.claude/hooks/state/session-pids/<session-id>.json` | session_start `write_session_pid` (removes an old record when the pid cannot be resolved) | `missioncache_db.session_is_alive` (parallel-session detection, live-session lookup) | JSON file |
 | `~/.claude/hooks/state/session-title/<session-id>.json` | session_title | `missioncache_db.live_sessions_for_project`, `live_sessions_all` | JSON file |
 | `~/.claude/hooks-state.db:lead_session` | `missioncache-db lead set` (via `/missioncache:start-leading`) | session_title (title of a lead with no project), session_start (post-compaction reminder), every MCP write tool (`lead_session` field), `/missioncache:brief --delta` (the cursor, via `lead show` / `lead mark`), `prune-sessions` | SQLite row |
+| `~/.claude/hooks-state.db:lead_last_check` | `missioncache-db lead set`, `lead stop` and the session prune, before they delete the lead row | `missioncache-db lead set`, so a lead that starts within 3 days goes on from there | SQLite row |
 | `~/.claude/hooks/state/shared-seen/<session-id>.json` | `/missioncache:fork` (seeds it), `/missioncache:load`, `/missioncache:save` | statusline | JSON file |
 | `~/.claude/rules/*.md` | session_start `install_bundled_rules` | Claude Code (auto-loaded) | Markdown files with ownership marker |
 

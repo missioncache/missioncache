@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime
+from functools import partial
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -1231,6 +1232,77 @@ class TestTaskTracker:
 
             importlib.reload(mod)
             mod.main()
+
+    def test_waiting_broadcasts_are_said_once(self, tmp_path, monkeypatch, capsys):
+        """Also with no tasks file and after a clear of the divergence state, and
+        a newer broadcast is said again. A load marks nothing as said, because
+        it can still be cancelled."""
+        import importlib
+
+        import hooks.task_tracker as mod
+        import missioncache_db
+        from missioncache_db import TaskDB, broadcasts
+
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        db = TaskDB(db_path=tmp_path / "t.db")
+        db.initialize()
+        task = db.create_task("billing", task_type="non-coding")
+        monkeypatch.setattr(missioncache_db, "TaskDB", lambda: db)
+        search = db.create_task("search", task_type="non-coding")
+        bound = [task]
+        monkeypatch.setattr(db, "find_task_for_cwd", lambda cwd, sid: bound[0])
+        importlib.reload(mod)
+
+        def prompt(text, **extra):
+            data = {"session_id": "s1", "cwd": str(tmp_path), "prompt": text, **extra}
+            monkeypatch.setattr("sys.stdin", StringIO(json.dumps(data)))
+            mod.main()
+            return capsys.readouterr().out
+
+        assert prompt("hello") == ""
+        broadcasts.record_broadcast(db, "one", "news")
+        assert prompt("a peer message", source="system") == ""
+        assert "1 update(s) from the lead session wait for billing" in prompt("hello")
+        mod._clear_divergence_state(mod._divergence_state_file("s1"))
+        assert prompt("hello") == ""
+        broadcasts.record_broadcast(db, "two", "news")
+        assert "2 update(s)" in prompt("hello")
+        broadcasts.record_broadcast(db, "three", "news")
+        assert prompt("/missioncache:load billing") == ""
+        assert "3 update(s)" in prompt("hello")
+        assert prompt("hello") == ""
+        # The other project was not told, and going back repeats nothing.
+        bound[0] = search
+        assert prompt("/missioncache:catchup search") == ""
+        assert "3 update(s) from the lead session wait for search" in prompt("hello")
+        bound[0] = task
+        assert prompt("hello") == ""
+
+    def test_a_broadcast_is_news_to_the_session_it_did_not_reach(self, tmp_path, monkeypatch, capsys):
+        """The hook asks for its own session, not for the project."""
+        import importlib
+
+        import hooks.task_tracker as mod
+        import missioncache_db
+        from missioncache_db import TaskDB, broadcasts
+
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        db = TaskDB(db_path=tmp_path / "t.db")
+        db.initialize()
+        task = db.create_task("billing", task_type="non-coding")
+        monkeypatch.setattr(missioncache_db, "TaskDB", lambda: db)
+        monkeypatch.setattr(db, "find_task_for_cwd", lambda cwd, sid: task)
+        monkeypatch.setattr(missioncache_db, "live_sessions_all", lambda: [{"session_id": "s1"}])
+        monkeypatch.setattr(
+            missioncache_db.resume_sessions, "shown_name", lambda sid: ("billing", "2020-01-01 00:00:00"))
+        importlib.reload(mod)
+        row = broadcasts.record_broadcast(db, "one", "news")
+        broadcasts.mark_delivered(db, row["id"], ["billing"])
+        for sid, told in (("s1", False), ("s2", True)):
+            data = {"session_id": sid, "cwd": str(tmp_path), "prompt": "hello"}
+            monkeypatch.setattr("sys.stdin", StringIO(json.dumps(data)))
+            mod.main()
+            assert ("1 update(s)" in capsys.readouterr().out) is told
 
     def test_no_active_project_silent(self, monkeypatch, capsys):
         """Returns silently when there's no MissionCache project for the cwd."""
@@ -3818,6 +3890,11 @@ class TestLeadSessionTitle:
         assert missioncache_db.read_session_title("sid-lead")["title"] == "some-project"
 
 
+def _count_in(db, count, _db, *args):
+    """Count in ``db``: the hook opens its own TaskDB, which _run mocks."""
+    return count(db, *args)
+
+
 class TestLeadSessionStartReminder:
     """Spec: the lead role lives in the DB, so after a compaction or resume the
     session-start hook must remind the session it is the lead. A fresh startup
@@ -3881,7 +3958,84 @@ class TestLeadSessionStartReminder:
         monkeypatch.setattr(missioncache_db, "HOOKS_STATE_DB_PATH", tmp_path / ".claude" / "hooks-state.db")
         (tmp_path / ".claude").mkdir(parents=True, exist_ok=True)
         missioncache_db.set_lead_session("sid-lead")
-        assert "## Lead session" in self._run(monkeypatch, capsys, tmp_path, "sid-lead", "resume")
+        out = self._run(monkeypatch, capsys, tmp_path, "sid-lead", "resume")
+        assert "## Lead session" in out
+        # The rules for passing a change on come back with the role: the
+        # command text that carried them is gone after a compaction.
+        assert "Quote what it changes there" in out
+        assert "lead-pass-on" not in out, "the markers themselves are not printed"
+        assert "### Step 6" not in out, "only the marked part is printed"
+        assert "### Step 5 of /missioncache:start-leading" in out, "brief and broadcast look for that name"
+        assert len(out) < 9000, "Claude Code cuts a hook's output at 10,000 characters"
+
+    @pytest.mark.parametrize("content", [
+        None, "no markers", "<!-- lead-pass-on -->\nstart only", "<!-- lead-pass-on -->\n<!-- /lead-pass-on -->", b"<!-- lead-pass-on -->\xff<!-- /lead-pass-on -->"])
+    def test_unreadable_rules_say_to_pass_nothing_on(self, tmp_path, monkeypatch, content):
+        import hooks.session_start as mod
+
+        (tmp_path / "hooks").mkdir()
+        (tmp_path / "commands").mkdir()
+        if content is not None:
+            data = content if isinstance(content, bytes) else content.encode()
+            (tmp_path / "commands" / "start-leading.md").write_bytes(data)
+        monkeypatch.setattr(mod, "__file__", str(tmp_path / "hooks" / "session_start.py"))
+        assert "pass nothing on" in mod.lead_pass_on_rules()
+
+    @pytest.mark.parametrize("source, shown", [("resume", True), ("compact", False)])
+    def test_a_resumed_lead_hears_how_much_it_missed(self, tmp_path, monkeypatch, capsys, source, shown):
+        import missioncache_db
+        from missioncache_db import TaskDB, events
+
+        (tmp_path / ".claude").mkdir()
+        monkeypatch.setattr(missioncache_db, "HOOKS_STATE_DB_PATH", tmp_path / ".claude" / "hooks-state.db")
+        db = TaskDB(db_path=tmp_path / "log.db")
+        db.initialize()
+        for sid in ("sid-a", "sid-b", "sid-lead"):
+            events.record_events(db, "alpha", [("recent_change", "x", None)], sid)
+        monkeypatch.setattr(events, "count_events_after", partial(_count_in, db, events.count_events_after))
+        missioncache_db.set_lead_session("sid-lead")
+        out = self._run(monkeypatch, capsys, tmp_path, "sid-lead", source)
+        assert "Other sessions logged" not in out, "no check yet, so nothing to count from"
+        missioncache_db.mark_lead_tick("sid-lead", 0)
+        out = self._run(monkeypatch, capsys, tmp_path, "sid-lead", source)
+        assert ("Other sessions logged 2 changes since your last check" in out) is shown
+        assert "Quote what it changes there" in out
+
+        def upto(event_id):
+            missioncache_db.mark_lead_tick("sid-lead", event_id)
+            return self._run(monkeypatch, capsys, tmp_path, "sid-lead", source)
+
+        ids = sorted(e["id"] for e in events.list_events(db))
+        assert ("Other sessions logged 1 changes" in upto(ids[0])) is shown
+        assert "Other sessions logged" not in upto(ids[1]), "only its own row is left"
+
+    def test_a_count_that_fails_is_said_and_keeps_the_reminder(self, tmp_path, monkeypatch, capsys):
+        import missioncache_db
+        from missioncache_db import events
+
+        (tmp_path / ".claude").mkdir()
+        monkeypatch.setattr(missioncache_db, "HOOKS_STATE_DB_PATH", tmp_path / ".claude" / "hooks-state.db")
+
+        def locked(*args):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(events, "count_events_after", locked)
+        missioncache_db.set_lead_session("sid-lead")
+        missioncache_db.mark_lead_tick("sid-lead", 0)
+        out = self._run(monkeypatch, capsys, tmp_path, "sid-lead", "resume")
+        assert "## Lead session" in out and "Quote what it changes there" in out
+        assert "could not be read" in out
+
+    def test_the_commands_that_point_at_the_rules_still_match(self):
+        """brief --delta and broadcast --pass-on hold no copy of the rules, only
+        the name of the step, so a renamed step or flag leaves them pointing nowhere."""
+        commands = Path(__file__).resolve().parents[2] / "commands"
+        lead = (commands / "start-leading.md").read_text(encoding="utf-8")
+        title = "Change Notices, and Passing a Change On"
+        assert f"### Step 5: {title}\n" in lead
+        assert title in (commands / "brief.md").read_text(encoding="utf-8")
+        assert "/missioncache:broadcast --pass-on event <id> to <projects>" in lead
+        assert "`--pass-on event <id> to <projects>`" in (commands / "broadcast.md").read_text(encoding="utf-8")
 
     def test_startup_and_non_lead_stay_silent(self, tmp_path, monkeypatch, capsys):
         import missioncache_db  # type: ignore[import-not-found]

@@ -525,6 +525,10 @@ def get_events(
         list[str] | None,
         Field(description="Only these kinds: " + ", ".join(EVENT_KINDS)),
     ] = None,
+    contains: Annotated[
+        str | None,
+        Field(description="Only events whose text, ticket or project name holds this (up to 200 characters, the case of ASCII letters is ignored), e.g. 'staging' or 'PROJ-123'"),
+    ] = None,
     limit: Annotated[int, Field(description="Most events to return (max 1000). With after_id the "
                                             "page is the oldest events after the cursor, so stamping "
                                             "the newest id returned never skips one; has_more says "
@@ -535,14 +539,15 @@ def get_events(
 
     Recorded: each Recent Changes line, Waiting-on row added or resolved and
     task ticked through update_context_file / update_tasks_file, a move
-    between projects, and every action-item, due-date, complete, reopen and
-    rename write, whether it came from a session, the dashboard or the CLI.
+    between projects, a new project, and every action-item, due-date, complete,
+    reopen and rename write, whether it came from a session, the dashboard or the CLI.
     Next Steps, Gotchas, decisions, removals, stakeholders and tickets are not
     recorded. Read-only.
     """
     try:
         rows, has_more = events.list_events_page(
             get_db(), since=since, project=project, kinds=kinds, limit=limit, after_id=after_id,
+            contains=contains,
         )
         return {"success": True, "count": len(rows), "has_more": has_more, "events": rows}
     except ValueError as e:
@@ -750,13 +755,18 @@ def record_broadcast(
     tags: Annotated[list[str] | None, Field(description="Up to 12 tags of up to 40 characters that help a later catch-up judge relevance: environments, systems, people")] = None,
     sent_to: Annotated[list[str] | None, Field(description="Ignored. After sending, pass the session titles it reached to record_broadcast_delivery")] = None,
     projects: Annotated[list[str] | None, Field(description="Only these projects see it in a catch-up. Leave out to reach every project")] = None,
+    from_event_ids: Annotated[list[int] | None, Field(description="Pass these logged changes on to 'projects' (required with it, never an event's own project), up to 5 in one send. The tool fills in the source and opens the text with '<project> recorded:'. Refused when one of the projects already got one of the events")] = None,
+    user_approved: Annotated[bool, Field(description="Only with from_event_ids, and only after the user said yes to this send: allows a change to reach more than 5 projects over all its sends, a sixth send within an hour, or a text or tag that looks like it holds a secret. The row is tagged 'user-approved'")] = False,
 ) -> dict:
     """
     Store an update from the lead, so a project session that is closed can
     read it later with get_catchup. Only the lead session may call it. Call it
     before sending: it checks the text, and the returned 'text' is the clean
     line to send. After sending, call record_broadcast_delivery with the
-    returned 'id'.
+    returned 'id'. With 'projects', the answer's 'project_sessions' lists the
+    live sessions bound to them ({project, title}), each under the name Claude
+    Code shows for it now. A session whose name or project cannot be checked is
+    left out and reads the update in its catch-up.
     """
     try:
         import missioncache_db
@@ -770,13 +780,52 @@ def record_broadcast(
             return {"success": False, "reason": "only the lead session records broadcasts"}
         row = broadcasts.record_broadcast(
             get_db(), topic, text, source=source, tags=tags, projects=projects,
-            source_session=caller,
+            source_session=caller, from_event_ids=from_event_ids, user_approved=user_approved,
         )
-        return {"success": True, "broadcast": row}
+        result = {"success": True, "broadcast": row}
+        if projects is not None:
+            # Not "live_sessions": that key means "tell them their context file changed".
+            try:
+                result["project_sessions"] = broadcasts.project_sessions(get_db(), row["projects"], caller)
+            except Exception as e:
+                # The broadcast is stored, so this must not read as a failed call:
+                # a retry would store it twice.
+                logger.exception("record_broadcast: could not list the sessions to send to")
+                result["project_sessions"] = []
+                result["warning"] = f"stored, but the sessions to send to could not be listed: {e}"
+        return result
     except ValueError as e:
         return {"error": True, "code": "VALIDATION_ERROR", "message": str(e)}
     except Exception as e:
         logger.exception("Error in record_broadcast")
+        return {"error": True, "message": str(e)}
+
+
+@mcp.tool()
+def get_broadcasts(
+    limit: Annotated[int, Field(description="Most broadcasts to return (max 50)")] = 10,
+    since: Annotated[str | None, Field(description="Only broadcasts stored at or after this local time, 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM[:SS]'")] = None,
+) -> dict:
+    """
+    What the lead already sent, newest first, with the names of the projects
+    each one was for (null: every project). Read it before passing a change
+    on, so nothing goes out twice and an update coming back is not taken for
+    news. Only the lead session may call it. Read-only.
+    """
+    try:
+        import missioncache_db
+        from missioncache_db import broadcasts
+
+        caller = _resolve_session_id(None)
+        if not caller:
+            return {"error": True, "message": "no session id: CLAUDE_CODE_SESSION_ID is not set"}
+        if caller != missioncache_db.lead_session_id():
+            return {"success": False, "reason": "only the lead session reads the sent broadcasts"}
+        return {"success": True, "broadcasts": broadcasts.list_broadcasts(get_db(), limit=limit, since=since)}
+    except ValueError as e:
+        return {"error": True, "code": "VALIDATION_ERROR", "message": str(e)}
+    except Exception as e:
+        logger.exception("Error in get_broadcasts")
         return {"error": True, "message": str(e)}
 
 

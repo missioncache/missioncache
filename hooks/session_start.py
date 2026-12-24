@@ -72,6 +72,40 @@ if _BUNDLED_MISSIONCACHE_DB.is_dir() and str(_BUNDLED_MISSIONCACHE_DB) not in sy
 OWNERSHIP_MARKER = "<!-- missioncache-plugin:managed"
 
 
+def lead_pass_on_rules() -> str:
+    """How the lead handles a change notice, as start-leading.md states it
+    between its lead-pass-on markers. A lead that lost the text to a
+    compaction must not guess, so an unreadable file says to send nothing."""
+    path = Path(__file__).resolve().parent.parent / "commands" / "start-leading.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+        start = text.index("<!-- lead-pass-on -->") + len("<!-- lead-pass-on -->")
+        rules = text[start:text.index("<!-- /lead-pass-on -->", start)].strip()
+    except (OSError, ValueError):  # ValueError: a marker is missing, or the file is not UTF-8
+        rules = ""
+    return rules or (
+        "The change-notice rules could not be read. Tell the user so once, say "
+        "nothing on a change notice and pass nothing on to other projects."
+    )
+
+
+def lead_backlog_line(session_id: str, cursor: dict) -> str:
+    """What other sessions logged since the lead's last check. They tell a
+    closed lead nothing, so after a resume only this count shows it."""
+    from missioncache_db import TaskDB, events  # type: ignore[import-not-found]
+
+    if cursor.get("last_event_id") is None:
+        return ""
+    count = events.count_events_after(TaskDB(), cursor["last_event_id"], session_id)
+    if not count:
+        return ""
+    return (
+        f"\n\nOther sessions logged {count} changes since your last check "
+        f"({cursor['last_tick_at']}). Tell the user the number and offer one "
+        "`/missioncache:brief --delta` now, also when the loop is active."
+    )
+
+
 def install_bundled_rules() -> None:
     """Install plugin rules into ~/.claude/rules/ without clobbering user edits.
 
@@ -749,13 +783,24 @@ def main():
 
         # The lead role lives in the DB, not in conversation context, so a
         # compaction or resume would otherwise leave the manager session with
-        # no memory of being one. One line is enough: the command file carries
-        # the rest.
+        # no memory of being one. The reminder carries the Step 5 rules, read
+        # from the command file. Claude Code cuts a hook's output at 10,000
+        # characters.
         if source in ("resume", "compact"):
             try:
-                from missioncache_db import lead_session_id  # type: ignore[import-not-found]
+                from missioncache_db import lead_cursor  # type: ignore[import-not-found]
 
-                if lead_session_id() == session_id:
+                cursor = lead_cursor()
+                if cursor and cursor["session_id"] == session_id:
+                    try:
+                        backlog = lead_backlog_line(session_id, cursor) if source == "resume" else ""
+                    except Exception as e:
+                        # The role reminder matters more than the count.
+                        print(f"<!-- missioncache session_start: {e} -->", file=sys.stderr)
+                        backlog = (
+                            "\n\nHow much was logged since your last check could not be read. "
+                            "Tell the user and offer one `/missioncache:brief --delta`."
+                        )
                     print(
                         "\n## Lead session\n\n"
                         "This session is the designated MissionCache lead "
@@ -769,7 +814,9 @@ def main():
                         "often to check and for how long. Do not schedule it, "
                         "do not assume the previous pace or window, and do not "
                         "run a brief unasked. `/missioncache:stop-leading` ends the "
-                        "role.\n"
+                        f"role.{backlog}\n\n### Step 5 of /missioncache:start-leading: change notices, "
+                        "and passing a change on\n\n"
+                        f"{lead_pass_on_rules()}\n"
                     )
             except Exception:
                 pass

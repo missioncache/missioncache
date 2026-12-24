@@ -9,6 +9,7 @@ import urllib.request
 from pathlib import Path
 
 import missioncache_db  # type: ignore[import-not-found]
+from missioncache_db import resume_sessions
 
 from . import project_files
 from .config import settings
@@ -226,6 +227,10 @@ def live_peer_sessions_for_project(project_name: str) -> list[dict]:
     ListAgents never lists the calling session, its row would always fail to
     match and send the caller into the ask-the-user fallback for no reason.
 
+    ``title`` is the name Claude Code shows for the session now, when its
+    record says: a resumed or renamed session does not answer to the title
+    MissionCache gave it. A process that runs another session now is left out.
+
     Best-effort throughout: a failure here must not turn a successful write
     into a failed tool call.
     """
@@ -233,9 +238,15 @@ def live_peer_sessions_for_project(project_name: str) -> list[dict]:
         session_id = _resolve_session_id(None)
         if not session_id or not project_name:
             return []
-        return missioncache_db.live_sessions_for_project(
+        peers = []
+        for peer in missioncache_db.live_sessions_for_project(
             project_name, exclude_session_id=session_id
-        )
+        ):
+            if resume_sessions.gave_way(peer["session_id"]):
+                continue
+            shown = resume_sessions.shown_name(peer["session_id"])
+            peers.append({**peer, "title": shown[0]} if shown else peer)
+        return peers
     except Exception:
         logger.exception("Error resolving live peer sessions")
         return []

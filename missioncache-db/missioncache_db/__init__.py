@@ -698,8 +698,18 @@ def _sync_lead_title(session_id: str, title: str) -> None:
         logger.warning("_sync_lead_title: hooks-state.db write failed: %s", e)
 
 
-def set_lead_session(session_id: str) -> bool:
+# A lead that starts goes on from the last check any lead made when that check is
+# at most this old: long enough for a weekend, short enough to read through.
+LEAD_HANDOVER_DAYS = 3
+
+
+def set_lead_session(session_id: str, db: Optional["TaskDB"] = None) -> bool:
     """Designate ``session_id`` as THE lead session, replacing any previous one.
+
+    Its delta cursor is the last check any lead made (LEAD_HANDOVER_DAYS), its
+    own included, so what was logged since is still read. An older check is
+    dropped and the lead starts with no cursor. With ``db`` the check is
+    compared with that change log, see ``events.checked_up_to``.
 
     One lead at a time by construction: every other row is deleted first. The
     previous lead, if still running, discovers this on its next tick when it
@@ -711,11 +721,23 @@ def set_lead_session(session_id: str) -> bool:
         conn = sqlite3.connect(HOOKS_STATE_DB_PATH, timeout=2.0)
         try:
             init_hooks_state_db_schema(conn)
+            conn.execute("BEGIN IMMEDIATE")
+            _keep_lead_check(conn)
+            previous = conn.execute(
+                "SELECT last_event_id, last_tick_at FROM lead_last_check "
+                "WHERE last_tick_at >= datetime('now', 'localtime', ?)",
+                (f"-{LEAD_HANDOVER_DAYS} days",),
+            ).fetchone() or (None, None)
+            if db is not None and previous[0] is not None:
+                from missioncache_db import events
+
+                previous = (events.checked_up_to(db, *previous), previous[1])
             conn.execute("DELETE FROM lead_session WHERE session_id != ?", (session_id,))
             conn.execute(
-                "INSERT INTO lead_session (session_id, title) VALUES (?, ?) "
-                "ON CONFLICT(session_id) DO UPDATE SET title = excluded.title",
-                (session_id, lead_title_for(session_id)),
+                "INSERT INTO lead_session (session_id, title, last_event_id, last_tick_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(session_id) DO UPDATE SET title = excluded.title, "
+                "last_event_id = excluded.last_event_id, last_tick_at = excluded.last_tick_at",
+                (session_id, lead_title_for(session_id), *previous),
             )
             conn.commit()
         finally:
@@ -724,6 +746,15 @@ def set_lead_session(session_id: str) -> bool:
         logger.warning("set_lead_session: hooks-state.db write failed: %s", e)
         return False
     return True
+
+
+def _keep_lead_check(conn: sqlite3.Connection) -> None:
+    """Copy the lead's last check to lead_last_check, which outlives the lead
+    row. Call it before anything deletes that row. The caller commits."""
+    conn.execute(
+        "INSERT OR REPLACE INTO lead_last_check (id, last_event_id, last_tick_at) "
+        "SELECT 1, last_event_id, last_tick_at FROM lead_session WHERE last_tick_at IS NOT NULL"
+    )
 
 
 def clear_lead_session(session_id: Optional[str] = None) -> bool:
@@ -740,6 +771,7 @@ def clear_lead_session(session_id: Optional[str] = None) -> bool:
         conn = sqlite3.connect(HOOKS_STATE_DB_PATH, timeout=2.0)
         try:
             init_hooks_state_db_schema(conn)
+            _keep_lead_check(conn)
             if session_id is None:
                 cur = conn.execute("DELETE FROM lead_session")
             else:
@@ -806,6 +838,23 @@ def lead_cursor() -> Optional[Dict[str, Any]]:
     return {"session_id": row[0], "last_event_id": row[1], "last_tick_at": row[2]}
 
 
+def last_lead_check() -> Optional[str]:
+    """When any lead last checked the change log, or None when none did."""
+    if not HOOKS_STATE_DB_PATH.exists():
+        return None
+    try:
+        conn = sqlite3.connect(HOOKS_STATE_DB_PATH, timeout=2.0)
+        try:
+            init_hooks_state_db_schema(conn)
+            row = conn.execute("SELECT last_tick_at FROM lead_last_check").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        logger.warning("last_lead_check: hooks-state.db read failed: %s", e)
+        return None
+    return row[0] if row else None
+
+
 def lead_session_id() -> Optional[str]:
     """The raw designated lead session id, with NO liveness gate.
 
@@ -821,7 +870,7 @@ def live_lead_session() -> Optional[Dict[str, Any]]:
     """The designated lead session, only while its process is proven alive.
 
     Returns ``{session_id, title, since}`` or None. A lead row whose session is
-    dead or unknown is ignored here and dropped by ``prune_session_state``, so
+    dead or unknown, or whose process runs another session now, is ignored here and dropped by ``prune_session_state``, so
     a session closed without ``/missioncache:stop-leading`` stops being notified
     the moment its pid is gone.
     """
@@ -841,7 +890,14 @@ def live_lead_session() -> Optional[Dict[str, Any]]:
         return None
     for session_id, title, since in rows:
         if _is_valid_session_id(session_id) and session_is_alive(session_id) is True:
-            return {"session_id": session_id, "title": lead_title_for(session_id, title), "since": since}
+            from missioncache_db import resume_sessions
+
+            if resume_sessions.gave_way(session_id):
+                continue
+            # A resumed or renamed lead shows another name than the title it was given.
+            shown = resume_sessions.shown_name(session_id)
+            title = shown[0] if shown else lead_title_for(session_id, title)
+            return {"session_id": session_id, "title": title, "since": since}
     return None
 
 
@@ -1042,6 +1098,7 @@ def prune_session_state(
                 if not _is_valid_session_id(sid) or not _proven_alive(sid)
             ]
             if dead_leads and not dry_run:
+                _keep_lead_check(conn)
                 conn.executemany(
                     "DELETE FROM lead_session WHERE session_id = ?",
                     [(sid,) for sid in dead_leads],
@@ -1258,6 +1315,26 @@ def bound_project_for_session(session_id: str) -> Optional[str]:
     return row[0] if row else None
 
 
+def add_missing_columns(conn: sqlite3.Connection, table: str, columns: Dict[str, str]) -> None:
+    """Add the ``columns`` (name -> type) an existing ``table`` lacks.
+
+    The list is read again under the write lock: two processes that open an old
+    DB together both find the column missing, and the second ALTER would fail.
+    Nothing is locked when no column is missing. Call it outside a transaction.
+    """
+
+    def missing() -> List[str]:
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        return [name for name in columns if name not in have]
+
+    if not missing():
+        return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for name in missing():
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {columns[name]}")
+
+
 def init_hooks_state_db_schema(conn: sqlite3.Connection) -> None:
     """Idempotently create every table needed in hooks-state.db.
 
@@ -1290,6 +1367,11 @@ def init_hooks_state_db_schema(conn: sqlite3.Connection) -> None:
             since TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
             last_event_id INTEGER,
             last_tick_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS lead_last_check (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            last_event_id INTEGER,
+            last_tick_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS agent_status (
             session_id TEXT PRIMARY KEY,
@@ -1331,15 +1413,10 @@ def init_hooks_state_db_schema(conn: sqlite3.Connection) -> None:
     )
     # CREATE TABLE IF NOT EXISTS is a no-op on an existing DB, so the delta
     # cursor columns are added to a lead_session table created before them.
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(lead_session)")}
-    if "last_event_id" not in cols:
-        conn.execute("ALTER TABLE lead_session ADD COLUMN last_event_id INTEGER")
-    if "last_tick_at" not in cols:
-        conn.execute("ALTER TABLE lead_session ADD COLUMN last_tick_at TEXT")
+    add_missing_columns(conn, "lead_session", {"last_event_id": "INTEGER", "last_tick_at": "TEXT"})
     # The lead board's change counter, for an agent_status table created
     # before it.
-    if "version" not in {r[1] for r in conn.execute("PRAGMA table_info(agent_status)")}:
-        conn.execute("ALTER TABLE agent_status ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
+    add_missing_columns(conn, "agent_status", {"version": "INTEGER NOT NULL DEFAULT 0"})
 
 
 class MissionCacheMigrationRequired(RuntimeError):
@@ -1917,6 +1994,11 @@ CREATE TABLE IF NOT EXISTS lead_broadcasts (
     sent_to TEXT NOT NULL DEFAULT '[]',
     -- JSON list of the task ids that may see it in a catch-up. NULL: every project.
     audience TEXT,
+    -- JSON list of the event ids it passed on. NULL: an ordinary broadcast.
+    from_events TEXT,
+    -- JSON object, session title to the id of the session that had it when the
+    -- broadcast went out, null when that is not known. NULL: an older row.
+    delivered_sessions TEXT,
     source_session TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
@@ -2263,13 +2345,8 @@ class TaskDB:
         Existing rows stay due_date=NULL: no due date is the correct
         default for uncommitted work.
         """
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(tasks)")}
-        if "origin_uuid" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN origin_uuid TEXT")
-        if "category" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN category TEXT")
-        if "due_date" not in cols:
-            conn.execute("ALTER TABLE tasks ADD COLUMN due_date TEXT")
+        add_missing_columns(conn, "tasks", {"origin_uuid": "TEXT", "category": "TEXT", "due_date": "TEXT"})
+        add_missing_columns(conn, "lead_broadcasts", {"from_events": "TEXT", "delivered_sessions": "TEXT"})
         from missioncache_db import resume_sessions
 
         resume_sessions.migrate(conn)
@@ -3277,7 +3354,8 @@ class TaskDB:
     def get_task_by_name(
         self, name: str, status: Optional[str] = None
     ) -> Optional[Task]:
-        """Get a task by its name, optionally filtered by status."""
+        """Get a task by its name, optionally filtered by status. An active one
+        wins over a paused one, and an open one over a newer finished one."""
         with self.connection() as conn:
             if status:
                 row = conn.execute(
@@ -3286,7 +3364,7 @@ class TaskDB:
             else:
                 row = conn.execute(
                     "SELECT * FROM tasks WHERE name = ? "
-                    "ORDER BY CASE WHEN status='active' THEN 0 ELSE 1 END, id DESC",
+                    "ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END, id DESC",
                     (name,),
                 ).fetchone()
             return Task.from_row(row) if row else None
@@ -5949,6 +6027,7 @@ def main():
             except ValueError as e:
                 print(str(e))
                 sys.exit(1)
+            db._record_event(task.id, task.name, "created", "Project created")
             output = {
                 "id": task.id,
                 "name": task.name,
@@ -6807,8 +6886,27 @@ def main():
                 if not sid:
                     print("Usage: missioncache-db lead set <session_id>  (or set CLAUDE_CODE_SESSION_ID)")
                     sys.exit(1)
-                if set_lead_session(sid):
+                from missioncache_db import events
+
+                if set_lead_session(sid, db):
                     print(f"lead session: {sid} (title {lead_title_for(sid)})")
+                    cursor = lead_cursor()
+                    if cursor is None:
+                        # The row was just written, so this is a failed read. Read as
+                        # "no cursor" it would get a baseline that skips the backlog.
+                        print("could not read where the last lead stopped: run this command again")
+                        sys.exit(1)
+                    if cursor["last_event_id"] is not None:
+                        waiting = events.count_events_after(db, cursor["last_event_id"], sid)
+                        print(
+                            f"continues from event {cursor['last_event_id']}, last checked "
+                            f"{cursor['last_tick_at']}: {waiting} changes since"
+                        )
+                    elif last_check := last_lead_check():
+                        print(
+                            f"cannot go on from the last lead check ({last_check}): it is more than "
+                            f"{LEAD_HANDOVER_DAYS} days old. Changes since then are not picked up"
+                        )
                 else:
                     print(f"could not designate {sid!r} as lead")
                     sys.exit(1)

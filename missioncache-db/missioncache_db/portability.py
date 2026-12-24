@@ -1863,6 +1863,10 @@ def import_bundle(db: Any, bundle: str, *, repo_override: Optional[str] = None,
                 for p in bundle_files_dir.rglob("*") if p.is_file()
             )
 
+        # After placement, so a rolled-back row leaves no event behind.
+        if task is not None and action == "created" and task.status == "active":
+            db._record_event(task.id, task.name, "created", "Project created by an import")
+
         # --- apply opt-in embedded rewrites AFTER placement ---
         if rewrite and not dry_run:
             report["warnings"].extend(
