@@ -365,6 +365,20 @@ class TestDigestCatchupWaiting:
         waiting = tools_docs.get_context_digest(project_name="demo-project")["catchup_waiting"]
         assert waiting["broadcasts"] == 1, waiting
 
+    def test_what_an_earlier_session_got_waits_for_a_new_one(self, db, monkeypatch):
+        with db.connection() as conn:
+            conn.execute(
+                "INSERT INTO resume_sessions (session_id, cwd, auto_name, first_seen_at, last_seen_at) "
+                "VALUES ('s-new', '/x', 'x', '2099-01-01 00:00:00', '2099-01-01 00:00:00')")
+            conn.commit()
+        self._broadcast(db, sent_to=["demo-project"])
+        digest = tools_docs.get_context_digest(project_name="demo-project", session_id="s-new")
+        assert digest["catchup_waiting"]["broadcasts"] == 1
+        # Claude Code passes no session id: it is in the server's environment.
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s-new")
+        digest = tools_docs.get_context_digest(project_name="demo-project")
+        assert digest["catchup_waiting"]["broadcasts"] == 1
+
     def test_family_changes_alone_show_nothing(self, project):
         from missioncache_db import events
 

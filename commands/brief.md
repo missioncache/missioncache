@@ -7,7 +7,7 @@ argument-hint: "[--all] [--ask] [--delta] [--until <ISO>] [--lang he|en]"
 
 One report across every project worked on in parallel: what is on fire, what is stuck with other people, which projects have a live session, what the calendar holds, and a suggested order for the day. Read-only, and it works from any session.
 <!-- claude-code-only -->
-The lead role (`/missioncache:start-leading`) keeps it live.
+The lead role (`/missioncache:start-leading`) keeps it live. In the lead session, `--delta` may also pass a change on to other projects.
 <!-- /claude-code-only -->
 
 ## Goal
@@ -100,16 +100,17 @@ First the window: when `--until` is past, say in one line that the lead loop end
 <!-- claude-code-only -->
 Read the cursor with `missioncache-db lead show --json`. When `is_me` is false, say this session is not the lead and stop. When `cursor.last_event_id` is null, run `missioncache-db lead mark <designated> --latest`, say the baseline is set and changes show from the next tick, and stop.
 
-Then two passes, with their calls run in parallel, reported together in one to three bullets, never the whole brief:
+Then the first two passes, with their calls run in parallel, and the third after them, reported together in one to three bullets, never the whole brief:
 
 - **The log.** `get_events(after_id=<last_event_id>, limit=1000)`. Drop rows whose `source_session` is `designated` (this session's own writes) and group the rest by project. `kind` says what happened and `what` is the line to show. When `has_more` is true, say more changes wait for the next tick. The log does not record Next Steps, Gotchas, decisions, removals, stakeholders, tickets, sessions opening or closing, or a project turning `at_risk`, so never claim one of those changed.
 - **The clock.** The log cannot notice time passing. Read `get_portfolio(scope="focus", max_rows_per_project=50)` (the default cap would hide a crossing) and the agenda, and report what crossed since `last_tick_at`: a meeting now within 15 minutes, an item that became overdue, a waiting-on row that reached 7 days.
+- **Passing on.** Take the log page again, this time with this session's own rows, and put it through Step 5 of `/missioncache:start-leading` ("Change Notices, and Passing a Change On"). Leave out the kinds `task_done`, `action_item` and `relayed`, and a row you already judged when its notice arrived. Go from the oldest row on. After ten rows that needed a closer look (past check 1), stop there: this tick ends at the last row you judged. Report and stamp only up to it, and say more changes wait for the next tick, so none is skipped. What you passed on or held is a bullet. When the text of Step 5 is not in this conversation, pass nothing on, do not stamp the cursor, and say in one line that `/missioncache:start-leading` has to run again: it goes on from the same place.
 
-More than three changes fold by project ("3 changes on billing-migration, newest: Robin answered on the schema"). Only when both passes are empty, print `Nothing changed since <last_tick_at>.` Never invent a bullet to justify a tick.
+More than three changes fold by project ("3 changes on billing-migration, newest: Robin answered on the schema"). Only when all passes are empty, print `Nothing changed since <last_tick_at>.` Never invent a bullet to justify a tick.
 
 Then the picks: rank the clock pass's portfolio as above and compare the top three with `picks.items` from `lead show`. Publish them only when a project or a reason changed, `picks` is null, or `picks.written_at` is from an earlier day, so their time keeps saying when the order last moved. Publishing is not a change to report.
 
-Last, stamp the cursor, on a silent tick too, so the clock's window moves: `missioncache-db lead mark <designated> --event-id <newest id the page returned>`, or without `--event-id` when the page was empty.
+Last, stamp the cursor, on a silent tick too, so the clock's window moves: `missioncache-db lead mark <designated> --event-id <newest id the page returned, or the last row judged when the passing-on pass stopped early>`, or without `--event-id` when the page was empty.
 <!-- /claude-code-only -->
 <!-- non-claude-only
 Outside Claude Code there is no lead role and no cursor, so `--delta` has nothing to compare against. Say so in one line and render the read-only brief instead.

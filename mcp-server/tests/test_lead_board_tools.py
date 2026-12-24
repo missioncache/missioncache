@@ -228,3 +228,120 @@ def test_catchup_tools_name_a_missing_project(isolated_orbit):
     db_module.get_db()
     assert tools_pm.get_catchup(project_name="missing")["code"] == "TASK_NOT_FOUND"
     assert tools_pm.ack_catchup(project_name="missing", broadcast_id=0, event_id=0)["code"] == "TASK_NOT_FOUND"
+
+
+def test_the_lead_passes_a_change_on_and_sees_it_in_the_list(isolated_orbit, monkeypatch):
+    from missioncache_db import events
+
+    _make_lead(monkeypatch, SID)
+    db = db_module.get_db()
+    gateway = db.create_task("api-gateway", task_type="coding", repo_id=None)
+    db.create_task("billing", task_type="coding", repo_id=None)
+    events.record_events(db, "api-gateway", [("recent_change", "Schema approved", None)], task_id=gateway.id)
+    event_id = events.list_events(db, limit=1)[0]["id"]
+
+    sent = tools_pm.record_broadcast(topic="schema", text="Approved.", projects=["billing"], from_event_ids=[event_id])
+    assert sent["broadcast"]["source"] == f"api-gateway event {event_id}"
+    again = tools_pm.record_broadcast(topic="schema", text="Approved.", projects=["billing"], from_event_ids=[event_id])
+    assert again["code"] == "VALIDATION_ERROR"
+    assert "already went to billing" in again["message"]
+    listed = tools_pm.get_broadcasts()["broadcasts"]
+    assert [(b["topic"], b["projects"]) for b in listed] == [("schema", ["billing"])]
+    assert tools_pm.get_broadcasts(since="soon")["code"] == "VALIDATION_ERROR"
+
+
+def test_the_users_yes_goes_through_the_tool(isolated_orbit, monkeypatch):
+    from missioncache_db import events
+
+    _make_lead(monkeypatch, SID)
+    db = db_module.get_db()
+    gateway = db.create_task("api-gateway", task_type="coding", repo_id=None)
+    names = ["billing", "docs", "mobile", "ops", "search", "web"]
+    for name in names:
+        db.create_task(name, task_type="coding", repo_id=None)
+    events.record_events(db, "api-gateway", [("recent_change", "Schema approved", None)], task_id=gateway.id)
+    call = {"topic": "schema", "text": "Approved.", "projects": names,
+            "from_event_ids": [events.list_events(db, limit=1)[0]["id"]]}
+    assert tools_pm.record_broadcast(**call)["code"] == "VALIDATION_ERROR"
+    assert tools_pm.record_broadcast(**call, user_approved=True)["broadcast"]["tags"] == ["user-approved"]
+
+
+def test_a_targeted_broadcast_names_the_sessions_of_its_projects(isolated_orbit, monkeypatch):
+    from missioncache_db import broadcasts
+
+    _make_lead(monkeypatch, SID)
+    task = db_module.get_db().create_task("billing", task_type="coding", repo_id=None)
+    asked = []
+    found = [{"project": "billing", "title": "billing"}]
+    monkeypatch.setattr(broadcasts, "project_sessions", lambda db, ids, caller: asked.append((ids, caller)) or found)
+    sent = tools_pm.record_broadcast(topic="t", text="x", projects=["billing"])
+    assert sent["project_sessions"] == found
+    assert asked == [([task.id], SID)]
+    assert "project_sessions" not in tools_pm.record_broadcast(topic="t", text="x")
+
+
+def test_a_stored_broadcast_never_reads_as_a_failed_call(isolated_orbit, monkeypatch):
+    """The caller would store it again."""
+    from missioncache_db import broadcasts
+
+    _make_lead(monkeypatch, SID)
+    db_module.get_db().create_task("billing", task_type="coding", repo_id=None)
+
+    def broken(*args):
+        raise ValueError("no")
+
+    monkeypatch.setattr(broadcasts, "project_sessions", broken)
+    sent = tools_pm.record_broadcast(topic="t", text="x", projects=["billing"])
+    assert (sent["success"], sent["project_sessions"]) == (True, [])
+    assert "stored" in sent["warning"]
+    assert tools_pm.get_broadcasts()["broadcasts"][0]["id"] == sent["broadcast"]["id"]
+
+
+def test_only_the_lead_reads_the_sent_broadcasts(isolated_orbit, monkeypatch):
+    _make_lead(monkeypatch, OTHER)
+    assert tools_pm.get_broadcasts() == {
+        "success": False, "reason": "only the lead session reads the sent broadcasts"}
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    assert tools_pm.get_broadcasts()["error"] is True
+
+
+def test_a_new_project_tells_the_lead(isolated_orbit, tmp_path, monkeypatch):
+    """A new project says what it is about in the log, and the answer names the
+    lead to tell. The lead itself has nobody to tell."""
+    import missioncache_db
+    from missioncache_db import events
+
+    from mcp_missioncache import tools_docs, tools_tasks
+
+    _make_lead(monkeypatch, OTHER)
+    monkeypatch.setattr(missioncache_db, "live_lead_session", lambda: {
+        "session_id": OTHER, "title": "ops-lead", "since": "2026-01-01 00:00:00"})
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SID)
+    made = tools_docs.create_missioncache_files(
+        repo_path=str(tmp_path), project_name="staging-check", description="Check staging after the upgrade",
+        tasks=["Read the pods", {"title": "Ingress", "subtasks": ["Host names"]}, {"subtasks": ["No title"]}, "",
+               "Three", "Four", "Five", "Six"])
+    assert made["success"] and made["lead_session"]["title"] == "ops-lead"
+    assert tools_tasks.create_task(name="hiring", task_type="non-coding")["lead_session"]["title"] == "ops-lead"
+
+    rows = events.list_events(db_module.get_db(), kinds=["created"])
+    assert [(r["project"], r["what"]) for r in rows] == [
+        ("hiring", "Project created"),
+        ("staging-check", "Project created: Check staging after the upgrade. First tasks: Read the pods; Ingress; Three; Four; Five")]
+
+    # Written again over the existing project, it is not a new one.
+    again = tools_docs.create_missioncache_files(
+        repo_path=str(tmp_path), project_name="staging-check", description="Again", force=True)
+    assert again["success"], again
+    assert len(events.list_events(db_module.get_db(), kinds=["created"])) == 2
+
+    # A completed project does not hide a new one that takes its name.
+    db = db_module.get_db()
+    db.update_task_status(db.create_task("billing", task_type="non-coding").id, "completed")
+    before = len(events.list_events(db, kinds=["created"]))
+    assert tools_docs.create_missioncache_files(
+        repo_path=str(tmp_path), project_name="billing", description="New billing")["success"]
+    assert len(events.list_events(db, kinds=["created"])) == before + 1
+
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", OTHER)
+    assert "lead_session" not in tools_tasks.create_task(name="by-the-lead", task_type="non-coding")

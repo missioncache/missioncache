@@ -60,6 +60,18 @@ def test_returns_the_peers(monkeypatch, peers, tmp_path):
     assert [p["session_id"] for p in found] == ["sid-peer"]
 
 
+def test_a_peer_is_addressed_by_the_name_it_shows(monkeypatch, tmp_path):
+    from missioncache_db import resume_sessions
+
+    _resolve_to(monkeypatch, "sid-mine")
+    monkeypatch.setattr(missioncache_db, "live_sessions_for_project", lambda *a, **k: [
+        {"session_id": sid, "title": "demo", "last_active": "now"} for sid in ("resumed", "unknown", "cleared")])
+    monkeypatch.setattr(resume_sessions, "shown_name", {"resumed": ("repo-1a", "x")}.get)
+    monkeypatch.setattr(resume_sessions, "gave_way", lambda sid: sid == "cleared")
+    found = helpers.live_peer_sessions_for_context_file(tmp_path / "demo-context.md")
+    assert [(p["session_id"], p["title"]) for p in found] == [("resumed", "repo-1a"), ("unknown", "demo")]
+
+
 def test_empty_when_the_session_id_is_unresolvable(monkeypatch, peers, tmp_path):
     _resolve_to(monkeypatch, None)
     assert helpers.live_peer_sessions_for_context_file(tmp_path / "demo-context.md") == []

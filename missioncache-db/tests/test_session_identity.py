@@ -756,6 +756,20 @@ class TestLeadSession:
         m.write_session_title("sid-lead", "proj-x-2", "proj-x")
         assert m.live_lead_session()["title"] == "proj-x-2"
 
+    def test_a_resumed_lead_is_addressed_by_the_name_it_shows(self, home):
+        """Its title comes back with its first prompt. Until then another
+        session can have it, and a notice would go there."""
+        _seed_pid(home, "sid-lead", os.getpid())
+        m.write_session_title("sid-lead", "proj-x", "proj-x")
+        m.set_lead_session("sid-lead")
+        path = home / ".claude" / "sessions" / f"{os.getpid()}.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"sessionId": "sid-lead", "name": "repo-1a", "nameSince": 1767316000000}))
+        assert m.live_lead_session()["title"] == "repo-1a"
+        # After a /clear the process runs another session, and nobody leads.
+        path.write_text(json.dumps({"sessionId": "sid-next", "name": "proj-x", "nameSince": 1767316000000}))
+        assert m.live_lead_session() is None
+
     def test_the_title_record_wins_over_a_stale_row(self, home):
         """The record is what the session shows. A row an older version left
         behind must not override it."""
@@ -840,7 +854,8 @@ class TestLeadCursor:
     """Spec: docs/lead-dashboard-plan.md Phase 1b. The lead's delta tick keeps
     its place in the change log on the lead row itself: `lead mark` stamps the
     newest event id it reported and the time, only the designated session can
-    stamp, and a new lead starts with no cursor."""
+    stamp, and a lead that starts goes on from the last check when it is at
+    most 3 days old."""
 
     def test_mark_stamps_the_designated_row(self, home):
         m.set_lead_session("sid-lead")
@@ -876,13 +891,51 @@ class TestLeadCursor:
         m.set_lead_session("sid-lead")
         assert m.lead_cursor()["last_event_id"] == 812
 
-    def test_a_new_lead_starts_with_no_cursor(self, home):
+    @staticmethod
+    def _age_check(home, minutes):
+        conn = sqlite3.connect(home / ".claude" / "hooks-state.db")
+        for table in ("lead_session", "lead_last_check"):
+            conn.execute(
+                f"UPDATE {table} SET last_tick_at = datetime('now', 'localtime', ?)", (f"-{minutes} minutes",))
+        conn.commit()
+        conn.close()
+
+    @pytest.mark.parametrize("ended", ["replaced", "stopped", "pruned", "same session"])
+    @pytest.mark.parametrize("minutes, inherited", [(3 * 1440 - 2, 812), (3 * 1440 + 2, None)])
+    def test_a_lead_goes_on_from_a_recent_check(self, home, ended, minutes, inherited):
+        """What was logged with no lead is still read, however the last one
+        ended. A check from long ago is not taken over: that would be a
+        backlog nobody reads through."""
         m.set_lead_session("sid-first")
         m.mark_lead_tick("sid-first", 812)
-        m.set_lead_session("sid-second")
+        self._age_check(home, minutes)
+        if ended == "stopped":
+            m.clear_lead_session("sid-first")
+        elif ended == "pruned":
+            _seed_pid(home, "sid-first", _dead_pid())
+            assert m.prune_session_state()["lead_session_rows"] == 1
+        sid = "sid-first" if ended == "same session" else "sid-second"
+        m.set_lead_session(sid)
         cursor = m.lead_cursor()
-        assert cursor["session_id"] == "sid-second"
-        assert cursor["last_event_id"] is None and cursor["last_tick_at"] is None
+        assert cursor["session_id"] == sid
+        assert cursor["last_event_id"] == inherited
+        assert (cursor["last_tick_at"] is None) == (inherited is None)
+
+    @pytest.mark.parametrize("ended", ["replaced", "stopped", "pruned"])
+    def test_a_lead_that_checked_before_the_record_existed_hands_over(self, home, ended):
+        m.set_lead_session("sid-first")
+        m.mark_lead_tick("sid-first", 812)
+        conn = sqlite3.connect(home / ".claude" / "hooks-state.db")
+        conn.execute("DROP TABLE lead_last_check")
+        conn.commit()
+        conn.close()
+        if ended == "stopped":
+            m.clear_lead_session("sid-first")
+        elif ended == "pruned":
+            _seed_pid(home, "sid-first", _dead_pid())
+            assert m.prune_session_state()["lead_session_rows"] == 1
+        m.set_lead_session("sid-second")
+        assert m.lead_cursor()["last_event_id"] == 812
 
     def test_no_cursor_without_a_lead(self, home):
         assert m.lead_cursor() is None
@@ -965,6 +1018,61 @@ class TestLeadCursor:
         # --latest and --event-id together, or a non-number, is a usage error.
         assert cli("mark", "sid-lead", "--latest", "--event-id", "1")[0] == 1
         assert cli("mark", "sid-lead", "--event-id", "soon")[0] == 1
+
+    def test_lead_cli_set_says_where_it_continues_from(self, cli):
+        from missioncache_db import TaskDB, events
+
+        assert "continues" not in cli("set", "sid-first")[1]
+        cli("mark", "sid-first", "--event-id", "0")
+        db = TaskDB(db_path=m.DB_PATH)
+        db.initialize()
+        events.record_events(db, "alpha", [("recent_change", "one", None)], "sid-work")
+        events.record_events(db, "alpha", [("recent_change", "two", None)])
+        events.record_events(db, "alpha", [("recent_change", "mine", None)], "sid-second")
+        db.close()
+        out = cli("set", "sid-second")[1]
+        assert "continues from event 0" in out and "2 changes since" in out
+
+    def test_lead_cli_set_goes_on_from_the_check_time_in_a_replaced_log(self, cli):
+        """The log was replaced (a restored backup, another data folder)."""
+        from missioncache_db import TaskDB, events
+
+        db = TaskDB(db_path=m.DB_PATH)
+        db.initialize()
+        events.record_events(db, "alpha", [("recent_change", "one", None)])
+        newest = events.latest_event_id(db)
+        db.close()
+        cli("set", "sid-first")
+        cli("mark", "sid-first", "--event-id", str(newest))
+        assert f"continues from event {newest}" in cli("set", "sid-first")[1]
+        cli("mark", "sid-first", "--event-id", str(newest + 2))
+        assert f"continues from event {newest}" in cli("set", "sid-first")[1]
+        # Two events after the restore took ids the lead had already checked.
+        cli("mark", "sid-first", "--event-id", str(newest + 2))
+        db = TaskDB(db_path=m.DB_PATH)
+        events.record_events(db, "alpha", [("recent_change", "two", None), ("recent_change", "three", None)])
+        with db.connection() as conn:
+            conn.execute("UPDATE events SET created_at = datetime('now', 'localtime', '+1 minute') WHERE id > ?", (newest,))
+            conn.commit()
+        db.close()
+        assert f"continues from event {newest}, " in cli("set", "sid-first")[1]
+
+    def test_lead_cli_set_fails_when_the_cursor_cannot_be_read(self, cli, monkeypatch):
+        """"No cursor" would get a baseline that skips the changes since."""
+        cli("set", "sid-first")
+        cli("mark", "sid-first", "--event-id", "5")
+        monkeypatch.setattr(m, "lead_cursor", lambda: None)
+        code, out = cli("set", "sid-second")
+        assert code == 1 and "run this command again" in out
+        monkeypatch.undo()
+
+    def test_lead_cli_set_says_when_the_last_check_is_too_old(self, cli, home):
+        cli("set", "sid-first")
+        cli("mark", "sid-first", "--event-id", "5")
+        self._age_check(home, 4 * 1440)
+        cli("stop", "sid-first")
+        out = cli("set", "sid-second")[1]
+        assert "more than 3 days old" in out and "continues" not in out
 
     def test_lead_cli_resolves_its_paths_in_a_real_process(self, home, tmp_path):
         """One real subprocess: HOME and MISSIONCACHE_ROOT resolve at import."""

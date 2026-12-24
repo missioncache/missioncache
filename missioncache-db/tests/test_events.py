@@ -196,6 +196,44 @@ class TestRecordedByTheDatabaseWrites:
         assert events.list_events(db)[0]["what"] == "alpha -> beta"
 
 
+class TestContains:
+    def test_matches_text_in_any_case_and_wildcards_literally(self, db):
+        for text in ("Staging is back", "the queue is back", "disk at 90%", "disk at 90 of 100", "a_b", "axb", "c\\d"):
+            events.record_events(db, "alpha", [("recent_change", text, None)])
+
+        def found(text):
+            return [r["what"] for r in events.list_events_page(db, contains=text)[0]]
+
+        assert found("STAGING") == ["Staging is back"]
+        assert found("90%") == ["disk at 90%"]
+        assert found("a_b") == ["a_b"]
+        assert found("c\\") == ["c\\d"]
+        assert len(found("")) == len(found("  ")) == 7
+        with pytest.raises(ValueError, match="at most 200"):
+            found("x" * 201)
+        assert found("x" * 200) == []
+
+    def test_matches_the_ticket_and_the_project_name(self, db):
+        task = db.create_task("alpha", task_type="non-coding", jira_key="PROJ-12")
+        events.record_events(db, "alpha", [("recent_change", "one", None)], task_id=task.id)
+        events.record_events(db, "beta", [("recent_change", "two", None)])
+        events.record_events(db, "billing-api", [("recent_change", "three", None)])
+
+        def found(text):
+            return [r["what"] for r in events.list_events(db, contains=text)]
+
+        assert found("proj-12") == ["one"]
+        assert found("billing") == ["three"]
+
+
+def test_hidden_characters_do_not_reach_the_reader(db):
+    events.record_events(db, "alpha", [("recent_change", "safe", None)])
+    with db.connection() as conn:
+        conn.execute("UPDATE events SET what = 'a' || char(8238) || 'b' || char(27) || 'c'")
+        conn.commit()
+    assert events.list_events(db)[0]["what"] == "a b c"
+
+
 class TestPrune:
     def test_drops_only_rows_past_the_window(self, db):
         events.record_events(db, "alpha", [("recent_change", "old", None), ("recent_change", "new", None)])

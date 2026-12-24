@@ -11,7 +11,9 @@ this package, so the MCP server, the dashboard and the CLI all produce
 events. The markdown-only writes (Recent Changes lines, Waiting-on rows
 added or resolved through ``update_context_file``, ticked tasks, a move
 between projects) happen in the MCP server's file layer and record from
-there.
+there. A new project is recorded by whoever creates it: the two MCP create
+tools, ``missioncache-db create-task`` and an import. A folder the scan finds
+is not.
 
 Stdlib-only, same contract as ``pm_items``: the MCP server imports from
 missioncache_db, never the reverse.
@@ -23,7 +25,10 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Iterable, Optional
 
+from .lead_board import _scrub
+
 EVENT_KINDS = (
+    "created",
     "recent_change",
     "waiting_added",
     "waiting_resolved",
@@ -42,6 +47,7 @@ EVENT_KINDS = (
 WHAT_MAX_CHARS = 500
 DEFAULT_RETENTION_DAYS = 90
 MAX_LIMIT = 1000
+CONTAINS_MAX_CHARS = 200
 
 _TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
 # tasks.db stores local time as "YYYY-MM-DD HH:MM:SS" and compares it as
@@ -166,10 +172,12 @@ def list_events(
     limit: int = 200,
     after_id: Optional[int] = None,
     task_id: Optional[int] = None,
+    contains: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """Events newest first. ``list_events_page`` with the overflow flag dropped."""
     return list_events_page(
-        db, since=since, project=project, kinds=kinds, limit=limit, after_id=after_id, task_id=task_id
+        db, since=since, project=project, kinds=kinds, limit=limit, after_id=after_id, task_id=task_id,
+        contains=contains,
     )[0]
 
 
@@ -181,6 +189,7 @@ def list_events_page(
     limit: int = 200,
     after_id: Optional[int] = None,
     task_id: Optional[int] = None,
+    contains: Optional[str] = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     """``(events newest first, has_more)``.
 
@@ -191,8 +200,10 @@ def list_events_page(
     rows past this page. Without a cursor the page is the newest rows.
     ``since`` is a local timestamp (see ``normalize_since``) for a human
     window. ``project`` matches the name the event was recorded under;
-    ``task_id`` follows the project across a rename. ``limit`` is clamped to
-    1..1000.
+    ``task_id`` follows the project across a rename. ``contains`` keeps the
+    rows whose text, ticket or project name holds it, ignoring the case of
+    ASCII letters. ``limit`` is clamped to 1..1000. Control and bidi
+    characters are stripped from what is returned.
     """
     where, args = [], []
     since = normalize_since(since)
@@ -208,6 +219,15 @@ def list_events_page(
     if task_id is not None:
         where.append("task_id = ?")
         args.append(int(task_id))
+    contains = (contains or "").strip()
+    if len(contains) > CONTAINS_MAX_CHARS:
+        raise ValueError(f"contains is at most {CONTAINS_MAX_CHARS} characters")
+    if contains:
+        # LIKE with its wildcards escaped: a "%" in the text is a plain "%".
+        pattern = "%" + re.sub(r"([\\%_])", r"\\\1", contains) + "%"
+        columns = ("what", "ticket", "project")
+        where.append("(" + " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in columns) + ")")
+        args.extend([pattern] * len(columns))
     kinds = [k for k in (kinds or []) if k]
     unknown = [k for k in kinds if k not in EVENT_KINDS]
     if unknown:
@@ -232,7 +252,7 @@ def list_events_page(
     rows = rows[:limit]
     if after_id is not None:
         rows.reverse()
-    return rows, has_more
+    return _scrub(rows), has_more
 
 
 def latest_event_per_project(db) -> dict[str, dict[str, Any]]:
@@ -250,6 +270,29 @@ def latest_event_id(db) -> int:
     """The newest event id, or 0 on an empty log. The lead's baseline cursor."""
     with db.connection() as conn:
         return conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+
+
+def checked_up_to(db, event_id: int, checked_at: str) -> int:
+    """How far a reader that was at ``event_id`` at ``checked_at`` got in this log.
+
+    Less than ``event_id`` when the log was replaced since (a restored backup,
+    another data folder): it ends earlier, or it gave the same ids to events
+    written after the check."""
+    with db.connection() as conn:
+        return conn.execute(
+            "SELECT MIN(?, COALESCE((SELECT MIN(id) - 1 FROM events WHERE created_at > ?), "
+            "(SELECT MAX(id) FROM events), 0))",
+            (event_id, checked_at),
+        ).fetchone()[0]
+
+
+def count_events_after(db, event_id: int, exclude_session: Optional[str] = None) -> int:
+    """How many events came after ``event_id``, without ``exclude_session``'s own."""
+    with db.connection() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM events WHERE id > ? AND source_session IS NOT ?",
+            (event_id, exclude_session or ""),
+        ).fetchone()[0]
 
 
 def prune_events(db, days: int = DEFAULT_RETENTION_DAYS) -> int:

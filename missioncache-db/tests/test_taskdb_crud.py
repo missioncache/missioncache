@@ -5,11 +5,13 @@ Tests use a real SQLite database in tmp_path.
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 
 import pytest
 
+import missioncache_db
 from missioncache_db import TaskDB
 
 
@@ -294,6 +296,37 @@ class TestCategoryMigration:
         finally:
             reopened.close()
 
+    def test_two_processes_can_migrate_an_old_db_together(self, tmp_path):
+        """The other one adds the column between this one's look at the table
+        and its ALTER, which then failed the first call on the DB."""
+        path = tmp_path / "old.db"
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE t (id INTEGER)")
+        conn.commit()
+
+        class Raced:
+            """This process's connection. The other one gets in before its lock."""
+            def __getattr__(self, name):
+                return getattr(conn, name)
+
+            def __enter__(self):
+                return conn.__enter__()
+
+            def __exit__(self, *exc):
+                return conn.__exit__(*exc)
+
+            def execute(self, sql, *args):
+                if sql.startswith("BEGIN"):
+                    other = sqlite3.connect(path)
+                    missioncache_db.add_missing_columns(other, "t", {"a": "TEXT"})
+                    other.close()
+                return conn.execute(sql, *args)
+
+        missioncache_db.add_missing_columns(Raced(), "t", {"a": "TEXT", "b": "INTEGER DEFAULT 3"})
+        assert [r[1] for r in conn.execute("PRAGMA table_info(t)")] == ["id", "a", "b"]
+        assert not conn.in_transaction
+        conn.close()
+
     def test_bare_taskdb_migrates_on_first_open(self, tmp_path):
         """A bare TaskDB() (no initialize call) migrates the column on open.
 
@@ -384,6 +417,9 @@ class TestCategoryCLI:
         r = _run_cli(cli_root, "create-task", "--category", "ui", "cli-cat-task")
         assert r.returncode == 0, r.stderr
         assert json.loads(r.stdout)["category"] == "ui"
+        logged = _run_cli(cli_root, "events", "list", "--json")
+        assert logged.returncode == 0, logged.stderr
+        assert "Project created" in logged.stdout
 
     def test_set_category_and_case_insensitive_none(self, cli_root):
         task_id = json.loads(

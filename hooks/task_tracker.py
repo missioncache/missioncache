@@ -12,6 +12,9 @@ Runs on every user prompt and checks two signals, in priority order:
    real progress recorded in context - including hook auto-saves - without the
    corresponding checkbox flips.
 
+Before those, it says once when lead broadcasts wait for this project
+(see announce_broadcasts).
+
 If either fires, prints a reminder to stdout so Claude sees it at the moment
 it's about to move on to the next task.
 
@@ -198,13 +201,45 @@ def _store_state(state_file, state: dict) -> None:
 
 
 def _clear_divergence_state(state_file) -> None:
-    """Drop the per-session dedup state so a later recurrence re-fires."""
+    """Drop the per-session dedup state so a later recurrence re-fires. What
+    was said about broadcasts is kept: it does not depend on open tasks."""
     if state_file is None:
+        return
+    state = _load_state(state_file)
+    if state.get("broadcast"):
+        if len(state) > 1:
+            _store_state(state_file, {"broadcast": state["broadcast"]})
         return
     try:
         state_file.unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def announce_broadcasts(db, task, session_id: str) -> None:
+    """Say once that lead broadcasts wait for this project.
+
+    On a prompt and not at session start, because a resumed session can sit
+    idle for hours under another name: a broadcast sent then finds no session
+    to reach, and nothing else would tell this one. The newest one said is
+    kept per project, because a session can move to another project.
+    """
+    from missioncache_db import broadcasts  # type: ignore[import-not-found]
+
+    state_file = _divergence_state_file(session_id)
+    if state_file is None:
+        return
+    unseen = broadcasts.unseen_broadcasts(db, task, session_id)
+    state = _load_state(state_file)
+    told = state.get("broadcast", {})
+    if unseen["newest"] <= told.get(str(task.id), 0):
+        return
+    print(
+        f"MissionCache: {unseen['count']} update(s) from the lead session wait for "
+        f"{task.name}. Tell the user in one line that `/missioncache:catchup` shows "
+        "them, and do not run it unasked."
+    )
+    _store_state(state_file, {**state, "broadcast": {**told, str(task.id): unseen["newest"]}})
 
 
 def build_reminder(
@@ -283,6 +318,11 @@ def main() -> None:
 
         db = TaskDB()
         task = db.find_task_for_cwd(cwd, session_id)
+        if task:
+            try:
+                announce_broadcasts(db, task, session_id)
+            except Exception as e:
+                print(f"<!-- missioncache task_tracker: {e} -->", file=sys.stderr)
         if not task or not task.full_path or not task.name:
             return
 

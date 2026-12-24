@@ -34,6 +34,7 @@ from .helpers import (
     _task_to_summary,
     _validate_path,
     live_peer_sessions_for_project,
+    record_tool_events,
 )
 from .models import (
     CreateTaskResult,
@@ -506,6 +507,7 @@ def create_task(
         )
 
         _notify_dashboard_task_created()
+        record_tool_events(task.name, [("created", "Project created", None)])
 
         # Bind the current session to the new task so the statusline
         # picks it up immediately, atomically with task creation. None
@@ -523,7 +525,7 @@ def create_task(
             missioncache_path=missioncache_path,
         ).model_dump()
         result.update(_bind_answer(session_id, session_bound))
-        return result
+        return attach_lead_session(result)
 
     except MissionCacheError as e:
         return e.to_dict()

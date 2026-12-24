@@ -44,7 +44,7 @@ It works in Claude Code, Codex, OpenCode, VSCode and Grok Build (Cursor). Claude
 ## Why MissionCache
 
 - **Your project keeps its memory.** Sessions end and context windows compact, and every compaction summary drops details, like a constraint or a "don't do X". Anthropic calls this [goal drift](https://claude.dev/blog/a-harness-for-every-task-dynamic-workflows-in-claude-code/). The plan, your decisions and the next step stay in files, and `/missioncache:load` brings them back.
-- **One session keeps the others in view.** `/missioncache:start-leading` makes one session the lead, and `/missioncache:stop-leading` ends the role. Every other session tells it when its project changes.
+- **One session keeps the others in view.** `/missioncache:start-leading` makes one session the lead, and `/missioncache:stop-leading` ends the role. Every other session tells it when its project changes, and it passes a change on to the projects it matters to.
 - **You see where the time went.** A local dashboard shows hours per project, per repo and per day, including Claude Code sessions outside any project.
 
 No other single tool does all three. [docs/comparison.md](docs/comparison.md) has the honest comparison.
@@ -197,13 +197,13 @@ That is the full lifecycle. Everything else is optional depth.
 |---|---|---|
 | Project files | A plan, a living context and a task checklist per project, in plain markdown you can edit. | [forks.md](docs/forks.md) for projects that share context |
 | Survives compaction | A hook saves your state before Claude compacts the window. `missioncache-db repair` fixes a damaged context file. | [cli.md](docs/cli.md#repairing-a-damaged-context-file) |
-| The lead session | A brief across every project, a notice from each session when its project changes, and an optional check on a schedule you set. | [Commands](#commands) |
+| The lead session | A brief across every project, a notice from each session when its project changes, that change passed on to the projects it matters to, and an optional check on a schedule you set. | [Commands](#commands) |
 | Session resume | Claude Code sessions you closed are listed with the command that brings them back. Project sessions are saved on their own. | [dashboard.md](docs/dashboard.md#sessions) |
 | Terminal panels | Your Claude sessions beside the terminal, and shortcuts to the next one or the one waiting for you. Optional, for iTerm2 and Windows Terminal. | [terminal-panels.md](docs/terminal-panels.md) |
 | Dashboard | What you owe, who owes you, and where your hours went, at `localhost:8787`. | [dashboard.md](docs/dashboard.md) |
 | Statusline | Project and progress, git, model, context use and usage limits, one glance up in Claude Code. | [statusline.md](docs/statusline.md) |
 | Editor extension | The active project in the VSCode status bar, and a sidebar with its tasks and next steps. | [extension.md](docs/extension.md) |
-| MCP tools | 44 tools any MCP agent can call, for tasks, files, time, action items and the change log. | [mcp-tools.md](docs/mcp-tools.md) |
+| MCP tools | 46 tools any MCP agent can call, for tasks, files, time, action items and the change log. | [mcp-tools.md](docs/mcp-tools.md) |
 
 ![The dashboard's Projects view](assets/dashboard_projects_screenshot.jpg)
 
