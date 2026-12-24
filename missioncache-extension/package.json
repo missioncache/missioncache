@@ -5,6 +5,7 @@
   "version": "0.2.0",
   "publisher": "missioncache",
   "license": "SEE LICENSE IN LICENSE",
+  "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/missioncache/missioncache.git" },
   "engines": { "vscode": "^1.96.0" },
   "categories": ["Other"],

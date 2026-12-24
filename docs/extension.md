@@ -2,7 +2,7 @@
 
 A VSCode extension that shows your active project in the status bar and opens a sidebar with its tasks, next steps and blockers.
 
-It works in VSCode and in editors built on it, such as Grok Build (Cursor). It does not need Claude Code. It reads project state through the `missioncache-db` CLI, so it works next to any AI tool MissionCache supports.
+It is made for VSCode and editors built on it, such as Grok Build (Cursor), where it is not tested yet. It does not need Claude Code. It reads project state through the `missioncache-db` CLI, so it works next to any AI tool MissionCache supports.
 
 ## What it needs
 
