@@ -766,6 +766,9 @@ class TestLeadSession:
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"sessionId": "sid-lead", "name": "repo-1a", "nameSince": 1767316000000}))
         assert m.live_lead_session()["title"] == "repo-1a"
+        # Also when the record does not say since when.
+        path.write_text(json.dumps({"sessionId": "sid-lead", "name": "repo-1a"}))
+        assert m.live_lead_session()["title"] == "repo-1a"
         # After a /clear the process runs another session, and nobody leads.
         path.write_text(json.dumps({"sessionId": "sid-next", "name": "proj-x", "nameSince": 1767316000000}))
         assert m.live_lead_session() is None

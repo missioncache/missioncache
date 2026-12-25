@@ -131,9 +131,10 @@ def gave_way(session_id: str) -> bool:
     return _own_record(session_id).get("sessionId", session_id) != session_id
 
 
-def shown_name(session_id: str) -> Optional[Tuple[str, str]]:
+def shown_name(session_id: str) -> Optional[Tuple[str, Optional[str]]]:
     """The name Claude Code shows for a running session, which is the address
-    ``SendMessage`` takes, and the local time it got it.
+    ``SendMessage`` takes, and the local time it got it, None when the record
+    does not say.
 
     The title MissionCache applied can differ: a resumed session shows another
     name until its first prompt, and the user can rename one. None when Claude
@@ -147,7 +148,7 @@ def shown_name(session_id: str) -> Optional[Tuple[str, str]]:
     try:
         return name, datetime.fromtimestamp(since / 1000).strftime(_STAMP)
     except (TypeError, ValueError, OverflowError, OSError):
-        return None
+        return name, None
 
 
 def scan_titles(path: Optional[str], offset: int, titles: Dict[str, Optional[str]]) -> int:

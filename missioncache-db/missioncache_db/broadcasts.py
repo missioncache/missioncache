@@ -306,7 +306,10 @@ def mark_delivered(db, broadcast_id: int, delivered_to: Iterable[str]) -> dict[s
         )
         sessions = json.loads(row["delivered_sessions"] or "{}")
         for title in new:
-            holders = [sid for sid, name in shown.items() if name and name[0] == title and name[1] < row["created_at"]]
+            holders = [
+                sid for sid, name in shown.items()
+                if name and name[0] == title and name[1] and name[1] < row["created_at"]
+            ]
             sessions[title] = holders[0] if len(holders) == 1 else sessions.get(title)
         row = conn.execute(
             "UPDATE lead_broadcasts SET sent_to = ?, delivered_sessions = ? "

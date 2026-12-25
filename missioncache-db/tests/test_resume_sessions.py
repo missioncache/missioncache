@@ -129,7 +129,7 @@ def _ids(rows):
 
 def test_the_shown_name_is_the_one_claude_code_has_for_this_session(env):
     """Not the title MissionCache applied, and nothing when the process runs
-    another session by now or the record does not say since when."""
+    another session by now. A record without the time still names the session."""
     home = env["home"]
     assert rs.shown_name("sid-a") is None
     _pid(home, "sid-a", 4242)
@@ -139,7 +139,8 @@ def test_the_shown_name_is_the_one_claude_code_has_for_this_session(env):
     path = home / ".claude" / "sessions" / "4242.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     for change, shown in (({}, ("repo-1a", "2026-01-02 03:04:05")), ({"sessionId": "sid-b"}, None),
-                          ({"name": ""}, None), ({"name": "repo  1a"}, None), ({"nameSince": None}, None), ({"nameSince": 1e300}, None)):
+                          ({"name": ""}, None), ({"name": "repo  1a"}, None), ({"nameSince": None}, ("repo-1a", None)),
+                          ({"nameSince": 1e300}, ("repo-1a", None))):
         path.write_text(json.dumps({**record, **change}))
         assert rs.shown_name("sid-a") == shown
 

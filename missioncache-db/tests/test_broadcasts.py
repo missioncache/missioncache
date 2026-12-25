@@ -609,8 +609,9 @@ class TestUnseenBySession:
     @pytest.mark.parametrize("shown", [
         {"s-next": ("billing", "2099-01-01 00:00:00")},
         {"s-next": ("billing", LONG_AGO), "s-twin": ("billing", LONG_AGO)},
+        {"s-next": ("billing", None)},
         {},
-    ], ids=["took the title later", "two share it", "closed"])
+    ], ids=["took the title later", "two share it", "no time on record", "closed"])
     def test_a_delivery_nobody_can_be_named_for_stays_waiting(self, db, monkeypatch, shown):
         """The session that got it closed, and another one holds its title when
         the delivery is recorded: that one did not get the update."""
