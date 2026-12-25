@@ -8,6 +8,8 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 
 ## Unreleased
 
+## 2026-12-25
+
 - The lead session now passes a change in one project on to others it affects, and tells you what it sent. (plugin, mcp-missioncache, missioncache-db)
 - A new project's session gets what the other projects already know about its work, sent by the lead. (plugin, mcp-missioncache, missioncache-db)
 - A session says when lead updates wait for it, also when only an earlier session of the project got them. (plugin, mcp-missioncache, missioncache-db)
@@ -16,6 +18,9 @@ All notable changes to MissionCache, newest first. Entries dated before the 2026
 - `get_events` takes `contains`, to find changes by a word in the text, the ticket or the project name. (mcp-missioncache, missioncache-db)
 - New `get_broadcasts` tool: the lead sees what it already sent, and to which projects. (mcp-missioncache, missioncache-db)
 - The change log shows when a project was created, in the dashboard too. (missioncache-dashboard, mcp-missioncache, missioncache-db)
+- The VSCode extension is on the VS Marketplace: `code --install-extension missioncache.missioncache`. (missioncache-extension)
+
+Published package versions: missioncache-db 1.0.47, mcp-missioncache 1.0.57, missioncache-dashboard 1.0.40, missioncache-install 1.0.40. Claude Code plugin 1.0.61.
 
 ## 2026-12-21
 
