@@ -15,17 +15,22 @@ The extension never writes to your project files. Your AI tool ticks tasks throu
 
 ## Install
 
-The extension is not on the VS Marketplace or Open VSX yet. Build it from the repo and install the file:
+In VSCode, install it from the [VS Marketplace](https://marketplace.visualstudio.com/items?itemName=missioncache.missioncache), or run:
+
+```bash
+code --install-extension missioncache.missioncache
+```
+
+It is not on Open VSX yet, the store most other editors use. For those, build it from the repo:
 
 ```bash
 cd missioncache-extension
 npm ci
 npm run build:prod
 npm run package                      # -> missioncache-0.2.0.vsix
-code --install-extension missioncache-0.2.0.vsix
 ```
 
-In Grok Build (Cursor), open the Extensions view, choose "Install from VSIX" in its menu, and pick the same file. Reload the window afterwards.
+In Grok Build (Cursor), open the Extensions view, choose "Install from VSIX" in its menu, and pick that file. Reload the window afterwards.
 
 ## The status bar
 

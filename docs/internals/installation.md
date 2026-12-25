@@ -101,13 +101,12 @@ Every command except `/missioncache:start-leading`, `/missioncache:stop-leading`
 
 ### Editor extension
 
-The VSCode / Grok Build (Cursor) extension (status bar with the active project and progress, sidebar with tasks, Next Steps and Waiting on) is not on Open VSX or the VS Marketplace yet. Install the `.vsix` built from `missioncache-extension/`:
+The VSCode / Grok Build (Cursor) extension (status bar with the active project and progress, sidebar with tasks, Next Steps and Waiting on) is on the VS Marketplace: `code --install-extension missioncache.missioncache`. It is not on Open VSX yet. For other editors, install the `.vsix` built from `missioncache-extension/`:
 
 ```bash
 cd missioncache-extension
 npm ci
-npm run package
-code --install-extension missioncache-0.2.0.vsix
+npm run package                      # -> missioncache-0.2.0.vsix
 ```
 
 It reads project state through the `missioncache-db` CLI and needs `missioncache-db` 1.0.28 or newer on your PATH. Claude Code is not required. See [`docs/extension.md`](../extension.md).

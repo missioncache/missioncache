@@ -232,7 +232,7 @@ MissionCache's load-bearing piece is the `mcp-missioncache` MCP server. Around i
 | `missioncache-db` | SQLite layer at `~/.missioncache/tasks.db` | `pip install missioncache-db` |
 | `missioncache-dashboard` | Local FastAPI + vanilla JS web UI at `localhost:8787`, DuckDB analytics layer (Claude Code only) | Runs as a launchd/systemd service |
 | `missioncache-statusline` | Optional multi-line terminal display (Claude Code only) | Bundled with `missioncache-dashboard`, wired into `~/.claude/settings.json` |
-| `missioncache-extension` | VSCode / Grok Build (Cursor) extension: status bar with the active project and progress, sidebar with tasks, Next Steps and Waiting on (Claude Code not required, reads through the `missioncache-db` CLI) | Open VSX and VS Marketplace (not published yet), or the `.vsix` from the repo |
+| `missioncache-extension` | VSCode / Grok Build (Cursor) extension: status bar with the active project and progress, sidebar with tasks, Next Steps and Waiting on (Claude Code not required, reads through the `missioncache-db` CLI) | [VS Marketplace](https://marketplace.visualstudio.com/items?itemName=missioncache.missioncache), or the `.vsix` from the repo |
 
 <!-- DIAGRAM: plugin + MCP server + db + dashboard + statusline component graph -->
 
