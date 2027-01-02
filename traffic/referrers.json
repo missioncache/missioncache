@@ -1431,5 +1431,12 @@
       "referrer": "pypi.org",
       "uniques": 1
     }
+  ],
+  "2027-01-02": [
+    {
+      "count": 1,
+      "referrer": "pypi.org",
+      "uniques": 1
+    }
   ]
 }

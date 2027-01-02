@@ -3364,5 +3364,25 @@
       "title": "/blob/main/missioncache-dashboard/scripts/seed_demo_data.py",
       "uniques": 1
     }
+  ],
+  "2027-01-02": [
+    {
+      "count": 4,
+      "path": "/missioncache/missioncache",
+      "title": "Overview",
+      "uniques": 3
+    },
+    {
+      "count": 1,
+      "path": "/missioncache/missioncache/blob/main/docs/internals/terminal-panels.md",
+      "title": "/blob/main/docs/internals/terminal-panels.md",
+      "uniques": 1
+    },
+    {
+      "count": 1,
+      "path": "/missioncache/missioncache/blob/main/missioncache-dashboard/scripts/seed_demo_data.py",
+      "title": "/blob/main/missioncache-dashboard/scripts/seed_demo_data.py",
+      "uniques": 1
+    }
   ]
 }
